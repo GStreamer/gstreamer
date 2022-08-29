@@ -623,14 +623,22 @@ gst_wl_display_thread_run (gpointer data)
     g_rec_mutex_unlock (&priv->sync_mutex);
     wl_display_flush (priv->display);
 
-    if (gst_poll_wait (priv->wl_fd_poll, GST_CLOCK_TIME_NONE) < 0) {
-      gboolean normal = (errno == EBUSY);
+    gint res;
+    do {
+      res = gst_poll_wait (priv->wl_fd_poll, GST_CLOCK_TIME_NONE);
+    } while (res < 0 && errno == EINTR);
+
+    if (res < 0) {
+      gint last_errno = errno;
+
       wl_display_cancel_read (priv->display);
-      if (normal)
+
+      if (last_errno == EBUSY)
         break;
-      else
-        goto error;
+
+      goto error;
     }
+
     if (wl_display_read_events (priv->display) == -1)
       goto error;
 
