@@ -50,6 +50,8 @@ void                     gst_rtsp_stream_transport_lock_backlog  (GstRTSPStreamT
 
 void                     gst_rtsp_stream_transport_unlock_backlog (GstRTSPStreamTransport * trans);
 
+/* Exposed symbol, but not in a public header - only for internal tests */
+GST_RTSP_SERVER_API
 void                     gst_rtsp_stream_transport_set_back_pressure_callback (GstRTSPStreamTransport *trans,
                                                                   GstRTSPBackPressureFunc back_pressure_func,
                                                                   gpointer user_data,
