@@ -3,6 +3,9 @@
  * Copyright (C) 2019 Collabora Ltd.
  *   Author: Stéphane Cerveau <scerveau@collabora.com>
  *
+ * Copyright (C) 2025 Fundación Vicomtech
+ *  Author: Roberto Viola <rviola@vicomtech.org>
+ *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
  * License as published by the Free Software Foundation; either
@@ -22,6 +25,13 @@
 #include "gstmpdparser.h"
 
 G_DEFINE_TYPE (GstMPDUTCTimingNode, gst_mpd_utctiming_node, GST_TYPE_MPD_NODE);
+
+enum
+{
+  PROP_MPD_UTCTIMING_0,
+  PROP_MPD_UTCTIMING_METHOD,
+  PROP_MPD_UTCTIMING_URLS,
+};
 
 static const struct GstMPDUTCTimingMethod gst_mpd_utctiming_methods[] = {
   {"urn:mpeg:dash:utc:ntp:2014", GST_MPD_UTCTIMING_TYPE_NTP},
@@ -49,6 +59,47 @@ static const struct GstMPDUTCTimingMethod gst_mpd_utctiming_methods[] = {
 /* GObject VMethods */
 
 static void
+gst_mpd_utctiming_node_set_property (GObject * object, guint prop_id,
+    const GValue * value, GParamSpec * pspec)
+{
+  GstMPDUTCTimingNode *self = GST_MPD_UTCTIMING_NODE (object);
+  switch (prop_id) {
+    case PROP_MPD_UTCTIMING_METHOD:
+      self->method = g_value_get_uint (value);
+      break;
+    case PROP_MPD_UTCTIMING_URLS:{
+      const gchar *urls = g_value_get_string (value);
+
+      g_strfreev (self->urls);
+      self->urls = urls ? g_strsplit (urls, " ", -1) : NULL;
+      break;
+    }
+    default:
+      G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+      break;
+  }
+}
+
+static void
+gst_mpd_utctiming_node_get_property (GObject * object, guint prop_id,
+    GValue * value, GParamSpec * pspec)
+{
+  GstMPDUTCTimingNode *self = GST_MPD_UTCTIMING_NODE (object);
+  switch (prop_id) {
+    case PROP_MPD_UTCTIMING_METHOD:
+      g_value_set_uint (value, self->method);
+      break;
+    case PROP_MPD_UTCTIMING_URLS:
+      if (self->urls)
+        g_value_take_string (value, g_strjoinv (" ", self->urls));
+      break;
+    default:
+      G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+      break;
+  }
+}
+
+static void
 gst_mpd_utctiming_node_finalize (GObject * object)
 {
   GstMPDUTCTimingNode *self = GST_MPD_UTCTIMING_NODE (object);
@@ -70,7 +121,7 @@ gst_mpd_utc_timing_get_xml_node (GstMPDNode * node)
   utc_timing_xml_node = xmlNewNode (NULL, (xmlChar *) "UTCTiming");
 
   if (self->method) {
-    gst_xml_helper_set_prop_string (utc_timing_xml_node, "schemeiduri",
+    gst_xml_helper_set_prop_string (utc_timing_xml_node, "schemeIdUri",
         (gchar *) gst_mpd_utctiming_get_scheme_id_uri (self->method));
   }
   if (self->urls) {
@@ -92,8 +143,19 @@ gst_mpd_utctiming_node_class_init (GstMPDUTCTimingNodeClass * klass)
   m_klass = GST_MPD_NODE_CLASS (klass);
 
   object_class->finalize = gst_mpd_utctiming_node_finalize;
+  object_class->set_property = gst_mpd_utctiming_node_set_property;
+  object_class->get_property = gst_mpd_utctiming_node_get_property;
 
   m_klass->get_xml_node = gst_mpd_utc_timing_get_xml_node;
+
+  g_object_class_install_property (object_class, PROP_MPD_UTCTIMING_METHOD,
+      g_param_spec_uint ("method", "UTC Timing method",
+          "Select the UTC Timing method for live DASH synchronization",
+          0, G_MAXUINT, 0x00, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+  g_object_class_install_property (object_class, PROP_MPD_UTCTIMING_URLS,
+      g_param_spec_string ("urls", "UTC Timing urls",
+          "Urls associated with the selected method for UTC Timing", NULL,
+          G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 }
 
 static void

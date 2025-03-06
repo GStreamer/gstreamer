@@ -18903,6 +18903,30 @@
                         "readable": true,
                         "type": "gboolean",
                         "writable": true
+                    },
+                    "utc-timing": {
+                        "blurb": "Method for UTC Timing (only if dynamic = true)",
+                        "conditionally-available": false,
+                        "construct": false,
+                        "construct-only": false,
+                        "controllable": false,
+                        "default": "disabled (0)",
+                        "mutable": "null",
+                        "readable": true,
+                        "type": "GstDashSinkUTCTimingType",
+                        "writable": true
+                    },
+                    "utc-timing-url": {
+                        "blurb": "UTC Timing URL (only if dynamic = true and utc-timing set to http-head, http-xsdate or http-iso)",
+                        "conditionally-available": false,
+                        "construct": false,
+                        "construct-only": false,
+                        "controllable": false,
+                        "default": "NULL",
+                        "mutable": "null",
+                        "readable": true,
+                        "type": "gchararray",
+                        "writable": true
                     }
                 },
                 "rank": "none",
@@ -18950,6 +18974,36 @@
                         "desc": "Use dashmp4mux",
                         "name": "dashmp4",
                         "value": "2"
+                    }
+                ]
+            },
+            "GstDashSinkUTCTimingType": {
+                "kind": "enum",
+                "values": [
+                    {
+                        "desc": "Do not use UTC Timing",
+                        "name": "disabled",
+                        "value": "0"
+                    },
+                    {
+                        "desc": "Use urn:mpeg:dash:utc:http-head:2014",
+                        "name": "http-head",
+                        "value": "4"
+                    },
+                    {
+                        "desc": "Use urn:mpeg:dash:utc:http-xsdate:2014",
+                        "name": "http-xsdate",
+                        "value": "8"
+                    },
+                    {
+                        "desc": "Use urn:mpeg:dash:utc:http-iso:2014",
+                        "name": "http-iso",
+                        "value": "16"
+                    },
+                    {
+                        "desc": "Use urn:mpeg:dash:utc:direct:2014",
+                        "name": "direct",
+                        "value": "64"
                     }
                 ]
             }
