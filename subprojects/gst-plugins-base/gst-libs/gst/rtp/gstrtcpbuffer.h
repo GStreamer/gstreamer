@@ -85,6 +85,13 @@ typedef enum
  *
  * Different types of feedback messages.
  */
+/**
+ * GST_RTCP_RTPFB_TYPE_CCFB:
+ *
+ * Congestion Control Feedback (RFC 8888)
+ *
+ * Since: 1.30
+ */
 typedef enum
 {
   /* generic */
@@ -96,6 +103,8 @@ typedef enum
   GST_RTCP_RTPFB_TYPE_TMMBN       = 4,
   /* RTPFB types assigned in RFC 6051 */
   GST_RTCP_RTPFB_TYPE_RTCP_SR_REQ = 5,
+  /* RTPFB type assigned in RFC 8888 */
+  GST_RTCP_RTPFB_TYPE_CCFB        = 11,
   /* draft-holmer-rmcat-transport-wide-cc-extensions-01 */
   GST_RTCP_RTPFB_TYPE_TWCC         = 15,
 

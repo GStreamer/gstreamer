@@ -336,6 +336,9 @@ gst_rtcp_buffer_validate_reduced().</doc>
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-base/gst-libs/gst/rtp/gstrtcpbuffer.h">Request an SR packet for early
    synchronization</doc>
       </member>
+      <member name="rtpfb_type_ccfb" value="11" c:identifier="GST_RTCP_RTPFB_TYPE_CCFB" version="1.30" glib:nick="rtpfb-type-ccfb" glib:name="GST_RTCP_RTPFB_TYPE_CCFB">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-base/gst-libs/gst/rtp/gstrtcpbuffer.h">Congestion Control Feedback (RFC 8888)</doc>
+      </member>
       <member name="rtpfb_type_twcc" value="15" c:identifier="GST_RTCP_RTPFB_TYPE_TWCC" glib:nick="rtpfb-type-twcc" glib:name="GST_RTCP_RTPFB_TYPE_TWCC">
       </member>
       <member name="psfb_type_pli" value="1" c:identifier="GST_RTCP_PSFB_TYPE_PLI" glib:nick="psfb-type-pli" glib:name="GST_RTCP_PSFB_TYPE_PLI">

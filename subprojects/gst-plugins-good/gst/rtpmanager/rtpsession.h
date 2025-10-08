@@ -22,6 +22,7 @@
 
 #include <gst/gst.h>
 
+#include "rtpccfb.h"
 #include "rtpsource.h"
 #include "rtptwcc.h"
 
@@ -333,6 +334,9 @@ struct _RTPSession {
   guint max_csrcs;
   guint max_sources;
   GQueue ssrc_queue; /* Sorted by least recently used */
+
+  /* Congestion Control Feedback (RFC8888) */
+  RTPCCFBManager *ccfb;
 };
 
 /**
