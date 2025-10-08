@@ -1863,6 +1863,9 @@ gst_webrtc_nice_constructed (GObject * object)
   options |= NICE_AGENT_OPTION_REGULAR_NOMINATION;
   options |= NICE_AGENT_OPTION_CLOSE_FORCED;
   options |= NICE_AGENT_OPTION_CONSENT_FRESHNESS;
+#if GLIB_CHECK_VERSION(2, 88, 0)
+  options |= NICE_AGENT_OPTION_RECV_TOS;
+#endif
 
   ice->priv->nice_agent = nice_agent_new_full (ice->priv->main_context,
       NICE_COMPATIBILITY_RFC5245, options);
