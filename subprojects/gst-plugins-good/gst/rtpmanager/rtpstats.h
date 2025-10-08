@@ -115,6 +115,7 @@ typedef struct {
   guint8        ntp64_ext_id;
   gboolean      have_ntp64_ext;
   gboolean      is_rtx;
+  guint8        ecn_cp;
 } RTPPacketInfo;
 
 /**
