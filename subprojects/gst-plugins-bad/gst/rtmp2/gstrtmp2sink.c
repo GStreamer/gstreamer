@@ -172,6 +172,8 @@ G_DEFINE_TYPE_WITH_CODE (GstRtmp2Sink, gst_rtmp2_sink, GST_TYPE_BASE_SINK,
     G_IMPLEMENT_INTERFACE (GST_TYPE_RTMP_LOCATION_HANDLER, NULL));
 GST_ELEMENT_REGISTER_DEFINE_WITH_CODE (rtmp2sink, "rtmp2sink",
     GST_RANK_PRIMARY + 1, GST_TYPE_RTMP2_SINK, rtmp2_element_init (plugin));
+GST_ELEMENT_REGISTER_DEFINE (rtmpsink, "rtmpsink", GST_RANK_NONE,
+    gst_rtmp2_sink_get_type ());
 
 static void
 gst_rtmp2_sink_class_init (GstRtmp2SinkClass * klass)
