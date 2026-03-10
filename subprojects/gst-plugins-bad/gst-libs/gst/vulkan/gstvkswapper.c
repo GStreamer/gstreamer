@@ -52,6 +52,10 @@ struct _GstVulkanSwapperPrivate
   VkSwapchainKHR swap_chain;
   GstVulkanImageMemory **swap_chain_images;
   guint32 n_swap_chain_images;
+  GstVulkanHandle **present_semaphores;
+  GPtrArray *swap_chain_fences;
+  guint32 first_presented_image;
+  GList *retired_swapchains;
 
   GstCaps *caps;
   GstVideoInfo v_info;
@@ -543,6 +547,130 @@ gst_vulkan_swapper_get_property (GObject * object, guint prop_id,
   }
 }
 
+/* A retired swapchain must outlive both its GPU work and presentation. */
+struct _SwapchainDestroyData
+{
+  PFN_vkDestroySwapchainKHR DestroySwapchainKHR;
+  VkSwapchainKHR swapchain;
+  GstVulkanImageMemory **images;
+  GstVulkanHandle **present_semaphores;
+  guint32 n_images;
+  GPtrArray *fences;
+  GstVulkanFence *present_fence;
+};
+
+static void
+_trash_notify_destroy_swapchain (GstVulkanDevice * device, gpointer user_data)
+{
+  struct _SwapchainDestroyData *data = user_data;
+
+  for (guint i = 0; i < data->n_images; i++) {
+    if (data->images && data->images[i])
+      gst_memory_unref ((GstMemory *) data->images[i]);
+    if (data->present_semaphores)
+      gst_clear_vulkan_handle (&data->present_semaphores[i]);
+  }
+  g_free (data->images);
+  g_free (data->present_semaphores);
+  g_ptr_array_unref (data->fences);
+  if (data->present_fence)
+    gst_vulkan_fence_unref (data->present_fence);
+  GST_TRACE_OBJECT (device, "Destroying old swapchain %"
+      GST_VULKAN_NON_DISPATCHABLE_HANDLE_FORMAT, data->swapchain);
+  data->DestroySwapchainKHR (device->device, data->swapchain, NULL);
+  g_free (data);
+}
+
+static void
+_retire_swapchain (GstVulkanSwapper * swapper)
+{
+  GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
+  struct _SwapchainDestroyData *data;
+
+  if (priv->swap_chain == VK_NULL_HANDLE)
+    return;
+
+  data = g_new0 (struct _SwapchainDestroyData, 1);
+  data->DestroySwapchainKHR = priv->DestroySwapchainKHR;
+  data->swapchain = priv->swap_chain;
+  data->images = priv->swap_chain_images;
+  data->present_semaphores = priv->present_semaphores;
+  data->n_images = priv->n_swap_chain_images;
+  data->fences = priv->swap_chain_fences;
+  priv->retired_swapchains = g_list_prepend (priv->retired_swapchains, data);
+
+  priv->swap_chain = VK_NULL_HANDLE;
+  priv->swap_chain_images = NULL;
+  priv->present_semaphores = NULL;
+  priv->n_swap_chain_images = 0;
+  priv->swap_chain_fences =
+      g_ptr_array_new_with_free_func ((GDestroyNotify) gst_vulkan_fence_unref);
+  priv->first_presented_image = G_MAXUINT32;
+}
+
+static void
+_remove_signaled_fences (GPtrArray * fences)
+{
+  for (guint i = 0; i < fences->len;) {
+    if (gst_vulkan_fence_is_signaled (g_ptr_array_index (fences, i)))
+      g_ptr_array_remove_index_fast (fences, i);
+    else
+      i++;
+  }
+}
+
+static void
+_gc_retired_swapchains (GstVulkanSwapper * swapper)
+{
+  GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
+  GList *l = priv->retired_swapchains;
+
+  _remove_signaled_fences (priv->swap_chain_fences);
+  while (l) {
+    struct _SwapchainDestroyData *data = l->data;
+    GList *next = l->next;
+
+    _remove_signaled_fences (data->fences);
+    if (!data->fences->len && data->present_fence) {
+      gst_vulkan_trash_list_add (priv->trash_list,
+          gst_vulkan_trash_new (data->present_fence,
+              _trash_notify_destroy_swapchain, data));
+      priv->retired_swapchains =
+          g_list_delete_link (priv->retired_swapchains, l);
+    }
+    l = next;
+  }
+  gst_vulkan_trash_list_gc (priv->trash_list);
+}
+
+/* Reacquiring the first presented image proves that presentation has finished
+ * once the acquisition fence signals. This also retires presentations from
+ * older swapchains, including chains replaced without presenting an image.
+ * See the Vulkan swapchain_recreation sample. */
+static void
+_swapchain_image_acquired (GstVulkanSwapper * swapper, guint32 index,
+    GstVulkanFence * fence)
+{
+  GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
+
+  if (index == priv->first_presented_image) {
+    for (GList * l = priv->retired_swapchains; l; l = l->next) {
+      struct _SwapchainDestroyData *data = l->data;
+      if (!data->present_fence)
+        data->present_fence = gst_vulkan_fence_ref (fence);
+    }
+  }
+
+  /* A rendering fence does not cover the presentation engine's semaphore
+   * wait. Only release the previous present semaphore after reacquisition. */
+  if (priv->present_semaphores[index]) {
+    gst_vulkan_trash_list_add (priv->trash_list,
+        gst_vulkan_trash_new_mini_object_unref (fence,
+            (GstMiniObject *) priv->present_semaphores[index]));
+    priv->present_semaphores[index] = NULL;
+  }
+}
+
 static void
 gst_vulkan_swapper_finalize (GObject * object)
 {
@@ -563,6 +691,17 @@ gst_vulkan_swapper_finalize (GObject * object)
     g_signal_handler_disconnect (swapper->window, priv->resize_id);
   priv->resize_id = 0;
 
+  /* There will be no more acquisitions to prove presentation completion.
+   * Drain the queue at teardown, including MoltenVK's Metal command buffers. */
+  if (swapper->exec) {
+    GstVulkanCommandPool *cmd_pool =
+        gst_vulkan_operation_get_command_pool (swapper->exec);
+    gst_vulkan_queue_submit_lock (cmd_pool->queue);
+    vkQueueWaitIdle (cmd_pool->queue->queue);
+    gst_vulkan_queue_submit_unlock (cmd_pool->queue);
+    gst_vulkan_operation_wait (swapper->exec);
+  }
+
   if (!gst_vulkan_trash_list_wait (priv->trash_list, -1))
     GST_WARNING_OBJECT (swapper, "Failed to wait for all fences to complete "
         "before shutting down");
@@ -570,10 +709,22 @@ gst_vulkan_swapper_finalize (GObject * object)
   priv->trash_list = NULL;
 
   _clear_swap_chain_images (swapper);
+  _retire_swapchain (swapper);
 
-  if (priv->swap_chain)
-    priv->DestroySwapchainKHR (swapper->device->device, priv->swap_chain, NULL);
-  priv->swap_chain = VK_NULL_HANDLE;
+  for (GList * l = priv->retired_swapchains; l; l = l->next) {
+    struct _SwapchainDestroyData *data = l->data;
+
+    /* Acquisitions are not queue submissions, so wait for them explicitly. */
+    for (guint i = 0; i < data->fences->len; i++) {
+      GstVulkanFence *fence = g_ptr_array_index (data->fences, i);
+      if (!gst_vulkan_fence_is_signaled (fence))
+        vkWaitForFences (swapper->device->device, 1,
+            &fence->fence, VK_TRUE, G_MAXUINT64);
+    }
+    _trash_notify_destroy_swapchain (swapper->device, data);
+  }
+  g_list_free (priv->retired_swapchains);
+  g_ptr_array_unref (priv->swap_chain_fences);
 
   if (priv->surface) {
     priv->DestroySurfaceKHR (instance->instance, priv->surface, NULL);
@@ -618,6 +769,9 @@ gst_vulkan_swapper_init (GstVulkanSwapper * swapper)
   priv->par_d = DEFAULT_PIXEL_ASPECT_RATIO_D;
 
   priv->trash_list = gst_vulkan_trash_fence_list_new ();
+  priv->swap_chain_fences =
+      g_ptr_array_new_with_free_func ((GDestroyNotify) gst_vulkan_fence_unref);
+  priv->first_presented_image = G_MAXUINT32;
 }
 
 static void
@@ -775,7 +929,7 @@ _clear_swap_chain_images (GstVulkanSwapper * swapper)
 
 static gboolean
 _allocate_swapchain (GstVulkanSwapper * swapper, GstCaps * caps,
-    GError ** error)
+    VkSwapchainKHR old_swap_chain, GError ** error)
 {
   GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
   VkSurfaceTransformFlagsKHR preTransform;
@@ -909,9 +1063,7 @@ _allocate_swapchain (GstVulkanSwapper * swapper, GstCaps * caps,
 
   {
     VkSwapchainCreateInfoKHR swap_chain_info = { 0, };
-    VkSwapchainKHR old_swap_chain;
-
-    old_swap_chain = priv->swap_chain;
+    VkSwapchainKHR new_swap_chain = VK_NULL_HANDLE;
 
     /* *INDENT-OFF* */
     swap_chain_info = (VkSwapchainCreateInfoKHR) {
@@ -937,13 +1089,13 @@ _allocate_swapchain (GstVulkanSwapper * swapper, GstCaps * caps,
 
     err =
         priv->CreateSwapchainKHR (swapper->device->device,
-        &swap_chain_info, NULL, &priv->swap_chain);
+        &swap_chain_info, NULL, &new_swap_chain);
     if (gst_vulkan_error_to_g_error (err, error, "vkCreateSwapchainKHR") < 0)
       return FALSE;
+    priv->swap_chain = new_swap_chain;
 
-    if (old_swap_chain != VK_NULL_HANDLE) {
-      priv->DestroySwapchainKHR (swapper->device->device, old_swap_chain, NULL);
-    }
+    /* _swapchain_resize retains the old swapchain until presentation and
+     * all outstanding acquisitions and rendering have completed. */
   }
 
   err =
@@ -964,6 +1116,8 @@ _allocate_swapchain (GstVulkanSwapper * swapper, GstCaps * caps,
     return FALSE;
   }
 
+  priv->present_semaphores =
+      g_new0 (GstVulkanHandle *, priv->n_swap_chain_images);
   priv->swap_chain_images =
       g_new0 (GstVulkanImageMemory *, priv->n_swap_chain_images);
   for (i = 0; i < priv->n_swap_chain_images; i++) {
@@ -1000,16 +1154,21 @@ static gboolean
 _swapchain_resize (GstVulkanSwapper * swapper, GError ** error)
 {
   GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
+  VkSwapchainKHR old_swap_chain;
 
   if (!swapper->exec) {
-    if (!_vulkan_swapper_retrieve_surface_properties (swapper, error)) {
+    if (!_vulkan_swapper_retrieve_surface_properties (swapper, error))
       return FALSE;
-    }
   }
 
   _clear_swap_chain_images (swapper);
 
-  return _allocate_swapchain (swapper, priv->caps, error);
+  /* Keep retired chains until the first presentation of a replacement has
+   * completed. Repeated resizes carry this responsibility forward. */
+  old_swap_chain = priv->swap_chain;
+  _retire_swapchain (swapper);
+
+  return _allocate_swapchain (swapper, priv->caps, old_swap_chain, error);
 }
 
 
@@ -1273,13 +1432,12 @@ _render_buffer_unlocked (GstVulkanSwapper * swapper,
 {
   GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
   GstVulkanHandle *acquire_semaphore = NULL, *present_semaphore = NULL;
-  GstVulkanFence *fence = NULL;
+  GstVulkanFence *acquire_fence = NULL, *render_fence = NULL;
   VkPresentInfoKHR present;
-  GstVulkanCommandBuffer *cmd_buf = NULL;
   guint32 swap_idx;
   VkResult err, present_err = VK_SUCCESS;
 
-  gst_vulkan_trash_list_gc (priv->trash_list);
+  _gc_retired_swapchains (swapper);
 
   if (!buffer) {
     g_set_error (error, GST_VULKAN_ERROR,
@@ -1305,10 +1463,26 @@ reacquire:
   if (!(acquire_semaphore = new_semaphore (swapper->device, error)))
     goto error;
 
+  acquire_fence = gst_vulkan_device_create_fence (swapper->device, error);
+  if (!acquire_fence)
+    goto error;
+
   err =
       priv->AcquireNextImageKHR (swapper->device->device,
-      priv->swap_chain, -1, acquire_semaphore->handle, VK_NULL_HANDLE,
+      priv->swap_chain, -1, acquire_semaphore->handle, acquire_fence->fence,
       &swap_idx);
+  if (err == VK_SUCCESS || err == VK_SUBOPTIMAL_KHR) {
+    g_ptr_array_add (priv->swap_chain_fences,
+        gst_vulkan_fence_ref (acquire_fence));
+    /* Even a suboptimal acquisition signals its semaphore asynchronously. */
+    gst_vulkan_trash_list_add (priv->trash_list,
+        gst_vulkan_trash_new_mini_object_unref (acquire_fence,
+            (GstMiniObject *) gst_vulkan_handle_ref (acquire_semaphore)));
+    _swapchain_image_acquired (swapper, swap_idx, acquire_fence);
+  }
+  gst_vulkan_fence_unref (acquire_fence);
+  acquire_fence = NULL;
+
   if (err == VK_ERROR_OUT_OF_DATE_KHR
 #ifdef __APPLE__
       /* With MoltenVK we need to treat VK_SUBOPTIMAL_KHR as an error,
@@ -1334,6 +1508,17 @@ reacquire:
               acquire_semaphore, error)))
     goto error;
   gst_clear_vulkan_handle (&acquire_semaphore);
+  render_fence = gst_vulkan_operation_get_last_fence (swapper->exec);
+  g_ptr_array_add (priv->swap_chain_fences, render_fence);
+  gst_vulkan_trash_list_add (priv->trash_list,
+      gst_vulkan_trash_new_mini_object_unref (render_fence,
+          (GstMiniObject *) gst_buffer_ref (buffer)));
+
+  /* Retain the semaphore until this image is acquired again, or until the
+   * retired swapchain's presentation has completed. */
+  priv->present_semaphores[swap_idx] = present_semaphore;
+  if (priv->first_presented_image == G_MAXUINT32)
+    priv->first_presented_image = swap_idx;
 
   /* *INDENT-OFF* */
   present = (VkPresentInfoKHR) {
@@ -1354,47 +1539,23 @@ reacquire:
   err = priv->QueuePresentKHR (cmd_pool->queue->queue, &present);
   gst_vulkan_queue_submit_unlock (cmd_pool->queue);
 
-  if (present_err == VK_ERROR_OUT_OF_DATE_KHR) {
+  present_semaphore = NULL;
+
+  if (err == VK_ERROR_OUT_OF_DATE_KHR
+#ifdef __APPLE__
+      /* QueuePresentKHR can also return VK_SUBOPTIMAL_KHR */
+      || err == VK_SUBOPTIMAL_KHR
+#endif
+      || present_err == VK_ERROR_OUT_OF_DATE_KHR) {
     GST_DEBUG_OBJECT (swapper, "out of date frame submitted");
 
     if (!_swapchain_resize (swapper, error))
       goto error;
-  } else if (gst_vulkan_error_to_g_error (err, error, "vkQueuePresentKHR") < 0)
+  } else if (gst_vulkan_error_to_g_error (err, error, "vkQueuePresentKHR") < 0) {
     goto error;
-
-  {
-    VkSubmitInfo submit_info = { 0, };
-    VkPipelineStageFlags stages = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
-
-    /* *INDENT-OFF* */
-    submit_info = (VkSubmitInfo) {
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .pWaitDstStageMask = &stages,
-        0,
-    };
-    /* *INDENT-ON* */
-
-    fence = gst_vulkan_device_create_fence (swapper->device, error);
-    if (!fence)
-      goto error;
-
-    gst_vulkan_queue_submit_lock (cmd_pool->queue);
-    err =
-        vkQueueSubmit (cmd_pool->queue->queue, 1, &submit_info,
-        GST_VULKAN_FENCE_FENCE (fence));
-    gst_vulkan_queue_submit_unlock (cmd_pool->queue);
-    if (gst_vulkan_error_to_g_error (err, error, "vkQueueSubmit") < 0)
-      goto error;
-
-    gst_vulkan_trash_list_add (priv->trash_list,
-        gst_vulkan_trash_new_mini_object_unref (fence,
-            (GstMiniObject *) present_semaphore));
-    gst_vulkan_trash_list_add (priv->trash_list,
-        gst_vulkan_trash_new_mini_object_unref (fence,
-            (GstMiniObject *) gst_buffer_ref (buffer)));
-    gst_vulkan_fence_unref (fence);
-    fence = NULL;
   }
+
+  _gc_retired_swapchains (swapper);
 
   return TRUE;
 
@@ -1402,10 +1563,8 @@ error:
   {
     gst_clear_vulkan_handle (&acquire_semaphore);
     gst_clear_vulkan_handle (&present_semaphore);
-    if (cmd_buf) {
-      gst_vulkan_command_buffer_unlock (cmd_buf);
-      gst_vulkan_command_buffer_unref (cmd_buf);
-    }
+    if (acquire_fence)
+      gst_vulkan_fence_unref (acquire_fence);
     return FALSE;
   }
 }
