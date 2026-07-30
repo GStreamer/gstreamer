@@ -109,9 +109,6 @@ typedef struct _GstAnalyticsRelationMeta
 
 } GstAnalyticsRelationMeta;
 
-static guint
-gst_analytics_relation_meta_get_next_id (GstAnalyticsRelationMeta * meta);
-
 static void
 gst_analytics_relation_meta_clear (GstBuffer * buffer, GstMeta * meta);
 
@@ -702,22 +699,6 @@ gst_analytics_relation_meta_bfs (guint start, const guint8 ** adj_mat,
   g_slist_free (frontier);
 }
 
-/*
- * gst_analytics_relation_meta_get_next_id:
- * @meta a #GstAnalyticsRelationMeta from which we want to get next id.
- *
- * Get next id and prepare for future request.
- *
- * Returns: next id
- *
- */
-static guint
-gst_analytics_relation_meta_get_next_id (GstAnalyticsRelationMeta * meta)
-{
-  g_return_val_if_fail (meta != NULL, -1);
-  return g_atomic_int_add (&meta->next_id, 1);
-}
-
 /**
  * gst_analytics_relation_meta_get_relation:
  * @meta: (transfer none): a #GstAnalyticsRelationMeta
@@ -1062,7 +1043,7 @@ gst_analytics_relation_meta_add_mtd (GstAnalyticsRelationMeta * meta,
         (GstAnalyticsRelatableMtdData *) (meta->analysis_results +
         meta->offset);
     dest->impl = impl;
-    dest->id = gst_analytics_relation_meta_get_next_id (meta);
+    dest->id = meta->next_id++;
     dest->size = size;
     gst_id_str_init (&dest->semantic_tag);
     meta->mtd_data_lookup[dest->id] = meta->offset;
