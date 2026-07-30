@@ -150,9 +150,6 @@ struct _GstAnalyticsKeypointMtdData
 #define _GET_KEYPOINT_STRIDE(dim) \
     (dim == GST_ANALYTICS_KEYPOINT_DIMENSIONS_2D ? 2 : 3)
 
-static void gst_analytics_keypoint_mtd_clear (GstBuffer * buffer,
-    GstAnalyticsMtd * mtd);
-
 static gboolean
 gst_analytics_keypoint_mtd_meta_transform (GstBuffer * transbuf,
     GstAnalyticsMtd * transmtd, GstBuffer * buffer, GQuark type, gpointer data)
@@ -209,7 +206,7 @@ gst_analytics_keypoint_mtd_meta_transform (GstBuffer * transbuf,
 static const GstAnalyticsMtdImpl keypoint_impl = {
   "keypoint",
   gst_analytics_keypoint_mtd_meta_transform,
-  gst_analytics_keypoint_mtd_clear
+  NULL
 };
 
 /**
@@ -548,12 +545,4 @@ gst_analytics_keypoint_mtd_get_visibility_flags (const GstAnalyticsKeypointMtd *
   *visibility_flags = keypoint_data->visibility_flags;
 
   return TRUE;
-}
-
-static void
-gst_analytics_keypoint_mtd_clear (GstBuffer * buffer, GstAnalyticsMtd * mtd)
-{
-  (void) buffer;
-  (void) mtd;
-  /* No cleanup needed for keypoint metadata */
 }
