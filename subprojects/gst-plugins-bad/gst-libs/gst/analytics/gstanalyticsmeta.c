@@ -587,10 +587,8 @@ gst_analytics_relation_meta_clear (GstBuffer * buffer, GstMeta * meta)
         gst_analytics_relation_meta_get_mtd_data_internal_unchecked (rmeta,
         index);
     if (rlt_mtd_data->impl && rlt_mtd_data->impl->mtd_meta_clear) {
-      GstAnalyticsMtd mtd;
-      mtd.id = rlt_mtd_data->id;
-      mtd.meta = rmeta;
-      rlt_mtd_data->impl->mtd_meta_clear (buffer, &mtd);
+      const GstAnalyticsMtd mtd = { rlt_mtd_data->id, rmeta };
+      rlt_mtd_data->impl->mtd_meta_clear (&mtd);
     }
     gst_id_str_clear (&rlt_mtd_data->semantic_tag);
   }

@@ -170,8 +170,7 @@ GST_DEBUG_CATEGORY_EXTERN (gst_analytics_relation_meta_debug);
  *  Since: 1.26
  */
 
-static void gst_analytics_segmentation_mtd_clear (GstBuffer * buffer,
-    GstAnalyticsMtd * mtd);
+static void gst_analytics_segmentation_mtd_clear (const GstAnalyticsMtd * mtd);
 
 static gboolean
 gst_analytics_segmentation_mtd_transform (GstBuffer * transbuf,
@@ -458,7 +457,7 @@ gst_analytics_relation_meta_add_segmentation_mtd (GstAnalyticsRelationMeta *
 }
 
 static void
-gst_analytics_segmentation_mtd_clear (GstBuffer * buffer, GstAnalyticsMtd * mtd)
+gst_analytics_segmentation_mtd_clear (const GstAnalyticsMtd * mtd)
 {
   GstAnalyticsSegMtdData *segdata;
   segdata = gst_analytics_relation_meta_get_mtd_data (mtd->meta, mtd->id);

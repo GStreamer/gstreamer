@@ -1329,11 +1329,8 @@ resources it was using.</doc>
             <type name="none" c:type="void"/>
           </return-value>
           <parameters>
-            <parameter name="buffer" transfer-ownership="none">
-              <type name="Gst.Buffer" c:type="GstBuffer*"/>
-            </parameter>
             <parameter name="mtd" transfer-ownership="none">
-              <type name="Mtd" c:type="GstAnalyticsMtd*"/>
+              <type name="Mtd" c:type="const GstAnalyticsMtd*"/>
             </parameter>
           </parameters>
         </callback>

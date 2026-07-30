@@ -101,8 +101,7 @@ static gboolean
 gst_analytics_properties_mtd_transform (GstBuffer * transbuf,
     GstAnalyticsMtd * transmtd, GstBuffer * buffer, GQuark type, gpointer data);
 
-static void gst_analytics_properties_mtd_clear (GstBuffer * buffer,
-    GstAnalyticsMtd * mtd);
+static void gst_analytics_properties_mtd_clear (const GstAnalyticsMtd * mtd);
 
 static const GstAnalyticsMtdImpl properties_impl = {
   "properties",
@@ -125,7 +124,7 @@ gst_analytics_properties_mtd_transform (GstBuffer * transbuf,
 }
 
 static void
-gst_analytics_properties_mtd_clear (GstBuffer * buffer, GstAnalyticsMtd * mtd)
+gst_analytics_properties_mtd_clear (const GstAnalyticsMtd * mtd)
 {
   GstAnalyticsPropertiesMtdData *propsdata;
 

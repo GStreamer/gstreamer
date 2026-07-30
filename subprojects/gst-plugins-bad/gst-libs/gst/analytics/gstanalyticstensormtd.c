@@ -49,8 +49,7 @@
  * Since 1.28
  */
 
-static void gst_analytics_tensor_mtd_clear (GstBuffer * buffer,
-    GstAnalyticsMtd * mtd);
+static void gst_analytics_tensor_mtd_clear (const GstAnalyticsMtd * mtd);
 
 static gboolean
 gst_analytics_tensor_mtd_transform (GstBuffer * transbuf,
@@ -181,7 +180,7 @@ gst_analytics_relation_meta_add_tensor_mtd_simple (GstAnalyticsRelationMeta
 }
 
 static void
-gst_analytics_tensor_mtd_clear (GstBuffer * buffer, GstAnalyticsMtd * mtd)
+gst_analytics_tensor_mtd_clear (const GstAnalyticsMtd * mtd)
 {
   GstAnalyticsTensorMtdData *tensor;
   gsize num_dims;

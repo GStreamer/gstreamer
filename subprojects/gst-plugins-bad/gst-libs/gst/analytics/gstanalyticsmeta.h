@@ -118,11 +118,11 @@ typedef struct
 {
   const char *name;
 
-gboolean (*mtd_meta_transform) (GstBuffer * transbuf,
+  gboolean (*mtd_meta_transform) (GstBuffer * transbuf,
       GstAnalyticsMtd * transmtd, GstBuffer * buffer, GQuark type,
       gpointer data);
 
-  void (*mtd_meta_clear) (GstBuffer *buffer, GstAnalyticsMtd *mtd);
+  void (*mtd_meta_clear) (const GstAnalyticsMtd *mtd);
 
   /*< private >*/
   gpointer _reserved[GST_PADDING_LARGE - 1];

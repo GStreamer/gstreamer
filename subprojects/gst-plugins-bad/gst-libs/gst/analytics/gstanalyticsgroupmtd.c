@@ -67,8 +67,7 @@ struct _GstAnalyticsGroupMtdData
 
 static gboolean gst_analytics_group_mtd_transform (GstBuffer * transbuf,
     GstAnalyticsMtd * transmtd, GstBuffer * buffer, GQuark type, gpointer data);
-static void gst_analytics_group_mtd_clear (GstBuffer * buffer,
-    GstAnalyticsMtd * mtd);
+static void gst_analytics_group_mtd_clear (const GstAnalyticsMtd * mtd);
 
 static const GstAnalyticsMtdImpl group_impl = {
   "group",
@@ -411,7 +410,7 @@ gst_analytics_group_mtd_transform (GstBuffer * transbuf,
 }
 
 static void
-gst_analytics_group_mtd_clear (GstBuffer * buffer, GstAnalyticsMtd * mtd)
+gst_analytics_group_mtd_clear (const GstAnalyticsMtd * mtd)
 {
   GstAnalyticsGroupMtdData *groupdata;
   groupdata = gst_analytics_relation_meta_get_mtd_data (mtd->meta, mtd->id);
