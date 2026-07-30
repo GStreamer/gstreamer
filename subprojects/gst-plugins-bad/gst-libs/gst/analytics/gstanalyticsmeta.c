@@ -112,6 +112,10 @@ typedef struct _GstAnalyticsRelationMeta
 static void
 gst_analytics_relation_meta_clear (GstBuffer * buffer, GstMeta * meta);
 
+static gboolean
+gst_analytics_relation_meta_remove_mtd_internal (GstAnalyticsRelationMeta *
+    meta, guint an_meta_id, gboolean clear);
+
 static inline GstAnalyticsRelatableMtdData *
 gst_analytics_relation_meta_get_mtd_data_internal_unchecked (const
     GstAnalyticsRelationMeta * meta, guint an_meta_id)
@@ -127,11 +131,10 @@ gst_analytics_relation_meta_get_mtd_data_internal (const
     GstAnalyticsRelationMeta * meta, guint an_meta_id)
 {
   g_return_val_if_fail (meta, NULL);
+  g_return_val_if_fail (an_meta_id < meta->next_id, NULL);
 
-  if (an_meta_id >= meta->rel_order) {
-    GST_ERROR ("Invalid parameter");
+  if (meta->mtd_data_lookup[an_meta_id] == G_MAXSIZE)
     return NULL;
-  }
 
   return gst_analytics_relation_meta_get_mtd_data_internal_unchecked (meta,
       an_meta_id);
@@ -441,7 +444,8 @@ gst_analytics_relation_meta_init (GstMeta * meta, gpointer params,
   rmeta->rel_order = rmeta->rel_order_increment;
   if (rmeta->rel_order > 0) {
     rmeta->adj_mat = gst_analytics_relation_adj_mat_create (rmeta->rel_order);
-    rmeta->mtd_data_lookup = g_malloc0 (sizeof (gpointer) * rmeta->rel_order);
+    rmeta->mtd_data_lookup = g_malloc_n (rmeta->rel_order, sizeof (gsize));
+    memset (rmeta->mtd_data_lookup, 0xFF, sizeof (gsize) * rmeta->rel_order);
   }
   rmeta->offset = 0;
   rmeta->max_size = rmeta->max_size_increment = rel_params->initial_buf_size;
@@ -499,47 +503,40 @@ gst_analytics_relation_meta_transform (GstBuffer * transbuf,
 
   /* If it's under 2K, do it on the stack, otherwise, use the heap */
   /* Our default is 5 */
-  if (src_rmeta->length < 2048 / sizeof (guint))
-    match = g_alloca (src_rmeta->length * sizeof (guint));
+  if (src_rmeta->next_id < 2048 / sizeof (guint))
+    match = g_alloca (src_rmeta->next_id * sizeof (guint));
   else
-    free_match = match = g_malloc (src_rmeta->length * sizeof (guint));
+    free_match = match = g_malloc (src_rmeta->next_id * sizeof (guint));
 
-  for (i = 0; i < src_rmeta->length; i++) {
+  for (i = 0; i < src_rmeta->next_id; i++) {
     GstAnalyticsRelatableMtdData *src_mtd_data =
-        gst_analytics_relation_meta_get_mtd_data_internal_unchecked (src_rmeta,
-        i);
+        gst_analytics_relation_meta_get_mtd_data_internal (src_rmeta, i);
     GstAnalyticsMtd dst_mtd;
+    GstAnalyticsRelatableMtdData *dst_mtd_data;
 
-    if (src_mtd_data->impl == NULL) {
-      match[i] = G_MAXUINT;
+    match[i] = G_MAXUINT;
+
+    if (src_mtd_data == NULL || src_mtd_data->impl == NULL)
       continue;
-    }
 
     gpointer dst_data = gst_analytics_relation_meta_add_mtd (dst_rmeta,
         src_mtd_data->impl, src_mtd_data->size, &dst_mtd);
 
     memcpy (dst_data, src_mtd_data->data, src_mtd_data->size);
 
-    /* Copy semantic tag from source to destination */
-    {
-      GstAnalyticsRelatableMtdData *dst_mtd_data =
-          gst_analytics_relation_meta_get_mtd_data_internal (dst_rmeta,
-          dst_mtd.id);
-      gst_id_str_set (&dst_mtd_data->semantic_tag,
-          gst_id_str_as_str (&src_mtd_data->semantic_tag));
-    }
+    dst_mtd_data =
+        gst_analytics_relation_meta_get_mtd_data_internal_unchecked (dst_rmeta,
+        dst_mtd.id);
+    gst_id_str_set (&dst_mtd_data->semantic_tag,
+        gst_id_str_as_str (&src_mtd_data->semantic_tag));
 
     if (src_mtd_data->impl->mtd_meta_transform) {
       if (src_mtd_data->impl->mtd_meta_transform (transbuf, &dst_mtd, buffer,
               type, data)) {
         match[i] = dst_mtd.id;
       } else {
-        GstAnalyticsRelatableMtdData *dst_mtd_data =
-            (GstAnalyticsRelatableMtdData *)
-            (dst_rmeta->mtd_data_lookup[dst_mtd.id] +
-            dst_rmeta->analysis_results);
-
-        dst_mtd_data->impl = NULL;
+        gst_analytics_relation_meta_remove_mtd_internal (dst_rmeta,
+            dst_mtd.id, FALSE);
         match[i] = G_MAXUINT;
       }
     } else {
@@ -547,22 +544,27 @@ gst_analytics_relation_meta_transform (GstBuffer * transbuf,
     }
   }
 
-  for (i = 0; i < src_rmeta->length; i++) {
+  for (i = 0; i < src_rmeta->next_id; i++) {
     GstAnalyticsRelatableMtdData *src_mtd_data_i =
-        gst_analytics_relation_meta_get_mtd_data_internal_unchecked (src_rmeta,
+        gst_analytics_relation_meta_get_mtd_data_internal (src_rmeta,
         i);
     guint j;
 
-    if (match[i] == G_MAXUINT)
+    if (src_mtd_data_i == NULL || match[i] == G_MAXUINT)
       continue;
 
-    for (j = 0; j < src_rmeta->length; j++) {
-      GstAnalyticsRelatableMtdData *src_mtd_data_j =
-          gst_analytics_relation_meta_get_mtd_data_internal_unchecked
-          (src_rmeta, j);
+    g_assert (match[i] < dst_rmeta->rel_order);
+    g_assert (src_mtd_data_i->id < src_rmeta->rel_order);
 
-      if (match[j] == G_MAXUINT)
+    for (j = 0; j < src_rmeta->next_id; j++) {
+      GstAnalyticsRelatableMtdData *src_mtd_data_j =
+          gst_analytics_relation_meta_get_mtd_data_internal (src_rmeta, j);
+
+      if (src_mtd_data_j == NULL || match[j] == G_MAXUINT)
         continue;
+
+      g_assert (match[j] < dst_rmeta->rel_order);
+      g_assert (src_mtd_data_j->id < src_rmeta->rel_order);
 
       dst_rmeta->adj_mat[match[i]][match[j]] |=
           src_rmeta->adj_mat[src_mtd_data_i->id][src_mtd_data_j->id];
@@ -578,11 +580,16 @@ static void
 gst_analytics_relation_meta_clear (GstBuffer * buffer, GstMeta * meta)
 {
   GstAnalyticsRelationMeta *rmeta = (GstAnalyticsRelationMeta *) meta;
+  gsize index;
 
-  for (gsize index = 0; index < rmeta->length; index++) {
+  for (index = 0; index < rmeta->next_id; index++) {
     GstAnalyticsRelatableMtdData *rlt_mtd_data =
-        gst_analytics_relation_meta_get_mtd_data_internal_unchecked (rmeta,
+        gst_analytics_relation_meta_get_mtd_data_internal (rmeta,
         index);
+
+    if (rlt_mtd_data == NULL)
+      continue;
+
     if (rlt_mtd_data->impl && rlt_mtd_data->impl->mtd_meta_clear) {
       const GstAnalyticsMtd mtd = { rlt_mtd_data->id, rmeta };
       rlt_mtd_data->impl->mtd_meta_clear (&mtd);
@@ -596,6 +603,8 @@ gst_analytics_relation_meta_clear (GstBuffer * buffer, GstMeta * meta)
   rmeta->next_id = 0;
   rmeta->offset = 0;
   rmeta->length = 0;
+  if (rmeta->rel_order > 0)
+    memset (rmeta->mtd_data_lookup, 0xFF, sizeof (gsize) * rmeta->rel_order);
   if (adj_mat_data_size) {
     /* Only clear data and not lines addresses occupying begining of this
      * array. */
@@ -761,8 +770,10 @@ gst_analytics_relation_meta_set_relation (GstAnalyticsRelationMeta * meta,
 {
   g_return_val_if_fail (type <= 0xFF, FALSE);
   g_return_val_if_fail (meta, FALSE);
-  if (an_meta_first_id >= meta->rel_order
-      || an_meta_second_id >= meta->rel_order) {
+  if (gst_analytics_relation_meta_get_mtd_data_internal (meta,
+          an_meta_first_id) == NULL ||
+      gst_analytics_relation_meta_get_mtd_data_internal (meta,
+          an_meta_second_id) == NULL) {
     GST_ERROR ("Invalid parameter");
     return FALSE;
   }
@@ -1002,7 +1013,6 @@ gst_analytics_relation_meta_add_mtd (GstAnalyticsRelationMeta * meta,
   gsize object_size;
   gsize new_size;
   GstAnalyticsRelatableMtdData *dest = NULL;
-  gpointer mem;
   guint8 **new_adj_mat;
   gsize new_mem_cap, new_rel_order;
   GST_TRACE ("Adding relatable metadata to rmeta %p", meta);
@@ -1021,24 +1031,25 @@ gst_analytics_relation_meta_add_mtd (GstAnalyticsRelationMeta * meta,
       new_mem_cap = meta->max_size + meta->max_size_increment;
     }
 
-    mem = g_realloc (meta->analysis_results, new_mem_cap);
+    meta->analysis_results = g_realloc (meta->analysis_results, new_mem_cap);
     meta->max_size = new_mem_cap;
-    meta->analysis_results = mem;
   }
 
-  if (meta->length >= meta->rel_order) {
+  if (meta->next_id >= meta->rel_order) {
     new_rel_order = meta->rel_order + meta->rel_order_increment;
     new_adj_mat = gst_analytics_relation_adj_mat_dup (meta->adj_mat,
         meta->rel_order, new_rel_order);
     g_free (meta->adj_mat);
     meta->adj_mat = new_adj_mat;
 
-    mem = g_realloc (meta->mtd_data_lookup, sizeof (gpointer) * new_rel_order);
-    meta->mtd_data_lookup = mem;
+    meta->mtd_data_lookup =
+        g_realloc (meta->mtd_data_lookup, sizeof (gsize) * new_rel_order);
+    memset (&meta->mtd_data_lookup[meta->rel_order], 0xFF,
+        sizeof (gsize) * (new_rel_order - meta->rel_order));
     meta->rel_order = new_rel_order;
   }
 
-  if (new_size <= meta->max_size && (meta->length < meta->rel_order)) {
+  if (new_size <= meta->max_size && (meta->next_id < meta->rel_order)) {
     dest =
         (GstAnalyticsRelatableMtdData *) (meta->analysis_results +
         meta->offset);
@@ -1086,12 +1097,10 @@ gst_analytics_relation_meta_get_mtd (GstAnalyticsRelationMeta * meta,
   g_return_val_if_fail (meta, FALSE);
   g_return_val_if_fail (rlt, FALSE);
 
-  rlt->meta = NULL;
-
-  if (an_meta_id >= meta->length) {
-    GST_ERROR ("Invalid parameter");
+  if (an_meta_id >= meta->next_id)
     return FALSE;
-  }
+
+  rlt->meta = NULL;
 
   d = gst_analytics_relation_meta_get_mtd_data_internal (meta, an_meta_id);
   if (d == NULL)
@@ -1126,7 +1135,10 @@ gst_analytics_relation_meta_get_mtd_data (const GstAnalyticsRelationMeta *
 {
   GstAnalyticsRelatableMtdData *rv =
       gst_analytics_relation_meta_get_mtd_data_internal (meta, an_meta_id);
-  return &rv->data[0];
+  if (rv)
+    return &rv->data[0];
+  else
+    return NULL;
 }
 
 
@@ -1185,7 +1197,9 @@ gst_analytics_relation_meta_get_direct_related (GstAnalyticsRelationMeta * meta,
   for (; i < adj_mat_order; i++) {
     if (adj_mat[an_meta_id][i] & relation_type) {
       rlt_mtd_data =
-          gst_analytics_relation_meta_get_mtd_data_internal_unchecked (meta, i);
+          gst_analytics_relation_meta_get_mtd_data_internal (meta, i);
+      if (rlt_mtd_data == NULL)
+        continue;
       rlt_mtd->id = rlt_mtd_data->id;
       if (type == GST_ANALYTICS_MTD_TYPE_ANY
           || gst_analytics_mtd_get_mtd_type (rlt_mtd) == type) {
@@ -1219,7 +1233,6 @@ gst_analytics_relation_meta_iterate (GstAnalyticsRelationMeta * meta,
     gpointer * state, GstAnalyticsMtdType type, GstAnalyticsMtd * rlt_mtd)
 {
   gsize index;
-  gsize len = gst_analytics_relation_get_length (meta);
   GstAnalyticsRelatableMtdData *rlt_mtd_data = NULL;
 
   g_return_val_if_fail (rlt_mtd != NULL, FALSE);
@@ -1230,10 +1243,11 @@ gst_analytics_relation_meta_iterate (GstAnalyticsRelationMeta * meta,
     index = 0;
     *state = GSIZE_TO_POINTER (G_MINSSIZE | index);
   }
-  for (; index < len; index++) {
+  for (; index < meta->next_id; index++) {
     rlt_mtd_data =
-        gst_analytics_relation_meta_get_mtd_data_internal_unchecked (meta,
-        index);
+        gst_analytics_relation_meta_get_mtd_data_internal (meta, index);
+    if (rlt_mtd_data == NULL)
+      continue;
     rlt_mtd->id = rlt_mtd_data->id;
     rlt_mtd->meta = meta;
     if (type == GST_ANALYTICS_MTD_TYPE_ANY ||
@@ -1244,4 +1258,67 @@ gst_analytics_relation_meta_iterate (GstAnalyticsRelationMeta * meta,
   }
 
   return FALSE;
+}
+
+static gboolean
+gst_analytics_relation_meta_remove_mtd_internal (GstAnalyticsRelationMeta *
+    meta, guint an_meta_id, gboolean clear)
+{
+  GstAnalyticsRelatableMtdData *mtd_data;
+  gsize index;
+  gsize object_size;
+
+  g_return_val_if_fail (meta != NULL, FALSE);
+  g_return_val_if_fail (an_meta_id < meta->next_id, FALSE);
+
+  mtd_data = gst_analytics_relation_meta_get_mtd_data_internal (meta,
+      an_meta_id);
+
+  if (mtd_data == NULL)
+    return FALSE;
+
+  if (clear && mtd_data->impl && mtd_data->impl->mtd_meta_clear) {
+    const GstAnalyticsMtd mtd = { an_meta_id, meta };
+    mtd_data->impl->mtd_meta_clear (&mtd);
+  }
+  mtd_data->impl = NULL;
+  mtd_data->id = G_MAXUINT;
+  gst_id_str_clear (&mtd_data->semantic_tag);
+
+  object_size = sizeof (GstAnalyticsRelatableMtdData);
+  object_size += sizeof (gpointer) * (mtd_data->size / sizeof (gpointer));
+  if (mtd_data->size % sizeof (gpointer))
+    object_size += sizeof (gpointer);
+
+  if (meta->offset == meta->mtd_data_lookup[an_meta_id] + object_size)
+    meta->offset -= object_size;
+
+  meta->mtd_data_lookup[an_meta_id] = G_MAXSIZE;
+  meta->length--;
+
+  memset (meta->adj_mat[an_meta_id], 0, sizeof (guint8) * meta->rel_order);
+  for (index = 0; index < meta->rel_order; index++)
+    meta->adj_mat[index][an_meta_id] = 0;
+
+  return TRUE;
+}
+
+/**
+ * gst_analytics_relation_meta_remove_mtd:
+ * @meta: A #GstAnalyticsRelationMeta
+ * @an_meta_id: The id to a valid Mtd inside the meta
+ *
+ * Removes this mtd from the meta, it will potentially free any
+ * associated memory.
+ *
+ * Returns: TRUE if the mtd existed and was removed.
+ *
+ * Since: 1.30
+ */
+gboolean
+gst_analytics_relation_meta_remove_mtd (GstAnalyticsRelationMeta * meta,
+    guint an_meta_id)
+{
+  return gst_analytics_relation_meta_remove_mtd_internal (meta, an_meta_id,
+      TRUE);
 }

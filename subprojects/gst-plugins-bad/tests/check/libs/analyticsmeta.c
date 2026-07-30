@@ -23,6 +23,20 @@
 #include <gst/check/gstcheck.h>
 #include <gst/analytics/analytics.h>
 
+static guint test_mtd_clear_count;
+
+static void
+test_mtd_clear (const GstAnalyticsMtd * mtd)
+{
+  test_mtd_clear_count++;
+}
+
+static const GstAnalyticsMtdImpl test_mtd_impl = {
+  "test",
+  NULL,
+  test_mtd_clear
+};
+
 GST_START_TEST (test_add_classification_meta)
 {
   /* Verify we can create a relation metadata
@@ -3777,6 +3791,63 @@ GST_START_TEST (test_properties_mtd)
 
 GST_END_TEST;
 
+/* Test removal leaves holes without hiding later metadata or stale relations */
+GST_START_TEST (test_remove_mtd_middle)
+{
+  GstAnalyticsRelationMetaInitParams init_params = { 3, 150 };
+  GstAnalyticsRelationMeta *rmeta;
+  GstAnalyticsMtd mtd[3], iter_mtd;
+  GstBuffer *buf;
+  gpointer state = NULL;
+  guint i;
+
+  test_mtd_clear_count = 0;
+  buf = gst_buffer_new ();
+  rmeta = gst_buffer_add_analytics_relation_meta_full (buf, &init_params);
+
+  for (i = 0; i < G_N_ELEMENTS (mtd); i++)
+    fail_unless (gst_analytics_relation_meta_add_mtd (rmeta, &test_mtd_impl,
+            sizeof (guint), &mtd[i]) != NULL);
+
+  fail_unless (gst_analytics_relation_meta_set_relation (rmeta,
+          GST_ANALYTICS_REL_TYPE_RELATE_TO, mtd[0].id, mtd[1].id));
+  fail_unless (gst_analytics_relation_meta_set_relation (rmeta,
+          GST_ANALYTICS_REL_TYPE_IS_PART_OF, mtd[1].id, mtd[2].id));
+  fail_unless (gst_analytics_relation_meta_set_relation (rmeta,
+          GST_ANALYTICS_REL_TYPE_CONTAIN, mtd[0].id, mtd[2].id));
+
+  fail_unless (gst_analytics_relation_meta_remove_mtd (rmeta, mtd[1].id));
+  fail_unless_equals_int (gst_analytics_relation_get_length (rmeta), 2);
+  fail_unless_equals_int (test_mtd_clear_count, 1);
+  fail_unless (!gst_analytics_relation_meta_get_mtd (rmeta, mtd[1].id,
+          GST_ANALYTICS_MTD_TYPE_ANY, &iter_mtd));
+  fail_unless (gst_analytics_relation_meta_get_mtd (rmeta, mtd[2].id,
+          GST_ANALYTICS_MTD_TYPE_ANY, &iter_mtd));
+
+  fail_unless (gst_analytics_relation_meta_iterate (rmeta, &state,
+          GST_ANALYTICS_MTD_TYPE_ANY, &iter_mtd));
+  fail_unless_equals_int (iter_mtd.id, mtd[0].id);
+  fail_unless (gst_analytics_relation_meta_iterate (rmeta, &state,
+          GST_ANALYTICS_MTD_TYPE_ANY, &iter_mtd));
+  fail_unless_equals_int (iter_mtd.id, mtd[2].id);
+  fail_unless (!gst_analytics_relation_meta_iterate (rmeta, &state,
+          GST_ANALYTICS_MTD_TYPE_ANY, &iter_mtd));
+
+  fail_unless_equals_int (gst_analytics_relation_meta_get_relation (rmeta,
+          mtd[0].id, mtd[1].id), GST_ANALYTICS_REL_TYPE_NONE);
+  fail_unless_equals_int (gst_analytics_relation_meta_get_relation (rmeta,
+          mtd[1].id, mtd[2].id), GST_ANALYTICS_REL_TYPE_NONE);
+  fail_unless_equals_int (gst_analytics_relation_meta_get_relation (rmeta,
+          mtd[0].id, mtd[2].id), GST_ANALYTICS_REL_TYPE_CONTAIN);
+  fail_unless (!gst_analytics_relation_meta_set_relation (rmeta,
+          GST_ANALYTICS_REL_TYPE_RELATE_TO, mtd[0].id, mtd[1].id));
+
+  gst_buffer_unref (buf);
+  fail_unless_equals_int (test_mtd_clear_count, 3);
+}
+
+GST_END_TEST;
+
 GST_START_TEST (test_properties_mtd_helpers)
 {
   GstBuffer *buf;
@@ -3826,6 +3897,37 @@ GST_START_TEST (test_properties_mtd_helpers)
       4);
 
   gst_buffer_unref (buf);
+}
+
+GST_END_TEST;
+
+/* Test adding after removal grows storage for the next monotonic ID */
+GST_START_TEST (test_remove_mtd_then_add)
+{
+  GstAnalyticsRelationMetaInitParams init_params = { 2, 150 };
+  GstAnalyticsRelationMeta *rmeta;
+  GstAnalyticsMtd mtd[3];
+  GstBuffer *buf;
+  guint i;
+
+  test_mtd_clear_count = 0;
+  buf = gst_buffer_new ();
+  rmeta = gst_buffer_add_analytics_relation_meta_full (buf, &init_params);
+
+  for (i = 0; i < 2; i++)
+    fail_unless (gst_analytics_relation_meta_add_mtd (rmeta, &test_mtd_impl,
+            sizeof (guint), &mtd[i]) != NULL);
+
+  fail_unless (gst_analytics_relation_meta_remove_mtd (rmeta, mtd[0].id));
+  fail_unless (gst_analytics_relation_meta_add_mtd (rmeta, &test_mtd_impl,
+          sizeof (guint), &mtd[2]) != NULL);
+  fail_unless_equals_int (mtd[2].id, 2);
+  fail_unless_equals_int (gst_analytics_relation_get_length (rmeta), 2);
+  fail_unless (gst_analytics_relation_meta_get_mtd (rmeta, mtd[2].id,
+          GST_ANALYTICS_MTD_TYPE_ANY, &mtd[0]));
+
+  gst_buffer_unref (buf);
+  fail_unless_equals_int (test_mtd_clear_count, 3);
 }
 
 GST_END_TEST;
@@ -3883,6 +3985,58 @@ GST_START_TEST (test_properties_mtd_relate_to_od)
 
 GST_END_TEST;
 
+/* Test copying metadata skips holes and remaps surviving relations */
+GST_START_TEST (test_copy_metas_with_removed_mtd)
+{
+  GstAnalyticsRelationMetaInitParams init_params = { 3, 150 };
+  GstAnalyticsRelationMeta *rmeta, *rmeta2;
+  GstAnalyticsMtd mtd[3], iter_mtd[2];
+  GstBuffer *buf, *buf2;
+  gpointer state = NULL;
+  gboolean ret;
+  guint *value;
+  guint i;
+
+  test_mtd_clear_count = 0;
+  buf = gst_buffer_new ();
+  rmeta = gst_buffer_add_analytics_relation_meta_full (buf, &init_params);
+
+  for (i = 0; i < G_N_ELEMENTS (mtd); i++) {
+    value = gst_analytics_relation_meta_add_mtd (rmeta, &test_mtd_impl,
+        sizeof (guint), &mtd[i]);
+    fail_unless (value != NULL);
+    *value = i + 1;
+  }
+
+  fail_unless (gst_analytics_relation_meta_set_relation (rmeta,
+          GST_ANALYTICS_REL_TYPE_RELATE_TO, mtd[0].id, mtd[2].id));
+  fail_unless (gst_analytics_relation_meta_remove_mtd (rmeta, mtd[1].id));
+
+  buf2 = gst_buffer_new ();
+  ret = gst_buffer_copy_into (buf2, buf, GST_BUFFER_COPY_META, 0, -1);
+  fail_unless (ret);
+  rmeta2 = gst_buffer_get_analytics_relation_meta (buf2);
+  fail_unless (rmeta2 != NULL);
+  fail_unless_equals_int (gst_analytics_relation_get_length (rmeta2), 2);
+
+  for (i = 0; i < G_N_ELEMENTS (iter_mtd); i++) {
+    fail_unless (gst_analytics_relation_meta_iterate (rmeta2, &state,
+            GST_ANALYTICS_MTD_TYPE_ANY, &iter_mtd[i]));
+    value = gst_analytics_relation_meta_get_mtd_data (rmeta2, iter_mtd[i].id);
+    fail_unless_equals_int (*value, i * 2 + 1);
+  }
+  fail_unless (!gst_analytics_relation_meta_iterate (rmeta2, &state,
+          GST_ANALYTICS_MTD_TYPE_ANY, &iter_mtd[0]));
+  fail_unless_equals_int (gst_analytics_relation_meta_get_relation (rmeta2,
+          iter_mtd[0].id, iter_mtd[1].id), GST_ANALYTICS_REL_TYPE_RELATE_TO);
+
+  gst_buffer_unref (buf);
+  gst_buffer_unref (buf2);
+  fail_unless_equals_int (test_mtd_clear_count, 5);
+}
+
+GST_END_TEST;
+
 static Suite *
 analyticmeta_suite (void)
 {
@@ -3922,6 +4076,9 @@ analyticmeta_suite (void)
   tcase_add_test (tc_chain_relation, test_cyclic_relation_meta);
   tcase_add_test (tc_chain_relation, test_verify_mtd_clear);
   tcase_add_test (tc_chain_relation, test_copy_metas);
+  tcase_add_test (tc_chain_relation, test_remove_mtd_middle);
+  tcase_add_test (tc_chain_relation, test_remove_mtd_then_add);
+  tcase_add_test (tc_chain_relation, test_copy_metas_with_removed_mtd);
 
   tc_chain_od = tcase_create ("Object Detection Mtd");
   suite_add_tcase (s, tc_chain_od);
