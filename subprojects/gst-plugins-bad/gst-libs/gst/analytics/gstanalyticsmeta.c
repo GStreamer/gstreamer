@@ -63,6 +63,7 @@ typedef struct
   guint id;
   gsize size;
   GstIdStr semantic_tag;
+  gintptr unique_id;
   gpointer data[];
 } GstAnalyticsRelatableMtdData;
 
@@ -486,6 +487,7 @@ gst_analytics_relation_meta_transform (GstBuffer * transbuf,
   guint i;
   guint *free_match = NULL;
   guint *match = NULL;
+  guint dst_start_id;
 
   if (dst_rmeta == NULL) {
     GstAnalyticsRelationMetaInitParams init_params = {
@@ -500,6 +502,12 @@ gst_analytics_relation_meta_transform (GstBuffer * transbuf,
         gst_buffer_add_analytics_relation_meta_full (transbuf, &init_params);
   }
 
+  /* Ids below dst_start_id already existed in dst_rmeta before this merge
+   * (or were matched to an existing dst mtd by unique_id below) and are
+   * therefore already expressed in dst id-space: they must not be touched
+   * by the mtd_meta_update_ids pass further down. */
+  dst_start_id = dst_rmeta->next_id;
+
 
   /* If it's under 2K, do it on the stack, otherwise, use the heap */
   /* Our default is 5 */
@@ -513,10 +521,23 @@ gst_analytics_relation_meta_transform (GstBuffer * transbuf,
         gst_analytics_relation_meta_get_mtd_data_internal (src_rmeta, i);
     GstAnalyticsMtd dst_mtd;
     GstAnalyticsRelatableMtdData *dst_mtd_data;
+    guint j;
 
     match[i] = G_MAXUINT;
 
     if (src_mtd_data == NULL || src_mtd_data->impl == NULL)
+      continue;
+
+    for (j = 0; j < dst_start_id; j++) {
+      dst_mtd_data =
+          gst_analytics_relation_meta_get_mtd_data_internal (dst_rmeta, j);
+      if (dst_mtd_data != NULL &&
+          src_mtd_data->unique_id == dst_mtd_data->unique_id) {
+        match[i] = j;
+        break;
+      }
+    }
+    if (match[i] != G_MAXUINT)
       continue;
 
     gpointer dst_data = gst_analytics_relation_meta_add_mtd (dst_rmeta,
@@ -527,6 +548,7 @@ gst_analytics_relation_meta_transform (GstBuffer * transbuf,
     dst_mtd_data =
         gst_analytics_relation_meta_get_mtd_data_internal_unchecked (dst_rmeta,
         dst_mtd.id);
+    dst_mtd_data->unique_id = src_mtd_data->unique_id;
     gst_id_str_set (&dst_mtd_data->semantic_tag,
         gst_id_str_as_str (&src_mtd_data->semantic_tag));
 
@@ -1015,6 +1037,8 @@ gst_analytics_relation_meta_add_mtd (GstAnalyticsRelationMeta * meta,
   GstAnalyticsRelatableMtdData *dest = NULL;
   guint8 **new_adj_mat;
   gsize new_mem_cap, new_rel_order;
+  static gpointer next_unique_id = NULL;
+
   GST_TRACE ("Adding relatable metadata to rmeta %p", meta);
 
   object_size = sizeof (GstAnalyticsRelatableMtdData);
@@ -1057,6 +1081,7 @@ gst_analytics_relation_meta_add_mtd (GstAnalyticsRelationMeta * meta,
     dest->id = meta->next_id++;
     dest->size = size;
     gst_id_str_init (&dest->semantic_tag);
+    dest->unique_id = g_atomic_pointer_add (&next_unique_id, 1);
     meta->mtd_data_lookup[dest->id] = meta->offset;
     meta->offset += object_size;
     meta->length++;

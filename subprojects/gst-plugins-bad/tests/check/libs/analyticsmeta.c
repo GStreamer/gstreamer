@@ -4037,6 +4037,82 @@ GST_START_TEST (test_copy_metas_with_removed_mtd)
 
 GST_END_TEST;
 
+/* Test merging sibling copies deduplicates shared metadata and joins relations */
+GST_START_TEST (test_merge_copied_metas)
+{
+  GstAnalyticsRelationMeta *original_rmeta, *left_rmeta, *right_rmeta;
+  GstAnalyticsRelationMeta *merged_rmeta;
+  GstAnalyticsMtd original_mtd, left_mtd, right_mtd, iter_mtd[3];
+  GstBuffer *original, *left, *right, *merged;
+  gpointer state = NULL;
+  guint *value;
+  guint i;
+
+  original = gst_buffer_new ();
+  original_rmeta = gst_buffer_add_analytics_relation_meta (original);
+  value = gst_analytics_relation_meta_add_mtd (original_rmeta, &test_mtd_impl,
+      sizeof (guint), &original_mtd);
+  fail_unless (value != NULL);
+  *value = 1;
+
+  left = gst_buffer_new ();
+  fail_unless (gst_buffer_copy_into (left, original, GST_BUFFER_COPY_META,
+          0, -1));
+  left_rmeta = gst_buffer_get_analytics_relation_meta (left);
+  fail_unless (left_rmeta != NULL);
+  value = gst_analytics_relation_meta_add_mtd (left_rmeta, &test_mtd_impl,
+      sizeof (guint), &left_mtd);
+  fail_unless (value != NULL);
+  *value = 2;
+  fail_unless (gst_analytics_relation_meta_set_relation (left_rmeta,
+          GST_ANALYTICS_REL_TYPE_RELATE_TO, original_mtd.id, left_mtd.id));
+
+  right = gst_buffer_new ();
+  fail_unless (gst_buffer_copy_into (right, original, GST_BUFFER_COPY_META,
+          0, -1));
+  right_rmeta = gst_buffer_get_analytics_relation_meta (right);
+  fail_unless (right_rmeta != NULL);
+  value = gst_analytics_relation_meta_add_mtd (right_rmeta, &test_mtd_impl,
+      sizeof (guint), &right_mtd);
+  fail_unless (value != NULL);
+  *value = 3;
+  fail_unless (gst_analytics_relation_meta_set_relation (right_rmeta,
+          GST_ANALYTICS_REL_TYPE_CONTAIN, original_mtd.id, right_mtd.id));
+
+  merged = gst_buffer_new ();
+  fail_unless (gst_buffer_copy_into (merged, left, GST_BUFFER_COPY_META,
+          0, -1));
+  fail_unless (gst_buffer_copy_into (merged, right, GST_BUFFER_COPY_META,
+          0, -1));
+  merged_rmeta = gst_buffer_get_analytics_relation_meta (merged);
+  fail_unless (merged_rmeta != NULL);
+  fail_unless_equals_int (gst_analytics_relation_get_length (merged_rmeta), 3);
+
+  for (i = 0; i < G_N_ELEMENTS (iter_mtd); i++) {
+    fail_unless (gst_analytics_relation_meta_iterate (merged_rmeta, &state,
+            GST_ANALYTICS_MTD_TYPE_ANY, &iter_mtd[i]));
+    value = gst_analytics_relation_meta_get_mtd_data (merged_rmeta,
+        iter_mtd[i].id);
+    fail_unless_equals_int (*value, i + 1);
+  }
+  fail_unless (!gst_analytics_relation_meta_iterate (merged_rmeta, &state,
+          GST_ANALYTICS_MTD_TYPE_ANY, &iter_mtd[0]));
+
+  fail_unless_equals_int (gst_analytics_relation_meta_get_relation
+      (merged_rmeta, iter_mtd[0].id, iter_mtd[1].id),
+      GST_ANALYTICS_REL_TYPE_RELATE_TO);
+  fail_unless_equals_int (gst_analytics_relation_meta_get_relation
+      (merged_rmeta, iter_mtd[0].id, iter_mtd[2].id),
+      GST_ANALYTICS_REL_TYPE_CONTAIN);
+
+  gst_buffer_unref (original);
+  gst_buffer_unref (left);
+  gst_buffer_unref (right);
+  gst_buffer_unref (merged);
+}
+
+GST_END_TEST;
+
 static Suite *
 analyticmeta_suite (void)
 {
@@ -4079,6 +4155,7 @@ analyticmeta_suite (void)
   tcase_add_test (tc_chain_relation, test_remove_mtd_middle);
   tcase_add_test (tc_chain_relation, test_remove_mtd_then_add);
   tcase_add_test (tc_chain_relation, test_copy_metas_with_removed_mtd);
+  tcase_add_test (tc_chain_relation, test_merge_copied_metas);
 
   tc_chain_od = tcase_create ("Object Detection Mtd");
   suite_add_tcase (s, tc_chain_od);
