@@ -115,20 +115,29 @@ gst_analytics_relation_meta_get_next_id (GstAnalyticsRelationMeta * meta);
 static void
 gst_analytics_relation_meta_clear (GstBuffer * buffer, GstMeta * meta);
 
+static inline GstAnalyticsRelatableMtdData *
+gst_analytics_relation_meta_get_mtd_data_internal_unchecked (const
+    GstAnalyticsRelationMeta * meta, guint an_meta_id)
+{
+  g_assert (meta->mtd_data_lookup[an_meta_id] < meta->max_size);
+
+  return (GstAnalyticsRelatableMtdData *)
+      (meta->mtd_data_lookup[an_meta_id] + meta->analysis_results);
+}
+
 static GstAnalyticsRelatableMtdData *
 gst_analytics_relation_meta_get_mtd_data_internal (const
     GstAnalyticsRelationMeta * meta, guint an_meta_id)
 {
-  GstAnalyticsRelatableMtdData *rv;
   g_return_val_if_fail (meta, NULL);
+
   if (an_meta_id >= meta->rel_order) {
     GST_ERROR ("Invalid parameter");
     return NULL;
   }
-  rv = (GstAnalyticsRelatableMtdData *)
-      (meta->mtd_data_lookup[an_meta_id] + meta->analysis_results);
 
-  return rv;
+  return gst_analytics_relation_meta_get_mtd_data_internal_unchecked (meta,
+      an_meta_id);
 }
 
 /**
@@ -500,8 +509,8 @@ gst_analytics_relation_meta_transform (GstBuffer * transbuf,
 
   for (i = 0; i < src_rmeta->length; i++) {
     GstAnalyticsRelatableMtdData *src_mtd_data =
-        (GstAnalyticsRelatableMtdData *)
-        (src_rmeta->mtd_data_lookup[i] + src_rmeta->analysis_results);
+        gst_analytics_relation_meta_get_mtd_data_internal_unchecked (src_rmeta,
+        i);
     GstAnalyticsMtd dst_mtd;
 
     if (src_mtd_data->impl == NULL) {
@@ -543,8 +552,8 @@ gst_analytics_relation_meta_transform (GstBuffer * transbuf,
 
   for (i = 0; i < src_rmeta->length; i++) {
     GstAnalyticsRelatableMtdData *src_mtd_data_i =
-        (GstAnalyticsRelatableMtdData *)
-        (src_rmeta->mtd_data_lookup[i] + src_rmeta->analysis_results);
+        gst_analytics_relation_meta_get_mtd_data_internal_unchecked (src_rmeta,
+        i);
     guint j;
 
     if (match[i] == G_MAXUINT)
@@ -552,8 +561,8 @@ gst_analytics_relation_meta_transform (GstBuffer * transbuf,
 
     for (j = 0; j < src_rmeta->length; j++) {
       GstAnalyticsRelatableMtdData *src_mtd_data_j =
-          (GstAnalyticsRelatableMtdData *)
-          (src_rmeta->mtd_data_lookup[j] + src_rmeta->analysis_results);
+          gst_analytics_relation_meta_get_mtd_data_internal_unchecked
+          (src_rmeta, j);
 
       if (match[j] == G_MAXUINT)
         continue;
@@ -572,11 +581,11 @@ static void
 gst_analytics_relation_meta_clear (GstBuffer * buffer, GstMeta * meta)
 {
   GstAnalyticsRelationMeta *rmeta = (GstAnalyticsRelationMeta *) meta;
-  GstAnalyticsRelatableMtdData *rlt_mtd_data = NULL;
 
   for (gsize index = 0; index < rmeta->length; index++) {
-    rlt_mtd_data = (GstAnalyticsRelatableMtdData *)
-        (rmeta->mtd_data_lookup[index] + rmeta->analysis_results);
+    GstAnalyticsRelatableMtdData *rlt_mtd_data =
+        gst_analytics_relation_meta_get_mtd_data_internal_unchecked (rmeta,
+        index);
     if (rlt_mtd_data->impl && rlt_mtd_data->impl->mtd_meta_clear) {
       GstAnalyticsMtd mtd;
       mtd.id = rlt_mtd_data->id;
@@ -1196,8 +1205,8 @@ gst_analytics_relation_meta_get_direct_related (GstAnalyticsRelationMeta * meta,
   adj_mat = meta->adj_mat;
   for (; i < adj_mat_order; i++) {
     if (adj_mat[an_meta_id][i] & relation_type) {
-      rlt_mtd_data = (GstAnalyticsRelatableMtdData *)
-          (meta->mtd_data_lookup[i] + meta->analysis_results);
+      rlt_mtd_data =
+          gst_analytics_relation_meta_get_mtd_data_internal_unchecked (meta, i);
       rlt_mtd->id = rlt_mtd_data->id;
       if (type == GST_ANALYTICS_MTD_TYPE_ANY
           || gst_analytics_mtd_get_mtd_type (rlt_mtd) == type) {
@@ -1243,8 +1252,9 @@ gst_analytics_relation_meta_iterate (GstAnalyticsRelationMeta * meta,
     *state = GSIZE_TO_POINTER (G_MINSSIZE | index);
   }
   for (; index < len; index++) {
-    rlt_mtd_data = (GstAnalyticsRelatableMtdData *)
-        (meta->mtd_data_lookup[index] + meta->analysis_results);
+    rlt_mtd_data =
+        gst_analytics_relation_meta_get_mtd_data_internal_unchecked (meta,
+        index);
     rlt_mtd->id = rlt_mtd_data->id;
     rlt_mtd->meta = meta;
     if (type == GST_ANALYTICS_MTD_TYPE_ANY ||
