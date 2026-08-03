@@ -117,6 +117,7 @@ gst_hls_sink2_change_state (GstElement * element, GstStateChange trans);
 static GstPad *gst_hls_sink2_request_new_pad (GstElement * element,
     GstPadTemplate * templ, const gchar * name, const GstCaps * caps);
 static void gst_hls_sink2_release_pad (GstElement * element, GstPad * pad);
+static void gst_hls_sink2_constructed (GObject * object);
 
 static void
 gst_hls_sink2_dispose (GObject * object)
@@ -217,6 +218,7 @@ gst_hls_sink2_class_init (GstHlsSink2Class * klass)
 
   gobject_class->dispose = gst_hls_sink2_dispose;
   gobject_class->finalize = gst_hls_sink2_finalize;
+  gobject_class->constructed = gst_hls_sink2_constructed;
   gobject_class->set_property = gst_hls_sink2_set_property;
   gobject_class->get_property = gst_hls_sink2_get_property;
 
@@ -354,22 +356,17 @@ on_format_location (GstElement * splitmuxsink, guint fragment_id,
 }
 
 static void
-gst_hls_sink2_init (GstHlsSink2 * sink)
+gst_hls_sink2_constructed (GObject * object)
 {
+  GstHlsSink2 *sink = GST_HLS_SINK2_CAST (object);
   GstElement *mux;
 
-  sink->location = g_strdup (DEFAULT_LOCATION);
-  sink->playlist_location = g_strdup (DEFAULT_PLAYLIST_LOCATION);
-  sink->playlist_root = g_strdup (DEFAULT_PLAYLIST_ROOT);
-  sink->playlist_length = DEFAULT_PLAYLIST_LENGTH;
-  sink->max_files = DEFAULT_MAX_FILES;
-  sink->target_duration = DEFAULT_TARGET_DURATION;
-  sink->send_keyframe_requests = DEFAULT_SEND_KEYFRAME_REQUESTS;
-  sink->base_running_time = GST_CLOCK_TIME_NONE;
-  sink->current_running_time_start = GST_CLOCK_TIME_NONE;
-  g_queue_init (&sink->old_locations);
+  G_OBJECT_CLASS (parent_class)->constructed (object);
 
-  sink->splitmuxsink = gst_element_factory_make ("splitmuxsink", NULL);
+  gchar *mux_name = g_strdup_printf ("%s_splitmuxsink", GST_OBJECT_NAME (sink));
+  sink->splitmuxsink = gst_element_factory_make ("splitmuxsink", mux_name);
+  g_free (mux_name);
+
   gst_bin_add (GST_BIN (sink), sink->splitmuxsink);
 
   sink->giostreamsink = gst_element_factory_make ("giostreamsink", NULL);
@@ -386,6 +383,22 @@ gst_hls_sink2_init (GstHlsSink2 * sink)
   GST_OBJECT_FLAG_SET (sink, GST_ELEMENT_FLAG_SINK);
 
   gst_hls_sink2_reset (sink);
+}
+
+static void
+gst_hls_sink2_init (GstHlsSink2 * sink)
+{
+  sink->location = g_strdup (DEFAULT_LOCATION);
+  sink->playlist_location = g_strdup (DEFAULT_PLAYLIST_LOCATION);
+  sink->playlist_root = g_strdup (DEFAULT_PLAYLIST_ROOT);
+  sink->playlist_length = DEFAULT_PLAYLIST_LENGTH;
+  sink->max_files = DEFAULT_MAX_FILES;
+  sink->target_duration = DEFAULT_TARGET_DURATION;
+  sink->send_keyframe_requests = DEFAULT_SEND_KEYFRAME_REQUESTS;
+  sink->base_running_time = GST_CLOCK_TIME_NONE;
+  sink->current_running_time_start = GST_CLOCK_TIME_NONE;
+
+  g_queue_init (&sink->old_locations);
 }
 
 static void
