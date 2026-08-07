@@ -263,7 +263,7 @@ member represent the "wrist", second is the thumb first joint.</doc>
 according to the semantic tag meaning.</doc>
         <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/analytics/gstanalyticsgroupmtd.h"/>
         <return-value transfer-ownership="none">
-          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/analytics/gstanalyticsgroupmtd.c">TRUE if member was retrieved successfully, FALSE otherwise (invalid index or error).</doc>
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/analytics/gstanalyticsgroupmtd.c">TRUE if member was retrieved successfully, FALSE otherwise (invalid index, empty member or error).</doc>
           <type name="gboolean" c:type="gboolean"/>
         </return-value>
         <parameters>
@@ -1335,8 +1335,37 @@ resources it was using.</doc>
           </parameters>
         </callback>
       </field>
+      <field name="mtd_meta_update_ids">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/analytics/gstanalyticsmeta.h">A pointer to a function that will be called after
+the containing meta is transformed, for every Mtd that was newly copied
+into the destination meta. @matches maps ids from the source meta
+(indices) to their corresponding ids in the destination meta (values),
+with %G_MAXUINT indicating a source Mtd that was not copied over. This is
+meant to allow a Mtd implementation that stores references to other Mtd
+ids to update those references accordingly. (Since: 1.30)</doc>
+        <callback name="mtd_meta_update_ids">
+          <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/analytics/gstanalyticsmeta.h"/>
+          <return-value transfer-ownership="none">
+            <type name="none" c:type="void"/>
+          </return-value>
+          <parameters>
+            <parameter name="transbuf" transfer-ownership="none">
+              <type name="Gst.Buffer" c:type="GstBuffer*"/>
+            </parameter>
+            <parameter name="transmtd" transfer-ownership="none">
+              <type name="Mtd" c:type="GstAnalyticsMtd*"/>
+            </parameter>
+            <parameter name="matches" transfer-ownership="none">
+              <type name="guint" c:type="guint*"/>
+            </parameter>
+            <parameter name="n_matches" transfer-ownership="none">
+              <type name="guint" c:type="guint"/>
+            </parameter>
+          </parameters>
+        </callback>
+      </field>
       <field name="_reserved" readable="0" private="1">
-        <array zero-terminated="0" fixed-size="19">
+        <array zero-terminated="0" fixed-size="18">
           <type name="gpointer" c:type="gpointer"/>
         </array>
       </field>

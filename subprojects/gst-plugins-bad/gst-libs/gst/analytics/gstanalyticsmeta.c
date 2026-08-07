@@ -508,7 +508,6 @@ gst_analytics_relation_meta_transform (GstBuffer * transbuf,
    * by the mtd_meta_update_ids pass further down. */
   dst_start_id = dst_rmeta->next_id;
 
-
   /* If it's under 2K, do it on the stack, otherwise, use the heap */
   /* Our default is 5 */
   if (src_rmeta->next_id < 2048 / sizeof (guint))
@@ -591,6 +590,27 @@ gst_analytics_relation_meta_transform (GstBuffer * transbuf,
       dst_rmeta->adj_mat[match[i]][match[j]] |=
           src_rmeta->adj_mat[src_mtd_data_i->id][src_mtd_data_j->id];
     }
+  }
+
+  /* Only newly-copied mtds (ids in [dst_start_id, dst_rmeta->next_id)) can
+   * hold member ids expressed in src id-space; remap only those so that
+   * pre-existing dst mtds (already in dst id-space) are left untouched. */
+  for (i = dst_start_id; i < dst_rmeta->next_id; i++) {
+    GstAnalyticsRelatableMtdData *dst_mtd_data;
+
+    g_assert (i < dst_rmeta->rel_order);
+
+    dst_mtd_data =
+        gst_analytics_relation_meta_get_mtd_data_internal (dst_rmeta, i);
+
+    GstAnalyticsMtd dst_mtd = { i, dst_rmeta };
+
+    if (dst_mtd_data == NULL || dst_mtd_data->impl == NULL ||
+        dst_mtd_data->impl->mtd_meta_update_ids == NULL)
+      continue;
+
+    dst_mtd_data->impl->mtd_meta_update_ids (transbuf, &dst_mtd, match,
+        src_rmeta->next_id);
   }
 
   g_free (free_match);

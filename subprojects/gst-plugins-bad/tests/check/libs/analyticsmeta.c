@@ -37,6 +37,21 @@ static const GstAnalyticsMtdImpl test_mtd_impl = {
   test_mtd_clear
 };
 
+/* mtd_meta_transform implementation that always rejects the copy, used to
+ * simulate a member mtd being dropped while merging into a group. */
+static gboolean
+test_mtd_reject_transform (GstBuffer * transbuf, GstAnalyticsMtd * transmtd,
+    GstBuffer * buffer, GQuark type, gpointer data)
+{
+  return FALSE;
+}
+
+static const GstAnalyticsMtdImpl drop_mtd_impl = {
+  "drop_test",
+  test_mtd_reject_transform,
+  NULL
+};
+
 GST_START_TEST (test_add_classification_meta)
 {
   /* Verify we can create a relation metadata
@@ -2784,6 +2799,382 @@ GST_START_TEST (test_orientation_mtd)
 
 GST_END_TEST;
 
+/* Merge a buffer holding a group of keypoints into a buffer that already
+ * has an OD mtd, and verify the group's member ids are remapped */
+GST_START_TEST (test_group_mtd_id_remap_on_merge)
+{
+  GstBuffer *src_buf, *dst_buf;
+  GstAnalyticsRelationMeta *src_rmeta, *dst_rmeta;
+  GstAnalyticsGroupMtd src_group_mtd, dst_group_mtd;
+  GstAnalyticsKeypointMtd keypoint_mtd;
+  GstAnalyticsODMtd od_mtd;
+  GstAnalyticsMtd member;
+  gpointer state = NULL;
+  gboolean ret;
+  gint i, index;
+  gint expected_x[] = { 100, 110, 120 };
+  guint src_member_ids[3];
+  /* dst already has od_mtd at id 0; src copies group (src id 0 -> dst id 1)
+   * then the 3 keypoints (src ids 1,2,3 -> dst ids 2,3,4) in order */
+  guint expected_dst_member_ids[] = { 2, 3, 4 };
+
+  /* Destination buffer already has an OD mtd occupying id 0, so ids in the
+   * merged group will have to shift */
+  dst_buf = gst_buffer_new ();
+  dst_rmeta = gst_buffer_add_analytics_relation_meta (dst_buf);
+  ret = gst_analytics_relation_meta_add_od_mtd (dst_rmeta,
+      g_quark_from_string ("person"), 0, 0, 200, 200, 0.9f, &od_mtd);
+  fail_unless (ret == TRUE);
+
+  /* Source buffer has a group of 3 keypoints */
+  src_buf = gst_buffer_new ();
+  src_rmeta = gst_buffer_add_analytics_relation_meta (src_buf);
+
+  ret = gst_analytics_relation_meta_add_group_mtd_with_size (src_rmeta, 3,
+      &src_group_mtd);
+  fail_unless (ret == TRUE);
+
+  for (i = 0; i < 3; i++) {
+    ret = gst_analytics_relation_meta_add_keypoint_mtd (src_rmeta,
+        GST_ANALYTICS_KEYPOINT_DIMENSIONS_2D, expected_x[i], 0, 0,
+        GST_ANALYTICS_KEYPOINT_VISIBILITY_VISIBLE, 0.8f, &keypoint_mtd);
+    fail_unless (ret == TRUE);
+
+    ret = gst_analytics_group_mtd_add_member (&src_group_mtd, keypoint_mtd.id);
+    fail_unless (ret == TRUE);
+
+    src_member_ids[i] = keypoint_mtd.id;
+  }
+
+  /* Merge src into dst; this triggers gst_analytics_relation_meta_transform
+   * and the mtd_meta_update_ids pass */
+  ret = gst_buffer_copy_into (dst_buf, src_buf, GST_BUFFER_COPY_META, 0, -1);
+  fail_unless (ret == TRUE);
+
+  dst_rmeta = gst_buffer_get_analytics_relation_meta (dst_buf);
+  fail_unless (dst_rmeta != NULL);
+
+  /* The group's own id may also have shifted, so locate it by type rather
+   * than assuming its src-space id still applies */
+  state = NULL;
+  fail_unless (gst_analytics_relation_meta_iterate (dst_rmeta, &state,
+          gst_analytics_group_mtd_get_mtd_type (), &dst_group_mtd));
+
+  fail_unless_equals_int (gst_analytics_group_mtd_get_member_count
+      (&dst_group_mtd), 3);
+
+  /* Every member id must have been remapped away from its original src id,
+   * since the OD mtd already occupies id 0 in the destination */
+  index = 0;
+  state = NULL;
+  while (gst_analytics_group_mtd_iterate (&dst_group_mtd, &state,
+          GST_ANALYTICS_MTD_TYPE_ANY, &member)) {
+    gint x, y, z;
+    GstAnalyticsKeypointDimensions dim;
+
+    fail_if (member.id == src_member_ids[index]);
+    fail_unless_equals_int (member.id, expected_dst_member_ids[index]);
+
+    ret = gst_analytics_keypoint_mtd_get_position (
+        (GstAnalyticsKeypointMtd *) & member, &x, &y, &z, &dim);
+    fail_unless (ret == TRUE);
+    fail_unless_equals_int (x, expected_x[index]);
+
+    index++;
+  }
+  fail_unless_equals_int (index, 3);
+
+  /* Relations set on the src members (IS_PART_OF/CONTAIN) must still hold
+   * with the remapped ids in the destination buffer */
+  for (i = 0; i < 3; i++) {
+    ret = gst_analytics_group_mtd_get_member (&dst_group_mtd, i, &member);
+    fail_unless (ret == TRUE);
+
+    fail_unless (gst_analytics_relation_meta_exist (dst_rmeta, member.id,
+            dst_group_mtd.id, 1, GST_ANALYTICS_REL_TYPE_IS_PART_OF, NULL));
+    fail_unless (gst_analytics_relation_meta_exist (dst_rmeta,
+            dst_group_mtd.id, member.id, 1, GST_ANALYTICS_REL_TYPE_CONTAIN,
+            NULL));
+  }
+
+  gst_buffer_unref (src_buf);
+  gst_buffer_unref (dst_buf);
+}
+
+GST_END_TEST;
+
+/* Merging a group into a buffer with a mtd type lacking mtd_meta_update_ids
+ * must not crash */
+GST_START_TEST (test_group_mtd_merge_null_update_ids)
+{
+  GstBuffer *src_buf, *dst_buf;
+  GstAnalyticsRelationMeta *src_rmeta, *dst_rmeta;
+  GstAnalyticsGroupMtd group_mtd;
+  GstAnalyticsMtd test_mtd;
+  gboolean ret;
+
+  dst_buf = gst_buffer_new ();
+  dst_rmeta = gst_buffer_add_analytics_relation_meta (dst_buf);
+
+  /* test_mtd_impl has a NULL mtd_meta_update_ids vfunc */
+  fail_unless (gst_analytics_relation_meta_add_mtd (dst_rmeta, &test_mtd_impl,
+          0, &test_mtd) != NULL);
+
+  src_buf = gst_buffer_new ();
+  src_rmeta = gst_buffer_add_analytics_relation_meta (src_buf);
+
+  ret = gst_analytics_relation_meta_add_group_mtd_with_size (src_rmeta, 1,
+      &group_mtd);
+  fail_unless (ret == TRUE);
+
+  ret = gst_buffer_copy_into (dst_buf, src_buf, GST_BUFFER_COPY_META, 0, -1);
+  fail_unless (ret == TRUE);
+
+  gst_buffer_unref (src_buf);
+  gst_buffer_unref (dst_buf);
+}
+
+GST_END_TEST;
+
+/* Verify group ID remapping after relation meta storage grows during a merge */
+GST_START_TEST (test_group_mtd_id_remap_after_reallocation)
+{
+  GstBuffer *src_buf, *dst_buf;
+  GstAnalyticsRelationMeta *src_rmeta, *dst_rmeta;
+  GstAnalyticsGroupMtd src_group_mtd, dst_group_mtd;
+  GstAnalyticsKeypointMtd keypoint_mtd;
+  GstAnalyticsODMtd od_mtd;
+  GstAnalyticsMtd member;
+  gboolean ret;
+  guint i;
+
+  dst_buf = gst_buffer_new ();
+  dst_rmeta = gst_buffer_add_analytics_relation_meta (dst_buf);
+  ret = gst_analytics_relation_meta_add_od_mtd (dst_rmeta,
+      g_quark_from_string ("person"), 0, 0, 200, 200, 0.9f, &od_mtd);
+  fail_unless (ret == TRUE);
+
+  src_buf = gst_buffer_new ();
+  src_rmeta = gst_buffer_add_analytics_relation_meta (src_buf);
+  ret = gst_analytics_relation_meta_add_group_mtd_with_size (src_rmeta, 32,
+      &src_group_mtd);
+  fail_unless (ret == TRUE);
+
+  for (i = 0; i < 32; i++) {
+    ret = gst_analytics_relation_meta_add_keypoint_mtd (src_rmeta,
+        GST_ANALYTICS_KEYPOINT_DIMENSIONS_2D, i, 0, 0,
+        GST_ANALYTICS_KEYPOINT_VISIBILITY_VISIBLE, 0.8f, &keypoint_mtd);
+    fail_unless (ret == TRUE);
+    ret = gst_analytics_group_mtd_add_member (&src_group_mtd, keypoint_mtd.id);
+    fail_unless (ret == TRUE);
+  }
+
+  ret = gst_buffer_copy_into (dst_buf, src_buf, GST_BUFFER_COPY_META, 0, -1);
+  fail_unless (ret == TRUE);
+
+  dst_rmeta = gst_buffer_get_analytics_relation_meta (dst_buf);
+  fail_unless (dst_rmeta != NULL);
+  ret = gst_analytics_relation_meta_get_group_mtd (dst_rmeta, 1,
+      &dst_group_mtd);
+  fail_unless (ret == TRUE);
+
+  for (i = 0; i < 32; i++) {
+    ret = gst_analytics_group_mtd_get_member (&dst_group_mtd, i, &member);
+    fail_unless (ret == TRUE);
+    fail_unless_equals_int (member.id, i + 2);
+  }
+
+  gst_buffer_unref (src_buf);
+  gst_buffer_unref (dst_buf);
+}
+
+GST_END_TEST;
+
+/* A group created on a copy, referencing a keypoint copied from the source
+ * plus a keypoint added on the copy, must be correctly remapped when that
+ * copy is merged back into the original source buffer. */
+GST_START_TEST (test_group_mtd_copied_back_into_source)
+{
+  GstBuffer *src_buf, *copy_buf;
+  GstAnalyticsRelationMeta *src_rmeta, *copy_rmeta;
+  GstAnalyticsGroupMtd group_mtd;
+  GstAnalyticsKeypointMtd keypoint_mtd[2];
+  GstAnalyticsMtd member;
+  gpointer state = NULL;
+  gboolean ret;
+  gint index;
+  gint expected_x[] = { 100, 200 };
+  gint x, y, z;
+  GstAnalyticsKeypointDimensions dim;
+
+  /* Source buffer starts with a single keypoint */
+  src_buf = gst_buffer_new ();
+  src_rmeta = gst_buffer_add_analytics_relation_meta (src_buf);
+  ret = gst_analytics_relation_meta_add_keypoint_mtd (src_rmeta,
+      GST_ANALYTICS_KEYPOINT_DIMENSIONS_2D, expected_x[0], 0, 0,
+      GST_ANALYTICS_KEYPOINT_VISIBILITY_VISIBLE, 0.8f, &keypoint_mtd[0]);
+  fail_unless (ret == TRUE);
+
+  fail_unless_equals_int (gst_analytics_relation_get_length (src_rmeta), 1);
+
+  /* Copy source into a new buffer */
+  copy_buf = gst_buffer_new ();
+  ret = gst_buffer_copy_into (copy_buf, src_buf, GST_BUFFER_COPY_META, 0, -1);
+  fail_unless (ret == TRUE);
+
+  copy_rmeta = gst_buffer_get_analytics_relation_meta (copy_buf);
+  fail_unless (copy_rmeta != NULL);
+
+  /* In the copy, add a 2nd keypoint and a group referencing both */
+  ret = gst_analytics_relation_meta_add_keypoint_mtd (copy_rmeta,
+      GST_ANALYTICS_KEYPOINT_DIMENSIONS_2D, expected_x[1], 0, 0,
+      GST_ANALYTICS_KEYPOINT_VISIBILITY_VISIBLE, 0.8f, &keypoint_mtd[1]);
+  fail_unless (ret == TRUE);
+
+  ret = gst_analytics_relation_meta_add_group_mtd_with_size (copy_rmeta, 2,
+      &group_mtd);
+  fail_unless (ret == TRUE);
+  ret = gst_analytics_group_mtd_add_member (&group_mtd, keypoint_mtd[0].id);
+  fail_unless (ret == TRUE);
+  ret = gst_analytics_group_mtd_add_member (&group_mtd, keypoint_mtd[1].id);
+  fail_unless (ret == TRUE);
+
+  fail_unless_equals_int (gst_analytics_relation_get_length (copy_rmeta), 3);
+
+  /* Copy the copy's content back into the source buffer */
+  ret = gst_buffer_copy_into (src_buf, copy_buf, GST_BUFFER_COPY_META, 0, -1);
+  fail_unless (ret == TRUE);
+
+  fail_unless (src_rmeta == gst_buffer_get_analytics_relation_meta (src_buf));
+  fail_unless_equals_int (gst_analytics_relation_get_length (src_rmeta), 3);
+
+  /* The original source keypoint must still be intact */
+  fail_unless (gst_analytics_relation_meta_get_mtd (src_rmeta,
+          keypoint_mtd[0].id, gst_analytics_keypoint_mtd_get_mtd_type (),
+          &member));
+
+  /* The merged group, correctly remapped, must reference both keypoints */
+  state = NULL;
+  fail_unless (gst_analytics_relation_meta_iterate (src_rmeta, &state,
+          gst_analytics_group_mtd_get_mtd_type (), &group_mtd));
+
+  fail_unless_equals_int (gst_analytics_group_mtd_get_member_count
+      (&group_mtd), 2);
+
+  index = 0;
+  state = NULL;
+  while (gst_analytics_group_mtd_iterate (&group_mtd, &state,
+          GST_ANALYTICS_MTD_TYPE_ANY, &member)) {
+    ret = gst_analytics_keypoint_mtd_get_position (
+        (GstAnalyticsKeypointMtd *) & member, &x, &y, &z, &dim);
+    fail_unless (ret == TRUE);
+    fail_unless_equals_int (x, expected_x[index]);
+
+    index++;
+  }
+  fail_unless_equals_int (index, 2);
+
+  gst_buffer_unref (src_buf);
+  gst_buffer_unref (copy_buf);
+}
+
+GST_END_TEST;
+
+/* When one of a group's members fails to be copied over during a merge
+ * (its mtd_meta_transform rejects the copy), the corresponding member id
+ * must become an empty slot (G_MAXUINT) rather than a dangling/out-of-range
+ * id, and other members must still be remapped correctly. */
+GST_START_TEST (test_group_mtd_dropped_member_becomes_empty)
+{
+  GstBuffer *src_buf, *dst_buf;
+  GstAnalyticsRelationMeta *src_rmeta, *dst_rmeta;
+  GstAnalyticsGroupMtd src_group_mtd, dst_group_mtd;
+  GstAnalyticsKeypointMtd keypoint_mtd[3];
+  GstAnalyticsMtd drop_mtd, member;
+  gpointer state = NULL;
+  gboolean ret;
+  gint index;
+  gint expected_x[] = { 100, 110, 120 };
+
+  src_buf = gst_buffer_new ();
+  src_rmeta = gst_buffer_add_analytics_relation_meta (src_buf);
+
+  ret = gst_analytics_relation_meta_add_group_mtd_with_size (src_rmeta, 4,
+      &src_group_mtd);
+  fail_unless (ret == TRUE);
+
+  ret = gst_analytics_relation_meta_add_keypoint_mtd (src_rmeta,
+      GST_ANALYTICS_KEYPOINT_DIMENSIONS_2D, expected_x[0], 0, 0,
+      GST_ANALYTICS_KEYPOINT_VISIBILITY_VISIBLE, 0.8f, &keypoint_mtd[0]);
+  fail_unless (ret == TRUE);
+  ret = gst_analytics_group_mtd_add_member (&src_group_mtd, keypoint_mtd[0].id);
+  fail_unless (ret == TRUE);
+
+  ret = gst_analytics_relation_meta_add_keypoint_mtd (src_rmeta,
+      GST_ANALYTICS_KEYPOINT_DIMENSIONS_2D, expected_x[1], 0, 0,
+      GST_ANALYTICS_KEYPOINT_VISIBILITY_VISIBLE, 0.8f, &keypoint_mtd[1]);
+  fail_unless (ret == TRUE);
+  ret = gst_analytics_group_mtd_add_member (&src_group_mtd, keypoint_mtd[1].id);
+  fail_unless (ret == TRUE);
+
+  /* This member's mtd will be rejected during transform and must end up
+   * as an empty member slot in the destination group */
+  fail_unless (gst_analytics_relation_meta_add_mtd (src_rmeta, &drop_mtd_impl,
+          0, &drop_mtd) != NULL);
+  ret = gst_analytics_group_mtd_add_member (&src_group_mtd, drop_mtd.id);
+  fail_unless (ret == TRUE);
+
+  ret = gst_analytics_relation_meta_add_keypoint_mtd (src_rmeta,
+      GST_ANALYTICS_KEYPOINT_DIMENSIONS_2D, expected_x[2], 0, 0,
+      GST_ANALYTICS_KEYPOINT_VISIBILITY_VISIBLE, 0.8f, &keypoint_mtd[2]);
+  fail_unless (ret == TRUE);
+  ret = gst_analytics_group_mtd_add_member (&src_group_mtd, keypoint_mtd[2].id);
+  fail_unless (ret == TRUE);
+
+  dst_buf = gst_buffer_new ();
+  ret = gst_buffer_copy_into (dst_buf, src_buf, GST_BUFFER_COPY_META, 0, -1);
+  fail_unless (ret == TRUE);
+
+  dst_rmeta = gst_buffer_get_analytics_relation_meta (dst_buf);
+  fail_unless (dst_rmeta != NULL);
+
+  state = NULL;
+  fail_unless (gst_analytics_relation_meta_iterate (dst_rmeta, &state,
+          gst_analytics_group_mtd_get_mtd_type (), &dst_group_mtd));
+
+  /* The empty slot from the dropped mtd still counts towards the member
+   * count: it is not resized away, only marked empty */
+  fail_unless_equals_int (gst_analytics_group_mtd_get_member_count
+      (&dst_group_mtd), 4);
+
+  /* Direct index access: the 3rd member (index 2) must now be empty */
+  ret = gst_analytics_group_mtd_get_member (&dst_group_mtd, 2, &member);
+  fail_unless (ret == FALSE);
+
+  /* Iterating skips the empty slot and yields the 3 surviving keypoints,
+   * still correctly remapped and in their original relative order */
+  index = 0;
+  state = NULL;
+  while (gst_analytics_group_mtd_iterate (&dst_group_mtd, &state,
+          GST_ANALYTICS_MTD_TYPE_ANY, &member)) {
+    gint x, y, z;
+    GstAnalyticsKeypointDimensions dim;
+
+    ret = gst_analytics_keypoint_mtd_get_position (
+        (GstAnalyticsKeypointMtd *) & member, &x, &y, &z, &dim);
+    fail_unless (ret == TRUE);
+    fail_unless_equals_int (x, expected_x[index]);
+
+    index++;
+  }
+  fail_unless_equals_int (index, 3);
+
+  gst_buffer_unref (src_buf);
+  gst_buffer_unref (dst_buf);
+}
+
+GST_END_TEST;
+
 /* Test orientation metadata horizontal flip matrix transformation */
 GST_START_TEST (test_orientation_mtd_transform_hflip)
 {
@@ -2965,8 +3356,6 @@ GST_START_TEST (test_orientation_mtd_transform_homography)
 
   /* Rotation 180° */
   orientation_test (-1, 0, 0, -1, 10, 8, -10, -8);
-
-
 }
 
 GST_END_TEST;
@@ -4210,6 +4599,11 @@ analyticmeta_suite (void)
   tcase_add_test (tc_chain_group, test_group_mtd_iterate_with_type_filter);
   tcase_add_test (tc_chain_group, test_group_mtd_iterate_empty);
   tcase_add_test (tc_chain_group, test_group_mtd_iterate_member_data);
+  tcase_add_test (tc_chain_group, test_group_mtd_id_remap_on_merge);
+  tcase_add_test (tc_chain_group, test_group_mtd_merge_null_update_ids);
+  tcase_add_test (tc_chain_group, test_group_mtd_id_remap_after_reallocation);
+  tcase_add_test (tc_chain_group, test_group_mtd_copied_back_into_source);
+  tcase_add_test (tc_chain_group, test_group_mtd_dropped_member_becomes_empty);
 
   tc_chain_keypoint = tcase_create ("Keypoint Mtd");
   suite_add_tcase (s, tc_chain_keypoint);
