@@ -271,6 +271,10 @@ internal_config_get_allocation_params (GstStructure * config,
  * with its own allowed flags, so @flags have to be allowed altogether by one
  * entry matching the image. Non-zero @flags are never allowed if they cannot
  * be determined (e.g. no profiles, or @format not supported for @usage). */
+#if GST_VULKAN_HAVE_VIDEO_EXTENSIONS
+static gboolean _is_video_profile_independent (VkImageUsageFlags usage);
+#endif
+
 static gboolean
 _check_video_image_create_flags (GstVulkanImageBufferPool * vk_pool,
     VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage,
@@ -283,6 +287,26 @@ _check_video_image_create_flags (GstVulkanImageBufferPool * vk_pool,
 
   if (flags == 0)
     return TRUE;
+
+#if defined(VK_KHR_video_maintenance1)
+  /* profile-independent images can be probed without profiles */
+  if (priv->n_profiles == 0
+      && gst_vulkan_physical_device_has_feature_video_maintenance1 (gpu)
+      && _is_video_profile_independent (usage)) {
+    GError *error = NULL;
+
+    if (!gst_vulkan_physical_device_get_image_format_properties (gpu, format,
+            VK_IMAGE_TYPE_2D, tiling, usage,
+            flags | VK_IMAGE_CREATE_VIDEO_PROFILE_INDEPENDENT_BIT_KHR, NULL,
+            &error)) {
+      GST_DEBUG_OBJECT (vk_pool, "profile-independent query failed: %s",
+          error ? error->message : "unknown error");
+      g_clear_error (&error);
+      return FALSE;
+    }
+    return TRUE;
+  }
+#endif
 
   if (priv->n_profiles == 0)
     return FALSE;
