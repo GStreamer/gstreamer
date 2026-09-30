@@ -24,7 +24,7 @@
 G_BEGIN_DECLS
 
 void gst_amf_vq_enhancer_register (GstPlugin * plugin,
-                                   GstObject * device,
+                                   GPtrArray * devices,
                                    gpointer context,
                                    guint rank);
 

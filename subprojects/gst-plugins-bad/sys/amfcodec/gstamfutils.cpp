@@ -27,9 +27,13 @@
 #include <gmodule.h>
 #include <cstring>
 #include <mutex>
+#include <string.h>
 
 #ifdef G_OS_WIN32
 #include "gstamfd3dcommon.h"
+#endif
+#ifdef HAVE_GST_VULKAN
+#include "gstamfvkcommon.h"
 #endif
 
 using namespace amf;
@@ -234,28 +238,26 @@ gst_amf_get_version (void)
   return (guint64) _version;
 }
 
-/* Creates a fresh, uninitialized AMFContext (amf::AMFFactory::CreateContext())
- * as a gpointer, avoiding an AMF core header dependency here -- callers cast
- * back to amf::AMFContext* */
+/* Creates an AMFContext with no device initialized. */
 gboolean
-gst_amf_context_new (GstElement * element, gpointer * context)
+gst_amf_context_new (GstElement * element, AMFContext ** context)
 {
-  AMFContext *ctx = nullptr;
   AMF_RESULT result;
+
+  *context = nullptr;
 
   if (!_factory) {
     GST_ERROR_OBJECT (element, "AMF factory is not available");
     return FALSE;
   }
 
-  result = _factory->CreateContext (&ctx);
+  result = _factory->CreateContext (context);
   if (result != AMF_OK) {
     GST_ERROR_OBJECT (element, "Failed to create AMF context, result %"
         GST_AMF_RESULT_FORMAT, GST_AMF_RESULT_ARGS (result));
     return FALSE;
   }
 
-  *context = (gpointer) ctx;
   return TRUE;
 }
 
@@ -277,6 +279,9 @@ gst_amf_api_get_type (void)
 #ifdef HAVE_GST_D3D12
     {GST_AMF_API_D3D12, "Direct3D 12", "d3d12"},
 #endif
+#endif /* G_OS_WIN32 */
+#ifdef HAVE_GST_VULKAN
+    {GST_AMF_API_VULKAN, "Vulkan", "vulkan"},
 #endif
     {0, nullptr, nullptr}
   };
@@ -317,16 +322,23 @@ gst_amf_get_default_api (void)
 }
 
 /* Like gst_amf_get_default_api(), but never returns AUTO -- "auto" or an
- * unset env var resolve to GST_AMF_API_D3D11 here. Used to resolve a
- * configured AUTO to a concrete backend when nothing else (e.g.
- * negotiated caps) determines one. */
+ * unset env var resolve to the platform's preferred backend here (D3D11 on
+ * Windows, else Vulkan). Used to resolve a configured AUTO to a concrete
+ * backend when nothing else (e.g. negotiated caps) determines one. */
 GstAmfApi
 gst_amf_get_concrete_default_api (void)
 {
   GstAmfApi ret = gst_amf_get_default_api ();
 
-  if (ret == GST_AMF_API_AUTO)
+  if (ret == GST_AMF_API_AUTO) {
+#ifdef G_OS_WIN32
     return GST_AMF_API_D3D11;
+#elif defined(HAVE_GST_VULKAN)
+    return GST_AMF_API_VULKAN;
+#else
+    return GST_AMF_API_AUTO;
+#endif
+  }
 
   return ret;
 }
@@ -347,11 +359,10 @@ static const GstAmfFeatureMapEntry k_amf_feature_map[] = {
   {GST_AMF_API_D3D12, GST_CAPS_FEATURE_MEMORY_D3D12_MEMORY, "d3d12"},
 #endif
 #endif
-  /* Sentinel, not a real entry: on a non-Windows build the two entries
-   * above vanish under #ifdef G_OS_WIN32, and this file builds there too
-   * (it's cross-platform), so without this the array would be empty --
-   * not valid array-size deduction. Loops below skip it via the NULL
-   * feature check rather than relying on a separate bound. */
+#ifdef HAVE_GST_VULKAN
+  {GST_AMF_API_VULKAN, GST_CAPS_FEATURE_MEMORY_VULKAN_IMAGE, "vulkan"},
+#endif
+  /* Sentinel so the array is never empty; loops skip it. */
   {GST_AMF_API_AUTO, nullptr, nullptr},
 };
 
@@ -486,6 +497,14 @@ gst_amf_get_supported_memory_caps (const gchar * caps_str, gpointer comp)
       gst_caps_append (result, d3d_caps);
   }
 #endif
+#ifdef HAVE_GST_VULKAN
+  {
+    GstCaps *vk_caps = gst_amf_vk_get_memory_caps (caps,
+        (AMFComponent *) comp);
+    if (vk_caps)
+      gst_caps_append (result, vk_caps);
+  }
+#endif
   gst_caps_append (result, caps);
   return result;
 }
@@ -581,4 +600,291 @@ gst_amf_result_to_string (AMF_RESULT result)
   }
 #undef CASE
   return "Unknown";
+}
+
+/* GPU memory maps through a staging copy whose layout may not match the
+ * video meta, so it can't be handed to AMF as host memory. */
+static gboolean
+gst_amf_is_gpu_memory (GstMemory * mem)
+{
+#ifdef G_OS_WIN32
+  if (gst_is_d3d11_memory (mem))
+    return TRUE;
+#ifdef HAVE_GST_D3D12
+  if (gst_is_d3d12_memory (mem))
+    return TRUE;
+#endif
+#endif
+#ifdef HAVE_GST_VULKAN
+  if (gst_is_vulkan_image_memory (mem))
+    return TRUE;
+#endif
+  return FALSE;
+}
+
+/* Checks that @inbuf's planes are laid out the way
+ * CreateSurfaceFromHostNative() expects from one pointer and an h/v pitch,
+ * and fit in @size. Returns the plane 0 offset and the pitches. */
+static gboolean
+gst_amf_host_native_layout (GstBuffer * inbuf, const GstVideoInfo * info,
+    gsize size, gsize * offset, gint * h_pitch, gint * v_pitch)
+{
+  GstVideoMeta *meta = gst_buffer_get_video_meta (inbuf);
+  const gsize *offsets = info->offset;
+  const gint *strides = info->stride;
+  guint n_planes = GST_VIDEO_INFO_N_PLANES (info);
+  gint height = GST_VIDEO_INFO_COMP_HEIGHT (info, 0);
+  gint hp, vp;
+
+  /* AMF YUV420P is U-before-V, YV12 is V-before-U */
+  if (GST_VIDEO_INFO_FORMAT (info) == GST_VIDEO_FORMAT_YV12)
+    return FALSE;
+
+  if (meta) {
+    if (meta->n_planes != n_planes
+        || meta->width != (guint) GST_VIDEO_INFO_WIDTH (info)
+        || meta->height != (guint) GST_VIDEO_INFO_HEIGHT (info))
+      return FALSE;
+    offsets = meta->offset;
+    strides = meta->stride;
+  }
+
+  hp = strides[0];
+  vp = height;
+  if (hp <= 0)
+    return FALSE;
+
+  if (n_planes > 1) {
+    if (offsets[1] <= offsets[0] || (offsets[1] - offsets[0]) % hp != 0)
+      return FALSE;
+    vp = (gint) ((offsets[1] - offsets[0]) / hp);
+    if (vp < height)
+      return FALSE;
+  }
+
+  for (guint i = 1; i < n_planes; i++) {
+    gsize exp_offset = offsets[0] + (gsize) hp * vp;
+    gint exp_stride = hp;
+
+    if (n_planes == 3) {
+      exp_stride = hp / 2;
+      if (i == 2)
+        exp_offset += (gsize) (hp / 2) * (vp / 2);
+    }
+
+    if (strides[i] != exp_stride || offsets[i] != exp_offset)
+      return FALSE;
+  }
+
+  for (guint i = 0; i < n_planes; i++) {
+    if (offsets[i] + (gsize) strides[i] *
+        GST_VIDEO_INFO_COMP_HEIGHT (info, i) > size)
+      return FALSE;
+  }
+
+  *offset = offsets[0];
+  *h_pitch = hp;
+  *v_pitch = vp;
+  return TRUE;
+}
+
+/* Wraps @inbuf's system memory with CreateSurfaceFromHostNative() without a
+ * copy. On success @inbuf stays mapped in @map and the caller must unmap it
+ * once AMF is done with @surface. On failure @map is zeroed. */
+AMF_RESULT
+gst_amf_surface_from_host_native (GstElement * element, AMFContext * context,
+    GstBuffer * inbuf, const GstVideoInfo * info, AMF_SURFACE_FORMAT fmt,
+    GstMapInfo * map, AMFSurface ** surface)
+{
+  AMFSurfacePtr amf_surface;
+  AMF_RESULT result;
+  gsize offset;
+  gint h_pitch, v_pitch;
+
+  *surface = nullptr;
+  memset (map, 0, sizeof (*map));
+
+  if (fmt == AMF_SURFACE_UNKNOWN) {
+    GST_WARNING_OBJECT (element, "Unsupported video format %d",
+        GST_VIDEO_INFO_FORMAT (info));
+    return AMF_FAIL;
+  }
+
+  if (gst_buffer_n_memory (inbuf) != 1
+      || gst_amf_is_gpu_memory (gst_buffer_peek_memory (inbuf, 0)))
+    return AMF_NOT_SUPPORTED;
+
+  if (!gst_buffer_map (inbuf, map, GST_MAP_READ)) {
+    memset (map, 0, sizeof (*map));
+    return AMF_FAIL;
+  }
+
+  if (!gst_amf_host_native_layout (inbuf, info, map->size, &offset,
+          &h_pitch, &v_pitch)) {
+    GST_LOG_OBJECT (element, "Buffer layout not representable for "
+        "CreateSurfaceFromHostNative");
+    gst_buffer_unmap (inbuf, map);
+    memset (map, 0, sizeof (*map));
+    return AMF_NOT_SUPPORTED;
+  }
+
+  result = context->CreateSurfaceFromHostNative (fmt,
+      GST_VIDEO_INFO_WIDTH (info), GST_VIDEO_INFO_HEIGHT (info), h_pitch,
+      v_pitch, map->data + offset, &amf_surface, nullptr);
+  if (result != AMF_OK) {
+    GST_WARNING_OBJECT (element, "CreateSurfaceFromHostNative failed, result %"
+        GST_AMF_RESULT_FORMAT, GST_AMF_RESULT_ARGS (result));
+    gst_buffer_unmap (inbuf, map);
+    memset (map, 0, sizeof (*map));
+    return result;
+  }
+
+  GST_TRACE_OBJECT (element, "Input path: host-native-direct");
+  *surface = amf_surface.Detach ();
+  return AMF_OK;
+}
+
+/* Copies plane data between @frame and an AMF_MEMORY_HOST @surface.
+ * @frame_to_surface TRUE copies frame -> surface, FALSE surface -> frame.
+ * FALSE if a plane is missing. */
+gboolean
+gst_amf_copy_host_surface_planes (GstVideoFrame * frame, AMFSurface * surface,
+    gboolean frame_to_surface)
+{
+  for (guint i = 0; i < GST_VIDEO_FRAME_N_PLANES (frame); i++) {
+    AMFPlane *plane = surface->GetPlaneAt (i);
+    guint8 *frame_data = (guint8 *) GST_VIDEO_FRAME_PLANE_DATA (frame, i);
+    guint8 *amf_data;
+    guint frame_stride = GST_VIDEO_FRAME_PLANE_STRIDE (frame, i);
+    guint amf_stride;
+    guint8 *src_data;
+    guint8 *dst_data;
+    guint src_stride;
+    guint dst_stride;
+    guint width_in_bytes = GST_VIDEO_FRAME_COMP_WIDTH (frame, i) *
+        GST_VIDEO_FRAME_COMP_PSTRIDE (frame, i);
+    guint height = GST_VIDEO_FRAME_COMP_HEIGHT (frame, i);
+    guint copy_bytes;
+
+    if (!plane)
+      return FALSE;
+
+    amf_data = (guint8 *) plane->GetNative ();
+    amf_stride = (guint) plane->GetHPitch ();
+    if (frame_to_surface) {
+      src_data = frame_data;
+      dst_data = amf_data;
+      src_stride = frame_stride;
+      dst_stride = amf_stride;
+    } else {
+      src_data = amf_data;
+      dst_data = frame_data;
+      src_stride = amf_stride;
+      dst_stride = frame_stride;
+    }
+    copy_bytes = MIN (MIN (src_stride, dst_stride), width_in_bytes);
+
+    for (guint j = 0; j < height; j++) {
+      memcpy (dst_data + j * dst_stride, src_data + j * src_stride, copy_bytes);
+    }
+  }
+
+  return TRUE;
+}
+
+/* Allocates an AMF_MEMORY_HOST surface and copies @inbuf into it. */
+AMF_RESULT
+gst_amf_surface_from_host_copy (GstElement * element, AMFContext * context,
+    GstBuffer * inbuf, const GstVideoInfo * info, AMF_SURFACE_FORMAT fmt,
+    AMFSurface ** surface)
+{
+  AMFSurfacePtr amf_surface;
+  GstVideoFrame frame;
+  AMF_RESULT result;
+
+  *surface = nullptr;
+
+  if (fmt == AMF_SURFACE_UNKNOWN) {
+    GST_WARNING_OBJECT (element, "Unsupported video format %d",
+        GST_VIDEO_INFO_FORMAT (info));
+    return AMF_FAIL;
+  }
+#ifdef HAVE_GST_VULKAN
+  /* Mapping a non-linear VkImage gives tiled data, not linear planes. */
+  for (guint i = 0; i < gst_buffer_n_memory (inbuf); i++) {
+    GstMemory *mem = gst_buffer_peek_memory (inbuf, i);
+
+    if (gst_is_vulkan_image_memory (mem)
+        && ((GstVulkanImageMemory *) mem)->create_info.tiling !=
+        VK_IMAGE_TILING_LINEAR) {
+      GST_WARNING_OBJECT (element, "Vulkan image is not linearly tiled, "
+          "cannot copy it through host memory");
+      return AMF_NOT_SUPPORTED;
+    }
+  }
+#endif
+
+  result = context->AllocSurface (AMF_MEMORY_HOST, fmt,
+      GST_VIDEO_INFO_WIDTH (info), GST_VIDEO_INFO_HEIGHT (info), &amf_surface);
+  if (result != AMF_OK) {
+    GST_WARNING_OBJECT (element, "AllocSurface failed, result %"
+        GST_AMF_RESULT_FORMAT, GST_AMF_RESULT_ARGS (result));
+    return result;
+  }
+
+  if (!gst_video_frame_map (&frame, info, inbuf, GST_MAP_READ)) {
+    GST_WARNING_OBJECT (element, "Failed to map input buffer");
+    return AMF_FAIL;
+  }
+
+  if (!gst_amf_copy_host_surface_planes (&frame, amf_surface.GetPtr (), TRUE)) {
+    GST_WARNING_OBJECT (element, "Failed to copy planes into host surface");
+    gst_video_frame_unmap (&frame);
+    return AMF_FAIL;
+  }
+
+  gst_video_frame_unmap (&frame);
+  GST_TRACE_OBJECT (element, "Input path: host-alloc-copy");
+  *surface = amf_surface.Detach ();
+  return AMF_OK;
+}
+
+void
+gst_amf_get_adapter_id_from_devices (GPtrArray * devices, gint64 * adapter_luid,
+    guint * device_index)
+{
+  gboolean have_luid = FALSE;
+
+  *adapter_luid = 0;
+  *device_index = 0;
+
+  for (guint i = 0; i < devices->len; i++) {
+    GstObject *device = GST_OBJECT_CAST (g_ptr_array_index (devices, i));
+    gint64 luid = 0;
+
+#ifdef G_OS_WIN32
+    if (GST_IS_D3D11_DEVICE (device)) {
+      g_object_get (device, "adapter-luid", &luid, nullptr);
+#ifdef HAVE_GST_D3D12
+    } else if (GST_IS_D3D12_DEVICE (device)) {
+      g_object_get (device, "adapter-luid", &luid, nullptr);
+#endif
+    } else
+#endif
+    {
+#ifdef HAVE_GST_VULKAN
+      if (GST_IS_VULKAN_DEVICE (device)) {
+        *device_index =
+            GST_VULKAN_DEVICE (device)->physical_device->device_index;
+      }
+#endif
+      continue;
+    }
+
+    /* D3D11 and D3D12 devices of one entry must be the same adapter. */
+    if (have_luid)
+      g_assert (*adapter_luid == luid);
+    *adapter_luid = luid;
+    have_luid = TRUE;
+  }
 }

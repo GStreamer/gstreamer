@@ -5,6 +5,9 @@ amf_sources = [
   'gstamfav1enc.cpp',
   'gstamfbasefilter.cpp',
   'gstamfd3dcommon.cpp',
+  'gstamfhqscaler.cpp',
+  'gstamfvqenhancer.cpp',
+  'gstamfvkcommon.cpp',
   'gstamfutils.cpp',
   'plugin.cpp',
 ]
@@ -17,30 +20,19 @@ amf_headers = [
   'gstamfav1enc.h',
   'gstamfbasefilter.h',
   'gstamfd3dcommon.h',
-]
-
-amf_filter_sources = [
-  'gstamfhqscaler.cpp',
-  'gstamfvqenhancer.cpp',
-]
-
-amf_filter_headers = [
   'gstamfhqscaler.h',
   'gstamfvqenhancer.h',
+  'gstamfvkcommon.h',
 ]
 
 doc_sources = []
-foreach s: amf_sources + amf_headers + amf_filter_sources + amf_filter_headers
+foreach s: amf_sources + amf_headers
   doc_sources += meson.current_source_dir() / s
 endforeach
 
 plugin_sources += {
   'amfcodec': pathsep.join(doc_sources)
 }
-
-if host_system == 'windows'
-  amf_sources += amf_filter_sources
-endif
 
 amf_option = get_option('amfcodec')
 if amf_option.disabled()
@@ -62,7 +54,12 @@ extra_cpp_args = []
 # advertise to neighbouring elements (via a #GstContext query) the Vulkan
 # instance/device extensions AMF expects to be enabled on a shared
 # #GstVulkanInstance / #GstVulkanDevice.
-if gstvulkan_dep.found()
+# Video extensions are required: AMF needs a video decode queue on the shared
+# VkDevice to initialize.
+have_gst_vulkan_video = gstvulkan_dep.found() \
+    and vulkan_conf.get('GST_VULKAN_HAVE_VIDEO_EXTENSIONS') == 1
+
+if have_gst_vulkan_video
   platform_deps += [gstvulkan_dep]
   extra_args += ['-DHAVE_GST_VULKAN=1']
 endif
@@ -104,6 +101,24 @@ if host_system == 'windows'
   if gstd3d12_dep.found()
     platform_deps += [gstd3d12_dep]
     extra_args += ['-DHAVE_GST_D3D12=1']
+  endif
+  if gstvulkan_dep.found() and not have_gst_vulkan_video
+    warning('amfcodec: gstreamer-vulkan-1.0 was built without video extensions; ' +
+            'disabling the AMF Vulkan on Windows')
+  endif
+
+  if have_gst_vulkan_video
+    # GStreamer's Vulkan headers only include vulkan_core.h, so define this to
+    # get the win32 extensions used in gstvkamfextensions.h.
+    extra_args += ['-DVK_USE_PLATFORM_WIN32_KHR']
+  endif
+else
+  if not have_gst_vulkan_video
+    if amf_option.enabled()
+      error('The amf was enabled explicitly, but required gstreamer-vulkan-1.0 with video extensions was not found')
+    else
+      subdir_done()
+    endif
   endif
 endif
 

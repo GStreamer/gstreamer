@@ -48,6 +48,16 @@
 
 #include <string>
 
+#ifdef G_OS_WIN32
+#include <gst/d3d11/gstd3d11.h>
+#ifdef HAVE_GST_D3D12
+#include <gst/d3d12/gstd3d12.h>
+#endif
+#endif /* G_OS_WIN32 */
+#ifdef HAVE_GST_VULKAN
+#include <gst/vulkan/vulkan.h>
+#endif
+
 GST_DEBUG_CATEGORY_STATIC (gst_amf_vq_enhancer_debug);
 #define GST_CAT_DEFAULT gst_amf_vq_enhancer_debug
 
@@ -66,6 +76,8 @@ typedef struct _GstAmfVQEnhancerClassData
 enum
 {
   PROP_0,
+  PROP_ADAPTER_LUID,
+  PROP_DEVICE_INDEX,
   PROP_ATTENUATION,
   PROP_SPLIT_VIEW,
 };
@@ -128,6 +140,18 @@ gst_amf_vq_enhancer_class_init (GstAmfVQEnhancerClass * klass, gpointer data)
 
   gobject_class->set_property = gst_amf_vq_enhancer_set_property;
   gobject_class->get_property = gst_amf_vq_enhancer_get_property;
+
+  g_object_class_install_property (gobject_class, PROP_ADAPTER_LUID,
+      g_param_spec_int64 ("adapter-luid", "Adapter LUID",
+          "DXGI Adapter LUID (Locally Unique Identifier) of associated GPU "
+          "(Windows/D3D only, 0 otherwise)",
+          G_MININT64, G_MAXINT64, 0, (GParamFlags) (GST_PARAM_DOC_SHOW_DEFAULT |
+              G_PARAM_READABLE | G_PARAM_STATIC_STRINGS)));
+  g_object_class_install_property (gobject_class, PROP_DEVICE_INDEX,
+      g_param_spec_uint ("device-index", "Device Index",
+          "Vulkan device index of associated GPU (Vulkan only, 0 otherwise)",
+          0, G_MAXUINT, 0, (GParamFlags) (GST_PARAM_DOC_SHOW_DEFAULT |
+              G_PARAM_READABLE | G_PARAM_STATIC_STRINGS)));
 
   g_object_class_install_property (gobject_class, PROP_ATTENUATION,
       g_param_spec_float ("attenuation", "Attenuation",
@@ -208,9 +232,16 @@ static void
 gst_amf_vq_enhancer_get_property (GObject * object, guint prop_id,
     GValue * value, GParamSpec * pspec)
 {
+  GstAmfVQEnhancerClass *klass = GST_AMF_VQE_GET_CLASS (object);
   GstAmfVQEnhancer *self = GST_AMF_VQE (object);
 
   switch (prop_id) {
+    case PROP_ADAPTER_LUID:
+      g_value_set_int64 (value, klass->adapter_luid);
+      break;
+    case PROP_DEVICE_INDEX:
+      g_value_set_uint (value, klass->device_index);
+      break;
     case PROP_ATTENUATION:
       g_value_set_float (value, self->attenuation);
       break;
@@ -238,14 +269,15 @@ gst_amf_vq_enhancer_configure_component (GstAmfBaseFilter * filter,
   AMF_RESULT result;
 
   {
-    /* This whole file only builds on Windows (see meson.build), so the
-     * only real choices are the api-property-selected D3D11/D3D12
-     * backends -- no Vulkan case here (mirrors gstamfhqscaler.cpp). */
     amf::AMF_MEMORY_TYPE engine_type = amf::AMF_MEMORY_DX11;
 
 #ifdef HAVE_GST_D3D12
     if (gst_amf_base_filter_get_api (filter) == GST_AMF_API_D3D12)
       engine_type = amf::AMF_MEMORY_DX12;
+#endif
+#ifdef HAVE_GST_VULKAN
+    if (gst_amf_base_filter_get_api (filter) == GST_AMF_API_VULKAN)
+      engine_type = amf::AMF_MEMORY_VULKAN;
 #endif
 
     result = comp->SetProperty (AMF_VIDEO_ENHANCER_ENGINE_TYPE,
@@ -340,7 +372,7 @@ gst_amf_vq_enhancer_build_template_caps (AMFComponent * comp, gboolean is_input)
 }
 
 void
-gst_amf_vq_enhancer_register (GstPlugin * plugin, GstObject * device,
+gst_amf_vq_enhancer_register (GstPlugin * plugin, GPtrArray * devices,
     gpointer context, guint rank)
 {
   AMFContext *amf_context = (AMFContext *) context;
@@ -357,42 +389,34 @@ gst_amf_vq_enhancer_register (GstPlugin * plugin, GstObject * device,
 
   guint64 ver = gst_amf_get_version ();
   if (ver < AMF_MAKE_FULL_VERSION (1, 4, 28, 0)) {
-    GST_ERROR_OBJECT (device,
+    GST_ERROR_OBJECT_ARRAY (devices,
         "AMFVQEnhancer added in AMF 1.4.28. Your version is %llu.%llu.%llu",
         AMF_GET_MAJOR_VERSION (ver), AMF_GET_MINOR_VERSION (ver),
         AMF_GET_SUBMINOR_VERSION (ver));
     return;
   }
+#ifndef G_OS_WIN32
+  /* Linux support needs AMF 1.5.4. */
+  if (ver < AMF_MAKE_FULL_VERSION (1, 5, 4, 0)) {
+    GST_INFO_OBJECT_ARRAY (devices,
+        "AMFVQEnhancer requires AMF >= 1.5.4 on Linux, this runtime is "
+        "%llu.%llu.%llu", AMF_GET_MAJOR_VERSION (ver),
+        AMF_GET_MINOR_VERSION (ver), AMF_GET_SUBMINOR_VERSION (ver));
+    return;
+  }
+#endif
 
   result = factory->CreateComponent (amf_context, AMFVQEnhancer, &comp);
   if (result != AMF_OK) {
-    GST_WARNING_OBJECT (device,
+    GST_WARNING_OBJECT_ARRAY (devices,
         "Failed to create AMFVQEnhancer for registration probe, result %"
         GST_AMF_RESULT_FORMAT, GST_AMF_RESULT_ARGS (result));
     return;
   }
-#ifndef G_OS_WIN32
-  /* AMF defaults the enhancer engine to D3D11; Linux AMF contexts are
-   * Vulkan-only.  Hint the engine immediately so subsequent capability
-   * queries / Init in real use line up with the underlying Vulkan AMF
-   * context. */
-  result = comp->SetProperty (AMF_VIDEO_ENHANCER_ENGINE_TYPE,
-      (amf_int64) AMF_MEMORY_VULKAN);
-  if (result != AMF_OK) {
-    GST_WARNING_OBJECT (device,
-        "Failed to hint AMF_VIDEO_ENHANCER_ENGINE_TYPE = Vulkan on probe "
-        "component, result %" GST_AMF_RESULT_FORMAT,
-        GST_AMF_RESULT_ARGS (result));
-  }
-#endif
 
   cdata = g_new0 (GstAmfVQEnhancerClassData, 1);
-#ifdef G_OS_WIN32
-  if (GST_IS_D3D11_DEVICE (device)) {
-    GstD3D11Device *d3ddev = GST_D3D11_DEVICE (device);
-    g_object_get (d3ddev, "adapter-luid", &cdata->adapter_luid, nullptr);
-  }
-#endif
+  gst_amf_get_adapter_id_from_devices (devices, &cdata->adapter_luid,
+      &cdata->device_index);
 
   cdata->sink_caps =
       gst_amf_vq_enhancer_build_template_caps (comp.GetPtr (), TRUE);
@@ -400,7 +424,8 @@ gst_amf_vq_enhancer_register (GstPlugin * plugin, GstObject * device,
       gst_amf_vq_enhancer_build_template_caps (comp.GetPtr (), FALSE);
 
   if (!cdata->sink_caps || !cdata->src_caps) {
-    GST_WARNING_OBJECT (device, "Failed to build VQ enhancer template caps");
+    GST_WARNING_OBJECT_ARRAY (devices,
+        "Failed to build VQ enhancer template caps");
     if (cdata->sink_caps)
       gst_caps_unref (cdata->sink_caps);
     if (cdata->src_caps)
@@ -449,7 +474,7 @@ gst_amf_vq_enhancer_register (GstPlugin * plugin, GstObject * device,
     gst_element_type_set_skip_documentation (type);
 
   if (!gst_element_register (plugin, feature_name, rank, type))
-    GST_WARNING_OBJECT (device, "Failed to register element '%s'",
+    GST_WARNING_OBJECT_ARRAY (devices, "Failed to register element '%s'",
         feature_name);
 
   g_free (type_name);

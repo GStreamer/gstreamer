@@ -32,6 +32,9 @@
 #include <gst/d3d12/gstd3d12.h>
 #endif
 #endif
+#ifdef HAVE_GST_VULKAN
+#include <gst/vulkan/vulkan.h>
+#endif
 
 G_BEGIN_DECLS
 
@@ -110,11 +113,15 @@ GstD3D11Device * gst_amf_base_filter_get_d3d11_device (GstAmfBaseFilter * filter
 #ifdef HAVE_GST_D3D12
 GstD3D12Device * gst_amf_base_filter_get_d3d12_device (GstAmfBaseFilter * filter);
 #endif
+#endif /* G_OS_WIN32 */
+
+#ifdef HAVE_GST_VULKAN
+GstVulkanDevice * gst_amf_base_filter_get_vulkan_device (GstAmfBaseFilter * filter);
+#endif
 
 GstAmfApi gst_amf_base_filter_get_api (GstAmfBaseFilter * filter);
 
 GstAmfApi gst_amf_base_filter_get_configured_api (GstAmfBaseFilter * filter);
-#endif
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(GstAmfBaseFilter, gst_object_unref)
 

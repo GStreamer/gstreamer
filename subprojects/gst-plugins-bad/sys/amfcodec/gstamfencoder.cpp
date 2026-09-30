@@ -36,8 +36,7 @@
 #include <mmsystem.h>
 #endif //G_OS_WIN32
 #ifdef HAVE_GST_VULKAN
-#include <gst/vulkan/gstvkutils.h>
-#include "gstvkamfextensions.h"
+#include "gstamfvkcommon.h"
 #endif
 #include <string.h>
 #include <queue>
@@ -365,17 +364,19 @@ typedef struct
   GstMapInfo info;
 } GstAmfEncoderFrameData;
 
-
 /* *INDENT-OFF* */
 struct _GstAmfEncoderPrivate
 {
   const wchar_t *codec_id = nullptr;
 
-#ifdef G_OS_WIN32
   /* See GstAmfApiState (gstamfutils.h). Dispatch reads api.active,
    * never api.configured. */
   GstAmfApiState api;
+#ifdef G_OS_WIN32
   GstAmfD3DPrivate d3d;
+#endif
+#ifdef HAVE_GST_VULKAN
+  GstAmfVkPrivate vk = { };
 #endif
   AMFContext *context = nullptr;
   AMFComponent *comp = nullptr;
@@ -394,32 +395,6 @@ struct _GstAmfEncoderPrivate
 
 #define gst_amf_encoder_parent_class parent_class
 G_DEFINE_ABSTRACT_TYPE (GstAmfEncoder, gst_amf_encoder, GST_TYPE_VIDEO_ENCODER);
-
-#ifdef HAVE_GST_VULKAN
-static void
-gst_amf_encoder_attach_requested_vulkan_extensions_context (GstAmfEncoder *
-    self)
-{
-  GstContext *vk_inst_ctx =
-      gst_vulkan_requested_instance_extensions_context_new ();
-  GstContext *vk_dev_ctx =
-      gst_vulkan_requested_device_extensions_context_new ();
-
-#define AMF_VK_PUSH_INSTANCE(name) \
-  gst_vulkan_requested_extensions_context_add (vk_inst_ctx, name);
-#define AMF_VK_PUSH_DEVICE(name) \
-  gst_vulkan_requested_extensions_context_add (vk_dev_ctx, name);
-  AMF_VK_INSTANCE_EXTENSION_NAMES (AMF_VK_PUSH_INSTANCE);
-  AMF_VK_DEVICE_EXTENSION_NAMES (AMF_VK_PUSH_DEVICE);
-#undef AMF_VK_PUSH_INSTANCE
-#undef AMF_VK_PUSH_DEVICE
-
-  gst_element_set_context (GST_ELEMENT (self), vk_inst_ctx);
-  gst_element_set_context (GST_ELEMENT (self), vk_dev_ctx);
-  gst_context_unref (vk_inst_ctx);
-  gst_context_unref (vk_dev_ctx);
-}
-#endif /* HAVE_GST_VULKAN */
 
 static void gst_amf_encoder_dispose (GObject * object);
 static void gst_amf_encoder_finalize (GObject * object);
@@ -496,9 +471,13 @@ gst_amf_encoder_init (GstAmfEncoder * self)
 {
   GstAmfEncoderPrivate *priv;
   priv = self->priv = new GstAmfEncoderPrivate ();
-#ifdef G_OS_WIN32
   gst_amf_api_state_init (&priv->api);
+#ifdef G_OS_WIN32
   gst_amf_d3d_private_init (&priv->d3d);
+#endif
+#ifdef HAVE_GST_VULKAN
+  gst_amf_vk_private_init (&priv->vk);
+  gst_amf_vk_attach_requested_extensions_context (GST_ELEMENT (self));
 #endif
 
   gst_video_encoder_set_min_pts (GST_VIDEO_ENCODER (self),
@@ -553,12 +532,15 @@ gst_amf_encoder_finalize (GObject * object)
 static void
 gst_amf_encoder_set_context (GstElement * element, GstContext * context)
 {
-#ifdef G_OS_WIN32
   GstAmfEncoder *self = GST_AMF_ENCODER (element);
   GstAmfEncoderPrivate *priv = self->priv;
 
+#ifdef G_OS_WIN32
   gst_amf_d3d_set_context (element, context, priv->api.active, &priv->d3d);
-#endif // G_OS_WIN32
+#endif
+#ifdef HAVE_GST_VULKAN
+  gst_amf_vk_set_context (element, context, &priv->vk);
+#endif
 
   GST_ELEMENT_CLASS (parent_class)->set_context (element, context);
 }
@@ -572,7 +554,7 @@ gst_amf_encoder_getcaps (GstVideoEncoder * encoder, GstCaps * filter)
 {
   GstCaps *caps = gst_video_encoder_proxy_getcaps (encoder, nullptr, filter);
 
-#if defined(G_OS_WIN32) && defined(HAVE_GST_D3D12)
+#if (defined(G_OS_WIN32) && defined(HAVE_GST_D3D12)) || defined(HAVE_GST_VULKAN)
   {
     GstAmfEncoder *self = GST_AMF_ENCODER (encoder);
     GstAmfEncoderPrivate *priv = self->priv;
@@ -587,66 +569,59 @@ gst_amf_encoder_getcaps (GstVideoEncoder * encoder, GstCaps * filter)
   return caps;
 }
 
-#ifdef G_OS_WIN32
+/* Opens the D3D backend (unless api=vulkan) and Vulkan on one shared
+ * AMFContext. With api=auto, set_format() picks the active one from caps. */
 static gboolean
 gst_amf_encoder_open (GstVideoEncoder * encoder)
 {
   GstAmfEncoder *self = GST_AMF_ENCODER (encoder);
   GstAmfEncoderPrivate *priv = self->priv;
-  gpointer context = NULL;
 
-  if (!gst_amf_context_new (GST_ELEMENT (self), &context))
+  if (!gst_amf_context_new (GST_ELEMENT (self), &priv->context))
     return FALSE;
 
-  priv->context = (AMFContext *) context;
-  if (!gst_amf_d3d_open_context (GST_ELEMENT (self), priv->api.configured,
+#ifdef G_OS_WIN32
+  if (priv->api.configured != GST_AMF_API_VULKAN &&
+      !gst_amf_d3d_open_context (GST_ELEMENT (self), priv->api.configured,
           &priv->d3d, priv->context)) {
     priv->context->Release ();
     priv->context = nullptr;
     return FALSE;
   }
-
-#ifdef HAVE_GST_VULKAN
-  gst_amf_encoder_attach_requested_vulkan_extensions_context (self);
 #endif
 
-  return TRUE;
-}
-#else // G_OS_WIN32
-static gboolean
-gst_amf_encoder_open (GstVideoEncoder * encoder)
-{
-  GstAmfEncoder *self = GST_AMF_ENCODER (encoder);
-  GstAmfEncoderPrivate *priv = self->priv;
-  AMFFactory *factory = (AMFFactory *) gst_amf_get_factory ();
-  AMF_RESULT result;
-
-  result = factory->CreateContext (&priv->context);
-  if (result != AMF_OK) {
-    GST_ERROR_OBJECT (self, "Failed to create context");
-    goto error;
-  }
-
-  result = AMFContext1Ptr (priv->context)->InitVulkan (NULL);
-  if (result != AMF_OK) {
-    GST_ERROR_OBJECT (self, "Failed to init context");
-    goto error;
-  }
-
 #ifdef HAVE_GST_VULKAN
-  gst_amf_encoder_attach_requested_vulkan_extensions_context (self);
-#endif
-
-  return TRUE;
-
-error:
-  if (priv->context)
+  /* Share the GStreamer Vulkan device with AMF. vk.amf_device stays NULL if
+   * AMF can't import it, then only host paths are used. */
+  if (!gst_amf_vk_open_context (&priv->vk, GST_ELEMENT (self), priv->context)) {
+#ifdef G_OS_WIN32
+    if (priv->api.configured == GST_AMF_API_VULKAN) {
+      priv->context->Release ();
+      priv->context = nullptr;
+      return FALSE;
+    }
+    /* Vulkan is optional when D3D is available. */
+    GST_INFO_OBJECT (self,
+        "Vulkan backend unavailable, continuing with D3D only");
+#else
+    /* Vulkan is the only backend off Windows. */
     priv->context->Release ();
-  priv->context = nullptr;
+    priv->context = nullptr;
+    return FALSE;
+#endif /* G_OS_WIN32 */
+  }
+#elif defined(G_OS_WIN32)
+  if (priv->api.configured == GST_AMF_API_VULKAN) {
+    GST_ERROR_OBJECT (self, "Vulkan API requested but Vulkan support is not "
+        "built in");
+    priv->context->Release ();
+    priv->context = nullptr;
+    return FALSE;
+  }
+#endif /* HAVE_GST_VULKAN */
 
-  return FALSE;
+  return TRUE;
 }
-#endif // G_OS_WIN32
 
 static gboolean
 gst_amf_encoder_reset (GstAmfEncoder * self)
@@ -874,6 +849,13 @@ gst_amf_encoder_close (GstVideoEncoder * encoder)
 
   GST_DEBUG_OBJECT (self, "Close");
 
+#ifdef HAVE_GST_VULKAN
+  /* In-flight input copies still hold AMF surfaces; drain them before the
+   * context goes away. */
+  if (priv->vk.input_exec)
+    gst_vulkan_operation_wait (priv->vk.input_exec);
+#endif
+
   if (priv->context) {
     priv->context->Terminate ();
     priv->context->Release ();
@@ -883,26 +865,27 @@ gst_amf_encoder_close (GstVideoEncoder * encoder)
 #ifdef G_OS_WIN32
   gst_amf_d3d_private_clear (&priv->d3d);
 #endif
+#ifdef HAVE_GST_VULKAN
+  gst_amf_vk_private_clear (&priv->vk);
+#endif
 
   return TRUE;
 }
 
+#ifdef G_OS_WIN32
+/* D3D11/D3D12 pool used to copy input that AMF can't import directly. */
 static gboolean
 gst_amf_encoder_prepare_internal_pool (GstAmfEncoder * self)
 {
   GstAmfEncoderPrivate *priv = self->priv;
   GstVideoInfo *info = &priv->input_state->info;
   GstCaps *caps = priv->input_state->caps;
-#ifndef G_OS_WIN32
-  GstStructure *config;
-#endif
 
   if (priv->internal_pool) {
     gst_buffer_pool_set_active (priv->internal_pool, FALSE);
     gst_clear_object (&priv->internal_pool);
   }
 
-#ifdef G_OS_WIN32
 #ifdef HAVE_GST_D3D12
   if (priv->api.active == GST_AMF_API_D3D12) {
     priv->internal_pool = gst_amf_d3d12_pool_new (priv->d3d.d3d12_device,
@@ -920,27 +903,10 @@ gst_amf_encoder_prepare_internal_pool (GstAmfEncoder * self)
     GST_ERROR_OBJECT (self, "Failed to set up internal pool");
     return FALSE;
   }
-#else
-  priv->internal_pool = gst_buffer_pool_new ();
-  config = gst_buffer_pool_get_config (priv->internal_pool);
-  gst_buffer_pool_config_set_params (config, caps,
-      GST_VIDEO_INFO_SIZE (info), 0, 0);
-
-  if (!gst_buffer_pool_set_config (priv->internal_pool, config)) {
-    GST_ERROR_OBJECT (self, "Failed to set config");
-    gst_clear_object (&priv->internal_pool);
-    return FALSE;
-  }
-
-  if (!gst_buffer_pool_set_active (priv->internal_pool, TRUE)) {
-    GST_ERROR_OBJECT (self, "Failed to set active");
-    gst_clear_object (&priv->internal_pool);
-    return FALSE;
-  }
-#endif // G_OS_WIN32
 
   return TRUE;
 }
+#endif /* G_OS_WIN32 */
 
 static gboolean
 gst_amf_encoder_open_component (GstAmfEncoder * self)
@@ -954,8 +920,11 @@ gst_amf_encoder_open_component (GstAmfEncoder * self)
 
   gst_amf_encoder_drain (self, FALSE);
 
-  if (!gst_amf_encoder_prepare_internal_pool (self))
+#ifdef G_OS_WIN32
+  if (priv->api.active != GST_AMF_API_VULKAN
+      && !gst_amf_encoder_prepare_internal_pool (self))
     return FALSE;
+#endif
 
   result = factory->CreateComponent (priv->context, priv->codec_id, &comp);
   if (result != AMF_OK) {
@@ -1003,24 +972,18 @@ gst_amf_encoder_set_format (GstVideoEncoder * encoder,
   g_clear_pointer (&priv->input_state, gst_video_codec_state_unref);
   priv->input_state = gst_video_codec_state_ref (state);
 
-#ifdef G_OS_WIN32
   if (priv->api.configured == GST_AMF_API_AUTO) {
-    /* open() already opened both backends against a shared AMFContext
-     * so GST_QUERY_CONTEXT could be answered for either before caps were
-     * known. Resolve which one is actually in use now that they are.
-     * Both priv->d3d.d3d11_device/d3d12_device stay open regardless. */
+    /* All backends were opened in open(), pick the one matching the caps. */
     gst_amf_resolve_active_api_from_caps (&priv->api, state->caps);
   }
 
-#ifdef HAVE_GST_D3D12
   gst_amf_check_caps_api_mismatch (GST_ELEMENT (self), &priv->api,
       state->caps, nullptr);
-#endif
-#endif
 
   return gst_amf_encoder_open_component (self);
 }
 
+#ifdef G_OS_WIN32
 static GstBuffer *
 gst_amf_encoder_upload_sysmem (GstAmfEncoder * self, GstBuffer * src_buf,
     const GstVideoInfo * info)
@@ -1087,7 +1050,6 @@ gst_amf_encoder_upload_sysmem (GstAmfEncoder * self, GstBuffer * src_buf,
   return dst_buf;
 }
 
-#ifdef G_OS_WIN32
 static GstBuffer *
 gst_amf_encoder_upload_buffer_d3d11 (GstAmfEncoder * self, GstBuffer * buffer)
 {
@@ -1124,6 +1086,21 @@ gst_amf_encoder_upload_buffer_d3d12 (GstAmfEncoder * self, GstBuffer * buffer)
 #endif /* HAVE_GST_D3D12 */
 #endif // G_OS_WIN32
 
+static AMF_SURFACE_FORMAT
+gst_amf_encoder_get_amf_surface_format (const GstVideoInfo * info)
+{
+  switch (GST_VIDEO_INFO_FORMAT (info)) {
+    case GST_VIDEO_FORMAT_NV12:
+      return AMF_SURFACE_NV12;
+    case GST_VIDEO_FORMAT_P010_10LE:
+      return AMF_SURFACE_P010;
+    default:
+      break;
+  }
+
+  return AMF_SURFACE_UNKNOWN;
+}
+
 
 static void
 gst_amf_frame_data_free (GstAmfEncoderFrameData * data)
@@ -1131,7 +1108,8 @@ gst_amf_frame_data_free (GstAmfEncoderFrameData * data)
   if (!data)
     return;
 
-  gst_buffer_unmap (data->buffer, &data->info);
+  if (data->info.data)
+    gst_buffer_unmap (data->buffer, &data->info);
   gst_buffer_unref (data->buffer);
   g_free (data);
 }
@@ -1177,13 +1155,15 @@ gst_amf_encoder_submit_input (GstAmfEncoder * self, GstVideoCodecFrame * frame,
   return ret;
 }
 
-#ifdef G_OS_WIN32
 static AMF_RESULT
 gst_amf_encoder_create_surface_from_frame_data (GstAmfEncoder * self,
     GstAmfEncoderFrameData * frame_data, AMFSurfacePtr & surface)
 {
   GstAmfEncoderPrivate *priv = self->priv;
+  const GstVideoInfo *info = &priv->input_state->info;
+  GstBuffer *buffer = frame_data->buffer;
 
+#ifdef G_OS_WIN32
 #ifdef HAVE_GST_D3D12
   if (priv->api.active == GST_AMF_API_D3D12) {
     /* The D3D12 internal/upload pool (gst_amf_encoder_prepare_internal_pool)
@@ -1199,61 +1179,45 @@ gst_amf_encoder_create_surface_from_frame_data (GstAmfEncoder * self,
         context)->CreateSurfaceFromDX12Native (resource, &surface, nullptr);
   }
 #endif
+  if (priv->api.active == GST_AMF_API_D3D11) {
+    guint subresource_index = GPOINTER_TO_UINT (frame_data->info.user_data[0]);
+    GstD3D11Device *device = priv->d3d.d3d11_device;
+    ID3D11Texture2D *texture;
 
-  guint subresource_index = GPOINTER_TO_UINT (frame_data->info.user_data[0]);
-  GstD3D11Device *device = priv->d3d.d3d11_device;
-  ID3D11Texture2D *texture;
+    gst_d3d11_device_lock (device);
+    texture = (ID3D11Texture2D *) frame_data->info.data;
+    texture->SetPrivateData (AMFTextureArrayIndexGUID,
+        sizeof (guint), &subresource_index);
+    AMF_RESULT result = priv->context->CreateSurfaceFromDX11Native (texture,
+        &surface, nullptr);
+    gst_d3d11_device_unlock (device);
 
-  gst_d3d11_device_lock (device);
-  texture = (ID3D11Texture2D *) frame_data->info.data;
-  texture->SetPrivateData (AMFTextureArrayIndexGUID,
-      sizeof (guint), &subresource_index);
-  AMF_RESULT result = priv->context->CreateSurfaceFromDX11Native (texture,
-      &surface, nullptr);
-  gst_d3d11_device_unlock (device);
-
-  return result;
-}
-#else // G_OS_WIN32
-static AMF_RESULT
-gst_amf_encoder_create_surface_from_frame_data (GstAmfEncoder * self,
-    GstAmfEncoderFrameData * frame_data, AMFSurfacePtr & surface)
-{
-  GstAmfEncoderPrivate *priv = self->priv;
-  GstVideoInfo *info = &priv->input_state->info;
-  AMF_SURFACE_FORMAT format;
-  GstVideoFrame vframe;
-  AMF_RESULT result;
-
-  if (!gst_video_frame_map (&vframe, info, frame_data->buffer, GST_MAP_READ)) {
-    GST_ERROR_OBJECT (self, "Failed to map frame data as video frame");
-    return AMF_FAIL;
+    return result;
   }
+#endif /* G_OS_WIN32 */
+#ifdef HAVE_GST_VULKAN
+  /* Vulkan import or GPU copy. */
+  if (gst_amf_vk_create_input_surface (GST_ELEMENT (self), priv->context,
+          &priv->vk, priv->api.active, info,
+          gst_amf_encoder_get_amf_surface_format (info), buffer,
+          &surface) == AMF_OK)
+    return AMF_OK;
+#endif
 
-  const amf_int32 width = GST_VIDEO_FRAME_WIDTH (&vframe);
-  const amf_int32 height = GST_VIDEO_FRAME_HEIGHT (&vframe);
-  const amf_int32 hPitch = GST_VIDEO_FRAME_PLANE_STRIDE (&vframe, 0);
+  /* Host memory path, works with any backend. */
+  {
+    AMF_SURFACE_FORMAT amf_fmt = gst_amf_encoder_get_amf_surface_format (info);
 
-  if (GST_VIDEO_FRAME_FORMAT (&vframe) == GST_VIDEO_FORMAT_NV12) {
-    format = amf::AMF_SURFACE_NV12;
-  } else if (GST_VIDEO_FRAME_FORMAT (&vframe) == GST_VIDEO_FORMAT_P010_10LE) {
-    format = AMF_SURFACE_P010;
-  } else {
-    GST_ERROR_OBJECT (self, "Unexpected video format %d",
-        GST_VIDEO_FRAME_FORMAT (&vframe));
-    result = AMF_INVALID_ARG;
-    goto out;
+    /* Try to use the host memory without a copy (kept mapped in
+     * frame_data->info), else copy it. */
+    if (gst_amf_surface_from_host_native (GST_ELEMENT (self), priv->context,
+            buffer, info, amf_fmt, &frame_data->info, &surface) == AMF_OK)
+      return AMF_OK;
+
+    return gst_amf_surface_from_host_copy (GST_ELEMENT (self),
+        priv->context, buffer, info, amf_fmt, &surface);
   }
-
-  result = priv->context->CreateSurfaceFromHostNative (format, width, height,
-      hPitch, height, GST_VIDEO_FRAME_PLANE_DATA (&vframe, 0),
-      &surface, nullptr);
-
-out:
-  gst_video_frame_unmap (&vframe);
-  return result;
 }
-#endif // G_OS_WIN32
 
 static GstFlowReturn
 gst_amf_encoder_handle_frame (GstVideoEncoder * encoder,
@@ -1300,13 +1264,15 @@ gst_amf_encoder_handle_frame (GstVideoEncoder * encoder,
     buffer = gst_amf_encoder_upload_buffer_d3d12 (self, frame->input_buffer);
   } else
 #endif
-  {
+  if (priv->api.active == GST_AMF_API_D3D11) {
     buffer = gst_amf_encoder_upload_buffer_d3d11 (self, frame->input_buffer);
+  } else
+#endif /* G_OS_WIN32 */
+  {
+    /* No pre-upload on Vulkan/host: the surface creator selects native
+     * import / host import / host copy directly from the input buffer. */
+    buffer = gst_buffer_ref (frame->input_buffer);
   }
-#else
-  // TODO: Use zero-copy approach instead whenever it's possible
-  buffer = gst_amf_encoder_upload_sysmem (self, frame->input_buffer, info);
-#endif // G_OS_WIN32
   if (!buffer)
     goto error;
 
@@ -1319,13 +1285,23 @@ gst_amf_encoder_handle_frame (GstVideoEncoder * encoder,
     gst_buffer_map (frame_data->buffer, &frame_data->info, GST_MAP_READ_D3D12);
   } else
 #endif
-  {
+  if (priv->api.active == GST_AMF_API_D3D11) {
     gst_buffer_map (frame_data->buffer, &frame_data->info,
         (GstMapFlags) (GST_MAP_READ | GST_MAP_D3D11));
-  }
-#else
-  gst_buffer_map (frame_data->buffer, &frame_data->info, GST_MAP_READ);
+  } else
+#endif /* G_OS_WIN32 */
+#ifdef HAVE_GST_VULKAN
+  if (priv->api.active == GST_AMF_API_VULKAN) {
+    /* Do not gst_buffer_map() the whole buffer on Vulkan: with multiple plane
+     * memories, gst_buffer_map merges into a single system-memory block and
+     * replaces VkImage memories, so peek_memory(0) is no longer
+     * GstVulkanImageMemory. Vulkan path only needs the native VkImage from
+     * the buffer. */
+  } else
 #endif
+  {
+    gst_buffer_map (frame_data->buffer, &frame_data->info, GST_MAP_READ);
+  }
   gst_video_codec_frame_set_user_data (frame, frame_data,
       (GDestroyNotify) gst_amf_frame_data_free);
 
@@ -1360,6 +1336,9 @@ gst_amf_encoder_handle_frame (GstVideoEncoder * encoder,
   return ret;
 
 error:
+  /* Release the surface before finish_frame() frees frame_data, which may
+   * still hold the host memory the surface aliases */
+  surface = nullptr;
   gst_video_encoder_finish_frame (encoder, frame);
 
   return GST_FLOW_ERROR;
@@ -1392,13 +1371,17 @@ gst_amf_encoder_flush (GstVideoEncoder * encoder)
 static gboolean
 gst_amf_encoder_handle_context_query (GstAmfEncoder * self, GstQuery * query)
 {
-#ifdef G_OS_WIN32
   GstAmfEncoderPrivate *priv = self->priv;
-  return gst_amf_d3d_handle_context_query (GST_ELEMENT (self), query,
-      &priv->d3d);
-#else
+#ifdef G_OS_WIN32
+  if (gst_amf_d3d_handle_context_query (GST_ELEMENT (self), query, &priv->d3d))
+    return TRUE;
+#endif
+#ifdef HAVE_GST_VULKAN
+  if (gst_amf_vk_handle_context_query (GST_ELEMENT (self), query,
+          GST_PAD_SINK, &priv->vk))
+    return TRUE;
+#endif
   return FALSE;
-#endif // G_OS_WIN32
 }
 
 static gboolean
@@ -1408,11 +1391,6 @@ gst_amf_encoder_sink_query (GstVideoEncoder * encoder, GstQuery * query)
 
   switch (GST_QUERY_TYPE (query)) {
     case GST_QUERY_CONTEXT:
-      // This is how it will look like when vulkan_instance and vulkan_device
-      // will be added to priv
-      // if (gst_vulkan_requested_extensions_handle_context_query (GST_ELEMENT_CAST
-      //         (self), query, GST_PAD_SRC, self->priv->vulkan_instance))
-      //   return TRUE;
       if (gst_amf_encoder_handle_context_query (self, query))
         return TRUE;
       break;
@@ -1430,11 +1408,6 @@ gst_amf_encoder_src_query (GstVideoEncoder * encoder, GstQuery * query)
 
   switch (GST_QUERY_TYPE (query)) {
     case GST_QUERY_CONTEXT:
-      // This is how it will look like when vulkan_instance and vulkan_device
-      // will be added to priv
-      // if (gst_vulkan_requested_extensions_handle_context_query (GST_ELEMENT_CAST
-      //         (self), query, GST_PAD_SINK, self->priv->vulkan_instance))
-      //   return TRUE;
       if (gst_amf_encoder_handle_context_query (self, query))
         return TRUE;
       break;
@@ -1445,12 +1418,10 @@ gst_amf_encoder_src_query (GstVideoEncoder * encoder, GstQuery * query)
   return GST_VIDEO_ENCODER_CLASS (parent_class)->src_query (encoder, query);
 }
 
-#ifdef G_OS_WIN32
 static gboolean
 gst_amf_encoder_propose_allocation (GstVideoEncoder * encoder, GstQuery * query)
 {
   GstAmfEncoder *self = GST_AMF_ENCODER (encoder);
-  GstAmfEncoderClass *klass = GST_AMF_ENCODER_GET_CLASS (encoder);
   GstAmfEncoderPrivate *priv = self->priv;
   GstVideoInfo info;
   GstBufferPool *pool;
@@ -1458,8 +1429,11 @@ gst_amf_encoder_propose_allocation (GstVideoEncoder * encoder, GstQuery * query)
   guint size;
   GstStructure *config;
   GstCapsFeatures *features;
+#ifdef G_OS_WIN32
+  GstAmfEncoderClass *klass = GST_AMF_ENCODER_GET_CLASS (encoder);
   gboolean is_gpu_pool = FALSE;
   guint min_buffers = 0;
+#endif
 
   gst_query_parse_allocation (query, &caps, nullptr);
   if (!caps) {
@@ -1474,6 +1448,62 @@ gst_amf_encoder_propose_allocation (GstVideoEncoder * encoder, GstQuery * query)
 
   features = gst_caps_get_features (caps, 0);
 
+#ifdef HAVE_GST_VULKAN
+  if (priv->api.active == GST_AMF_API_VULKAN) {
+    gboolean upstream_vulkan = features && gst_caps_features_contains (features,
+        GST_CAPS_FEATURE_MEMORY_VULKAN_IMAGE);
+
+    if (upstream_vulkan && priv->vk.amf_device) {
+      GST_INFO_OBJECT (self,
+          "propose_allocation: upstream supports VulkanImage memory");
+      pool = gst_amf_vk_new_pool (priv->vk.device, caps, &info);
+      if (!pool) {
+        GST_WARNING_OBJECT (self, "Failed to create Vulkan input pool");
+        return FALSE;
+      }
+    } else {
+      if (upstream_vulkan) {
+        GST_INFO_OBJECT (self,
+            "propose_allocation: upstream supports VulkanImage memory but the "
+            "Vulkan zero-copy path is disabled (AMF runtime older than "
+            GST_AMF_VERSION_FORMAT "); using system memory",
+            GST_AMF_VERSION_ARGS (GST_AMF_VULKAN_ZERO_COPY_MIN_VERSION));
+      } else {
+        GST_INFO_OBJECT (self,
+            "propose_allocation: upstream does not support VulkanImage memory, "
+            "using system memory");
+      }
+      pool = gst_video_buffer_pool_new ();
+
+      config = gst_buffer_pool_get_config (pool);
+      gst_buffer_pool_config_add_option (config,
+          GST_BUFFER_POOL_OPTION_VIDEO_META);
+      gst_buffer_pool_config_add_option (config,
+          GST_BUFFER_POOL_OPTION_VIDEO_ALIGNMENT);
+      gst_buffer_pool_config_set_params (config, caps,
+          GST_VIDEO_INFO_SIZE (&info), 0, 0);
+
+      if (!gst_buffer_pool_set_config (pool, config)) {
+        GST_WARNING_OBJECT (self, "Failed to set pool config");
+        gst_object_unref (pool);
+        return FALSE;
+      }
+    }
+
+    config = gst_buffer_pool_get_config (pool);
+    gst_buffer_pool_config_get_params (config, nullptr, &size, nullptr,
+        nullptr);
+    gst_structure_free (config);
+
+    gst_query_add_allocation_pool (query, pool, size, 0, 0);
+    gst_query_add_allocation_meta (query, GST_VIDEO_META_API_TYPE, nullptr);
+    gst_object_unref (pool);
+
+    return TRUE;
+  }
+#endif /* HAVE_GST_VULKAN */
+
+#ifdef G_OS_WIN32
 #ifdef HAVE_GST_D3D12
   if (priv->api.active == GST_AMF_API_D3D12) {
     if (features && gst_caps_features_contains (features,
@@ -1548,56 +1578,16 @@ gst_amf_encoder_propose_allocation (GstVideoEncoder * encoder, GstQuery * query)
   gst_object_unref (pool);
 
   return TRUE;
+#else
+  GST_WARNING_OBJECT (self, "No active backend for propose_allocation");
+  return FALSE;
+#endif /* G_OS_WIN32 */
 }
-#else // G_OS_WIN32
-static gboolean
-gst_amf_encoder_propose_allocation (GstVideoEncoder * encoder, GstQuery * query)
-{
-  GstAmfEncoder *self = GST_AMF_ENCODER (encoder);
-  GstVideoInfo info;
-  GstBufferPool *pool;
-  GstCaps *caps;
-  guint size;
-  GstStructure *config;
-
-  gst_query_parse_allocation (query, &caps, nullptr);
-  if (!caps) {
-    GST_WARNING_OBJECT (self, "null caps in query");
-    return FALSE;
-  }
-
-  if (!gst_video_info_from_caps (&info, caps)) {
-    GST_WARNING_OBJECT (self, "Failed to convert caps into info");
-    return FALSE;
-  }
-
-  pool = gst_video_buffer_pool_new ();
-  config = gst_buffer_pool_get_config (pool);
-  gst_buffer_pool_config_add_option (config, GST_BUFFER_POOL_OPTION_VIDEO_META);
-  gst_buffer_pool_config_add_option (config,
-      GST_BUFFER_POOL_OPTION_VIDEO_ALIGNMENT);
-
-  size = GST_VIDEO_INFO_SIZE (&info);
-  gst_buffer_pool_config_set_params (config, caps, size, 0, 0);
-
-  if (!gst_buffer_pool_set_config (pool, config)) {
-    GST_WARNING_OBJECT (self, "Failed to set pool config");
-    gst_object_unref (pool);
-    return FALSE;
-  }
-
-  gst_query_add_allocation_pool (query, pool, size, 0, 0);
-  gst_query_add_allocation_meta (query, GST_VIDEO_META_API_TYPE, nullptr);
-  gst_object_unref (pool);
-
-  return TRUE;
-}
-#endif // G_OS_WIN32
 
 /* *INDENT-OFF* */
 void
 gst_amf_encoder_set_subclass_data (GstAmfEncoder * encoder, gint64 adapter_luid,
-    const wchar_t * codec_id)
+    guint device_index, const wchar_t * codec_id)
 {
   GstAmfEncoderPrivate *priv;
 
@@ -1607,11 +1597,13 @@ gst_amf_encoder_set_subclass_data (GstAmfEncoder * encoder, gint64 adapter_luid,
 #ifdef G_OS_WIN32
   priv->d3d.adapter_luid = adapter_luid;
 #endif
+#ifdef HAVE_GST_VULKAN
+  priv->vk.device_index = device_index;
+#endif
   priv->codec_id = codec_id;
 }
 /* *INDENT-ON* */
 
-#ifdef G_OS_WIN32
 /* Concrete api in use -- never AUTO. Subclasses overriding getcaps need
  * this to reapply the same filtering via gst_amf_filter_caps_by_api(). */
 GstAmfApi
@@ -1634,7 +1626,6 @@ gst_amf_encoder_get_configured_api (GstAmfEncoder * encoder)
 
   return encoder->priv->api.configured;
 }
-#endif
 
 AMF_RESULT
 gst_amf_encoder_set_pre_analysis_options (GstAmfEncoder * self,

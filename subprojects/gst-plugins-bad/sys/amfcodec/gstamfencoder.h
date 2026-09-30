@@ -87,6 +87,7 @@ struct _GstAmfEncoderClass
   GstVideoEncoderClass parent_class;
   GstAmfEncoderPASupportedOptions pa_supported;
   gint64 input_queue_size;
+
   gboolean    (*set_format)           (GstAmfEncoder * encoder,
                                        GstVideoCodecState * state,
                                        gpointer component,
@@ -111,13 +112,12 @@ GType gst_amf_encoder_get_type (void);
 
 void  gst_amf_encoder_set_subclass_data (GstAmfEncoder * encoder,
                                          gint64 adapter_luid,
+                                         guint device_index,
                                          const wchar_t * codec_id);
 
-#ifdef G_OS_WIN32
 GstAmfApi gst_amf_encoder_get_api (GstAmfEncoder * encoder);
 
 GstAmfApi gst_amf_encoder_get_configured_api (GstAmfEncoder * encoder);
-#endif
 
 AMF_RESULT gst_amf_encoder_set_pre_analysis_options (GstAmfEncoder * self,
                                                      amf::AMFComponent * comp,

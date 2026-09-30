@@ -38,6 +38,7 @@
 #include "config.h"
 #endif
 
+#include "gstamfencoder.h"
 #include "gstamfh264enc.h"
 #include <components/Component.h>
 #include <components/VideoEncoderVCE.h>
@@ -322,6 +323,7 @@ typedef struct
   GstCaps *src_caps;
 
   gint64 adapter_luid;
+  guint device_index;
 
   GstAmfH264EncDeviceCaps dev_caps;
 } GstAmfH264EncClassData;
@@ -330,6 +332,7 @@ enum
 {
   PROP_0,
   PROP_ADAPTER_LUID,
+  PROP_DEVICE_INDEX,
   PROP_USAGE,
   PROP_RATE_CONTROL,
   PROP_PRESET,
@@ -451,6 +454,7 @@ typedef struct _GstAmfH264EncClass
   GstAmfH264EncDeviceCaps dev_caps;
 
   gint64 adapter_luid;
+  guint device_index;
 } GstAmfH264EncClass;
 
 #define GST_AMF_H264_ENC(object) ((GstAmfH264Enc *) (object))
@@ -499,8 +503,14 @@ gst_amf_h264_enc_class_init (GstAmfH264EncClass * klass, gpointer data)
 
   g_object_class_install_property (object_class, PROP_ADAPTER_LUID,
       g_param_spec_int64 ("adapter-luid", "Adapter LUID",
-          "DXGI Adapter LUID (Locally Unique Identifier) of associated GPU",
+          "DXGI Adapter LUID (Locally Unique Identifier) of associated GPU "
+          "(Windows/D3D only, 0 otherwise)",
           G_MININT64, G_MAXINT64, 0, (GParamFlags) (GST_PARAM_DOC_SHOW_DEFAULT |
+              G_PARAM_READABLE | G_PARAM_STATIC_STRINGS)));
+  g_object_class_install_property (object_class, PROP_DEVICE_INDEX,
+      g_param_spec_uint ("device-index", "Device Index",
+          "Vulkan device index of associated GPU (Vulkan only, 0 otherwise)",
+          0, G_MAXUINT, 0, (GParamFlags) (GST_PARAM_DOC_SHOW_DEFAULT |
               G_PARAM_READABLE | G_PARAM_STATIC_STRINGS)));
   g_object_class_install_property (object_class, PROP_USAGE,
       g_param_spec_enum ("usage", "Usage",
@@ -948,6 +958,7 @@ gst_amf_h264_enc_class_init (GstAmfH264EncClass * klass, gpointer data)
 
   klass->dev_caps = cdata->dev_caps;
   klass->adapter_luid = cdata->adapter_luid;
+  klass->device_index = cdata->device_index;
 
   gst_caps_unref (cdata->sink_caps);
   gst_caps_unref (cdata->src_caps);
@@ -968,7 +979,7 @@ gst_amf_h264_enc_init (GstAmfH264Enc * self)
   GstAmfH264EncDeviceCaps *dev_caps = &klass->dev_caps;
 
   gst_amf_encoder_set_subclass_data (GST_AMF_ENCODER (self),
-      klass->adapter_luid, AMFVideoEncoderVCE_AVC);
+      klass->adapter_luid, klass->device_index, AMFVideoEncoderVCE_AVC);
 
   self->parser = gst_h264_nal_parser_new ();
 
@@ -1217,6 +1228,9 @@ gst_amf_h264_enc_get_property (GObject * object, guint prop_id,
   switch (prop_id) {
     case PROP_ADAPTER_LUID:
       g_value_set_int64 (value, klass->adapter_luid);
+      break;
+    case PROP_DEVICE_INDEX:
+      g_value_set_uint (value, klass->device_index);
       break;
     case PROP_USAGE:
       g_value_set_enum (value, self->usage);
@@ -1498,10 +1512,11 @@ gst_amf_h264_enc_getcaps (GstVideoEncoder * encoder, GstCaps * filter)
   gst_caps_unref (template_caps);
 
 done:
-#if defined(G_OS_WIN32) && defined(HAVE_GST_D3D12)
+#if (defined(G_OS_WIN32) && defined(HAVE_GST_D3D12)) || defined(HAVE_GST_VULKAN)
   {
     /* Overrides (doesn't chain to) GstAmfEncoder's getcaps, so its
-     * api-based filtering has to be reapplied here too. */
+     * api-based filtering has to be reapplied here too (same guard as
+     * gst_amf_encoder_getcaps()). */
     GstCaps *filtered = gst_amf_filter_caps_by_api (caps,
         gst_amf_encoder_get_configured_api (GST_AMF_ENCODER (encoder)));
 
@@ -2267,7 +2282,7 @@ gst_amf_h264_enc_check_reconfigure (GstAmfEncoder * encoder)
 }
 
 static GstAmfH264EncClassData *
-gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
+gst_amf_h264_enc_create_class_data (GPtrArray * devices, AMFComponent * comp)
 {
   AMF_RESULT result;
   GstAmfH264EncDeviceCaps dev_caps = { 0, };
@@ -2297,13 +2312,13 @@ gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
 
   result = comp->GetCaps (&amf_caps);
   if (result != AMF_OK) {
-    GST_WARNING_OBJECT (device, "Unable to get caps");
+    GST_WARNING_OBJECT_ARRAY (devices, "Unable to get caps");
     return nullptr;
   }
 
   result = amf_caps->GetInputCaps (&in_iocaps);
   if (result != AMF_OK) {
-    GST_WARNING_OBJECT (device, "Unable to get input io caps");
+    GST_WARNING_OBJECT_ARRAY (devices, "Unable to get input io caps");
     return nullptr;
   }
 
@@ -2312,7 +2327,7 @@ gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
   dev_caps.valign = in_iocaps->GetVertAlign ();
   interlace_supported = in_iocaps->IsInterlacedSupported ();
 
-  GST_INFO_OBJECT (device, "Input width: [%d, %d], height: [%d, %d], "
+  GST_INFO_OBJECT_ARRAY (devices, "Input width: [%d, %d], height: [%d, %d], "
       "valign: %d, interlace supported: %d",
       in_min_width, in_max_width, in_min_height, in_max_height, dev_caps.valign,
       interlace_supported);
@@ -2321,7 +2336,7 @@ gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
     dev_caps.interlace_supported = TRUE;
 
   num_val = in_iocaps->GetNumOfFormats ();
-  GST_LOG_OBJECT (device, "Input format count: %d", num_val);
+  GST_LOG_OBJECT_ARRAY (devices, "Input format count: %d", num_val);
   for (amf_int32 i = 0; i < num_val; i++) {
     AMF_SURFACE_FORMAT format;
     amf_bool native;
@@ -2330,18 +2345,19 @@ gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
     if (result != AMF_OK)
       continue;
 
-    GST_INFO_OBJECT (device, "Format %d supported, native %d", format, native);
+    GST_INFO_OBJECT_ARRAY (devices, "Format %d supported, native %d", format,
+        native);
     if (format == AMF_SURFACE_NV12)
       have_nv12 = TRUE;
   }
 
   if (!have_nv12) {
-    GST_WARNING_OBJECT (device, "NV12 is not supported");
+    GST_WARNING_OBJECT_ARRAY (devices, "NV12 is not supported");
     return nullptr;
   }
 
   num_val = in_iocaps->GetNumOfMemoryTypes ();
-  GST_LOG_OBJECT (device, "Input memory type count: %d", num_val);
+  GST_LOG_OBJECT_ARRAY (devices, "Input memory type count: %d", num_val);
   for (amf_int32 i = 0; i < num_val; i++) {
     AMF_MEMORY_TYPE type;
     amf_bool native;
@@ -2350,7 +2366,7 @@ gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
     if (result != AMF_OK)
       continue;
 
-    GST_INFO_OBJECT (device,
+    GST_INFO_OBJECT_ARRAY (devices,
         "MemoryType %d supported, native %d", type, native);
     if (type == AMF_MEMORY_DX11)
       d3d11_supported = TRUE;
@@ -2358,7 +2374,7 @@ gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
 
 #ifdef G_OS_WIN32
   if (!d3d11_supported) {
-    GST_WARNING_OBJECT (device, "D3D11 is not supported");
+    GST_WARNING_OBJECT_ARRAY (devices, "D3D11 is not supported");
     return nullptr;
   }
 #else
@@ -2367,21 +2383,21 @@ gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
 
   result = amf_caps->GetOutputCaps (&out_iocaps);
   if (result != AMF_OK) {
-    GST_WARNING_OBJECT (device, "Unable to get input io caps");
+    GST_WARNING_OBJECT_ARRAY (devices, "Unable to get input io caps");
     return nullptr;
   }
 
   out_iocaps->GetWidthRange (&out_min_width, &out_max_width);
   out_iocaps->GetHeightRange (&out_min_height, &out_max_height);
 
-  GST_INFO_OBJECT (device, "Output width: [%d, %d], height: [%d, %d]",
+  GST_INFO_OBJECT_ARRAY (devices, "Output width: [%d, %d], height: [%d, %d]",
       in_min_width, in_max_width, in_min_height, in_max_height);
 
 #define QUERY_CAPS_PROP(prop,val) G_STMT_START { \
   amf_int64 _val = 0; \
   result = amf_caps->GetProperty (prop, &_val); \
   if (result == AMF_OK) { \
-    GST_INFO_OBJECT (device, G_STRINGIFY (val) ": %" G_GINT64_FORMAT, _val); \
+    GST_INFO_OBJECT_ARRAY (devices, G_STRINGIFY (val) ": %" G_GINT64_FORMAT, _val); \
     dev_caps.val = _val; \
   } \
 } G_STMT_END
@@ -2411,7 +2427,7 @@ gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
   result = comp->GetPropertyInfo (prop, &pinfo); \
   if (result == AMF_OK && pinfo) { \
     dev_caps.val = AMFVariantGetInt64 (&pinfo->defaultValue); \
-    GST_INFO_OBJECT (device, G_STRINGIFY (val) ": %" G_GINT64_FORMAT, \
+    GST_INFO_OBJECT_ARRAY (devices, G_STRINGIFY (val) ": %" G_GINT64_FORMAT, \
         dev_caps.val); \
   } else { \
     dev_caps.val = default_val; \
@@ -2436,7 +2452,7 @@ gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
     dev_caps.val = entry->value; \
     for (; entry->name; entry++) \
       dev_caps.val = MAX (dev_caps.val, (amf_int64) entry->value); \
-    GST_INFO_OBJECT (device, G_STRINGIFY (val) ": %" G_GINT64_FORMAT, \
+    GST_INFO_OBJECT_ARRAY (devices, G_STRINGIFY (val) ": %" G_GINT64_FORMAT, \
         dev_caps.val); \
   } else { \
     dev_caps.val = default_val; \
@@ -2481,34 +2497,34 @@ gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
         comp->GetProperty (AMF_VIDEO_ENCODER_PRE_ANALYSIS_ENABLE,
         &pre_analysis);
     if (result != AMF_OK) {
-      GST_WARNING_OBJECT (device, "Failed to get pre-analysis option");
+      GST_WARNING_OBJECT_ARRAY (devices, "Failed to get pre-analysis option");
     }
     // We need to enable pre-analysis for checking options availability
     result =
         comp->SetProperty (AMF_VIDEO_ENCODER_PRE_ANALYSIS_ENABLE,
         (amf_bool) TRUE);
     if (result != AMF_OK) {
-      GST_WARNING_OBJECT (device, "Failed to set pre-analysis option");
+      GST_WARNING_OBJECT_ARRAY (devices, "Failed to set pre-analysis option");
     }
     gst_amf_encoder_check_pa_supported_options (&dev_caps.pa_supported, comp);
     result =
         comp->SetProperty (AMF_VIDEO_ENCODER_PRE_ANALYSIS_ENABLE, pre_analysis);
     if (result != AMF_OK) {
-      GST_WARNING_OBJECT (device, "Failed to set pre-analysis option");
+      GST_WARNING_OBJECT_ARRAY (devices, "Failed to set pre-analysis option");
     }
   }
 
   min_width = MAX (in_min_width, 1);
   max_width = in_max_width;
   if (max_width == 0) {
-    GST_WARNING_OBJECT (device, "Unknown max width, assuming 4096");
+    GST_WARNING_OBJECT_ARRAY (devices, "Unknown max width, assuming 4096");
     max_width = 4096;
   }
 
   min_height = MAX (in_min_height, 1);
   max_height = in_max_height;
   if (max_height == 0) {
-    GST_WARNING_OBJECT (device, "Unknown max height, assuming 4096");
+    GST_WARNING_OBJECT_ARRAY (devices, "Unknown max height, assuming 4096");
     max_height = 4096;
   }
 
@@ -2530,7 +2546,7 @@ gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
   }
 
   if (profiles.empty ()) {
-    GST_WARNING_OBJECT (device, "Failed to determine profile support");
+    GST_WARNING_OBJECT_ARRAY (devices, "Failed to determine profile support");
     return nullptr;
   }
 #define APPEND_STRING(dst,set,str) G_STMT_START { \
@@ -2578,23 +2594,24 @@ gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
   cdata->sink_caps = sink_caps;
   cdata->src_caps = gst_caps_from_string (src_caps_str.c_str ());
   cdata->dev_caps = dev_caps;
-#ifdef G_OS_WIN32
-  g_object_get (device, "adapter-luid", &cdata->adapter_luid, nullptr);
-#endif
+  gst_amf_get_adapter_id_from_devices (devices, &cdata->adapter_luid,
+      &cdata->device_index);
 
   GST_MINI_OBJECT_FLAG_SET (cdata->sink_caps,
       GST_MINI_OBJECT_FLAG_MAY_BE_LEAKED);
   GST_MINI_OBJECT_FLAG_SET (cdata->src_caps,
       GST_MINI_OBJECT_FLAG_MAY_BE_LEAKED);
 
-  GST_DEBUG_OBJECT (device, "Sink caps %" GST_PTR_FORMAT, cdata->sink_caps);
-  GST_DEBUG_OBJECT (device, "Src caps %" GST_PTR_FORMAT, cdata->src_caps);
+  GST_DEBUG_OBJECT_ARRAY (devices, "Sink caps %" GST_PTR_FORMAT,
+      cdata->sink_caps);
+  GST_DEBUG_OBJECT_ARRAY (devices, "Src caps %" GST_PTR_FORMAT,
+      cdata->src_caps);
 
   return cdata;
 }
 
 void
-gst_amf_h264_enc_register (GstPlugin * plugin, GstObject * device,
+gst_amf_h264_enc_register (GstPlugin * plugin, GPtrArray * devices,
     gpointer context, guint rank)
 {
   GstAmfH264EncClassData *cdata;
@@ -2609,12 +2626,13 @@ gst_amf_h264_enc_register (GstPlugin * plugin, GstObject * device,
   result = factory->CreateComponent (amf_context, AMFVideoEncoderVCE_AVC,
       &comp);
   if (result != AMF_OK) {
-    GST_WARNING_OBJECT (device, "Failed to create component, result %"
+    GST_WARNING_OBJECT_ARRAY (devices,
+        "Failed to create component, result %"
         GST_AMF_RESULT_FORMAT, GST_AMF_RESULT_ARGS (result));
     return;
   }
 
-  cdata = gst_amf_h264_enc_create_class_data (device, comp.GetPtr ());
+  cdata = gst_amf_h264_enc_create_class_data (devices, comp.GetPtr ());
   if (!cdata)
     return;
 

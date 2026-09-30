@@ -24,7 +24,7 @@
 G_BEGIN_DECLS
 
 void gst_amf_hq_scaler_register (GstPlugin * plugin,
-                                 GstObject * device,
+                                 GPtrArray * devices,
                                  gpointer context,
                                  guint rank);
 
