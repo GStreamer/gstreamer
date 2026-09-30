@@ -45,14 +45,6 @@
 GST_DEBUG_CATEGORY_STATIC (gst_amf_base_filter_debug);
 #define GST_CAT_DEFAULT gst_amf_base_filter_debug
 
-#ifdef G_OS_WIN32
-/* Same GUID as in gstamfencoder.cpp – used to tag the texture array index
- * as D3D11 private data so AMF can retrieve it. */
-static GUID AMFTextureArrayIndexGUID = { 0x28115527, 0xe7c3, 0x4b66, 0x99, 0xd3,
-  0x4f, 0x2a, 0xe6, 0xb4, 0x7f, 0xaf
-};
-#endif
-
 /* *INDENT-OFF* */
 using namespace amf;
 #ifdef G_OS_WIN32
@@ -1807,17 +1799,11 @@ gst_amf_base_filter_transform (GstBaseTransform * trans, GstBuffer * inbuf,
   GstMapInfo host_input_map = { };
   gboolean host_input_mapped = FALSE;
 #ifdef G_OS_WIN32
-  /* Kept alive while AMF holds a reference to the input D3D11/D3D12
+  /* Kept mapped while AMF holds a reference to the input D3D11/D3D12
    * texture. */
-  GstBuffer *d3d11_input_buf = nullptr;
-  GstMapInfo d3d11_input_map = { };
-  gboolean d3d11_input_mapped = FALSE;
-#ifdef HAVE_GST_D3D12
-  GstBuffer *d3d12_input_buf = nullptr;
-  GstMapInfo d3d12_input_map = { };
-  gboolean d3d12_input_mapped = FALSE;
+  GstBuffer *d3d_input_buf = nullptr;
+  GstMapInfo d3d_input_map = { };
 #endif
-#endif /* G_OS_WIN32 */
 
   if (!priv->component) {
     GST_ERROR_OBJECT (self, "AMF component is not initialized");
@@ -1831,90 +1817,12 @@ gst_amf_base_filter_transform (GstBaseTransform * trans, GstBuffer * inbuf,
 #ifdef G_OS_WIN32
 #ifdef HAVE_GST_D3D12
   priv->pending_out_native_d3d12 = nullptr;
-  if (priv->api.active == GST_AMF_API_D3D12) {
-    /* --- D3D12 zero-copy input path ---
-     * Mirrors the D3D11 path below: hand the resource directly to AMF via
-     * CreateSurfaceFromDX12Native when possible, avoiding a CPU copy. The
-     * resource must stay mapped until QueryOutput returns. */
-    if (gst_amf_d3d12_get_input_buffer (GST_ELEMENT (self), &priv->d3d,
-            priv->context, &self->in_info, priv->input_pool, inbuf,
-            &d3d12_input_buf)) {
-      GstMemory *mem = gst_buffer_peek_memory (d3d12_input_buf, 0);
-
-      if (gst_memory_map (mem, &d3d12_input_map, GST_MAP_READ_D3D12)) {
-        ID3D12Resource *resource = (ID3D12Resource *) d3d12_input_map.data;
-        d3d12_input_mapped = TRUE;
-
-        result =
-            AMFContext2Ptr (priv->
-            context)->CreateSurfaceFromDX12Native (resource, &in_surface,
-            nullptr);
-
-        if (result != AMF_OK) {
-          GST_WARNING_OBJECT (self,
-              "CreateSurfaceFromDX12Native failed (%" GST_AMF_RESULT_FORMAT
-              "), falling back to host copy", GST_AMF_RESULT_ARGS (result));
-          in_surface = nullptr;
-        }
-      }
-    }
-
-    if (!in_surface) {
-      /* Release D3D12 resources and fall back to host copy below. */
-      if (d3d12_input_mapped) {
-        gst_memory_unmap (gst_buffer_peek_memory (d3d12_input_buf, 0),
-            &d3d12_input_map);
-        d3d12_input_mapped = FALSE;
-      }
-      gst_clear_buffer (&d3d12_input_buf);
-    }
-  }
-#endif /* HAVE_GST_D3D12 */
+#endif
   priv->pending_out_native_d3d11 = nullptr;
-  if (priv->api.active == GST_AMF_API_D3D11) {
-    /* --- D3D11 zero-copy input path ---
-     * When the upstream provides a D3D11 texture we can hand it directly
-     * to AMF via CreateSurfaceFromDX11Native, avoiding any CPU memcpy.
-     * The texture must remain mapped (i.e. the GstD3D11Memory must stay
-     * "opened" for D3D11 access) until QueryOutput returns, because AMF
-     * reads the texture during GPU processing. */
-    if (gst_amf_d3d11_get_input_buffer (GST_ELEMENT (self), &priv->d3d,
-            priv->input_pool, inbuf, &d3d11_input_buf)) {
-      GstMemory *mem = gst_buffer_peek_memory (d3d11_input_buf, 0);
-      GstD3D11Memory *dmem = GST_D3D11_MEMORY_CAST (mem);
-      guint subresource_idx = gst_d3d11_memory_get_subresource_index (dmem);
-
-      if (gst_memory_map (mem, &d3d11_input_map,
-              (GstMapFlags) (GST_MAP_READ | GST_MAP_D3D11))) {
-        ID3D11Texture2D *texture = (ID3D11Texture2D *) d3d11_input_map.data;
-        d3d11_input_mapped = TRUE;
-
-        gst_d3d11_device_lock (priv->d3d.d3d11_device);
-        texture->SetPrivateData (AMFTextureArrayIndexGUID, sizeof (guint),
-            &subresource_idx);
-        result = priv->context->CreateSurfaceFromDX11Native (texture,
-            &in_surface, nullptr);
-        gst_d3d11_device_unlock (priv->d3d.d3d11_device);
-
-        if (result != AMF_OK) {
-          GST_WARNING_OBJECT (self,
-              "CreateSurfaceFromDX11Native failed (%" GST_AMF_RESULT_FORMAT
-              "), falling back to host copy", GST_AMF_RESULT_ARGS (result));
-          in_surface = nullptr;
-        }
-      }
-    }
-
-    if (!in_surface) {
-      /* Release D3D11 resources and fall back to host copy below. */
-      if (d3d11_input_mapped) {
-        gst_memory_unmap (gst_buffer_peek_memory (d3d11_input_buf, 0),
-            &d3d11_input_map);
-        d3d11_input_mapped = FALSE;
-      }
-      gst_clear_buffer (&d3d11_input_buf);
-    }
-  }
+  /* D3D11/D3D12 input. The texture stays mapped until QueryOutput() returns. */
+  gst_amf_d3d_create_input_surface (GST_ELEMENT (self), &priv->d3d,
+      priv->context, priv->api.active, &self->in_info, priv->input_pool, inbuf,
+      &d3d_input_buf, &d3d_input_map, &in_surface);
 #endif /* G_OS_WIN32 */
 #ifdef HAVE_GST_VULKAN
   priv->pending_out_vk_image = VK_NULL_HANDLE;
@@ -1971,21 +1879,11 @@ gst_amf_base_filter_transform (GstBaseTransform * trans, GstBuffer * inbuf,
 #ifdef G_OS_WIN32
   /* AMF has finished reading the input texture; release the D3D11/D3D12
    * map. */
-#ifdef HAVE_GST_D3D12
-  if (d3d12_input_mapped) {
-    gst_memory_unmap (gst_buffer_peek_memory (d3d12_input_buf, 0),
-        &d3d12_input_map);
-    d3d12_input_mapped = FALSE;
+  if (d3d_input_buf) {
+    gst_buffer_unmap (d3d_input_buf, &d3d_input_map);
+    gst_clear_buffer (&d3d_input_buf);
   }
-  gst_clear_buffer (&d3d12_input_buf);
 #endif
-  if (d3d11_input_mapped) {
-    gst_memory_unmap (gst_buffer_peek_memory (d3d11_input_buf, 0),
-        &d3d11_input_map);
-    d3d11_input_mapped = FALSE;
-  }
-  gst_clear_buffer (&d3d11_input_buf);
-#endif /* G_OS_WIN32 */
 
   /* AMF is done with the input. Drop the surface before unmapping the host
    * memory it may alias. */
@@ -2087,17 +1985,11 @@ gst_amf_base_filter_transform (GstBaseTransform * trans, GstBuffer * inbuf,
 
 error:
 #ifdef G_OS_WIN32
-#ifdef HAVE_GST_D3D12
-  if (d3d12_input_mapped)
-    gst_memory_unmap (gst_buffer_peek_memory (d3d12_input_buf, 0),
-        &d3d12_input_map);
-  gst_clear_buffer (&d3d12_input_buf);
+  if (d3d_input_buf) {
+    gst_buffer_unmap (d3d_input_buf, &d3d_input_map);
+    gst_clear_buffer (&d3d_input_buf);
+  }
 #endif
-  if (d3d11_input_mapped)
-    gst_memory_unmap (gst_buffer_peek_memory (d3d11_input_buf, 0),
-        &d3d11_input_map);
-  gst_clear_buffer (&d3d11_input_buf);
-#endif /* G_OS_WIN32 */
   gst_amf_base_filter_clear_pending_output (self);
   return GST_FLOW_ERROR;
 }

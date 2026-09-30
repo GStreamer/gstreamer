@@ -348,12 +348,6 @@ gst_amf_enc_pa_hmbq_mode_get_type (void)
 GST_DEBUG_CATEGORY_STATIC (gst_amf_encoder_debug);
 #define GST_CAT_DEFAULT gst_amf_encoder_debug
 
-#ifdef G_OS_WIN32
-static GUID AMFTextureArrayIndexGUID = { 0x28115527, 0xe7c3, 0x4b66, 0x99, 0xd3,
-  0x4f, 0x2a, 0xe6, 0xb4, 0x7f, 0xaf
-};
-#endif // G_OS_WIN32
-
 #define GST_AMF_BUFFER_PROP L"GstAmfFrameData"
 
 #define GST_AMF_ENCODER_FLOW_TRY_AGAIN GST_FLOW_CUSTOM_SUCCESS_1
@@ -983,109 +977,6 @@ gst_amf_encoder_set_format (GstVideoEncoder * encoder,
   return gst_amf_encoder_open_component (self);
 }
 
-#ifdef G_OS_WIN32
-static GstBuffer *
-gst_amf_encoder_upload_sysmem (GstAmfEncoder * self, GstBuffer * src_buf,
-    const GstVideoInfo * info)
-{
-  GstAmfEncoderPrivate *priv = self->priv;
-  GstVideoFrame src_frame, dst_frame;
-  GstBuffer *dst_buf;
-  GstFlowReturn ret;
-
-  GST_TRACE_OBJECT (self, "Uploading sysmem buffer");
-
-  ret = gst_buffer_pool_acquire_buffer (priv->internal_pool, &dst_buf, nullptr);
-  if (ret != GST_FLOW_OK) {
-    GST_ERROR_OBJECT (self, "Failed to acquire buffer");
-    return nullptr;
-  }
-
-  if (!gst_video_frame_map (&src_frame, info, src_buf, GST_MAP_READ)) {
-    GST_WARNING ("Failed to map src frame");
-    gst_buffer_unref (dst_buf);
-    return nullptr;
-  }
-
-  if (!gst_video_frame_map (&dst_frame, info, dst_buf, GST_MAP_WRITE)) {
-    GST_WARNING ("Failed to map src frame");
-    gst_video_frame_unmap (&src_frame);
-    gst_buffer_unref (dst_buf);
-    return nullptr;
-  }
-
-  for (guint i = 0; i < GST_VIDEO_FRAME_N_PLANES (&src_frame); i++) {
-    guint src_width_in_bytes, src_height;
-    guint dst_width_in_bytes, dst_height;
-    guint width_in_bytes, height;
-    guint src_stride, dst_stride;
-    guint8 *src_data, *dst_data;
-
-    src_width_in_bytes = GST_VIDEO_FRAME_COMP_WIDTH (&src_frame, i) *
-        GST_VIDEO_FRAME_COMP_PSTRIDE (&src_frame, i);
-    src_height = GST_VIDEO_FRAME_COMP_HEIGHT (&src_frame, i);
-    src_stride = GST_VIDEO_FRAME_COMP_STRIDE (&src_frame, i);
-
-    dst_width_in_bytes = GST_VIDEO_FRAME_COMP_WIDTH (&dst_frame, i) *
-        GST_VIDEO_FRAME_COMP_PSTRIDE (&src_frame, i);
-    dst_height = GST_VIDEO_FRAME_COMP_HEIGHT (&src_frame, i);
-    dst_stride = GST_VIDEO_FRAME_COMP_STRIDE (&dst_frame, i);
-
-    width_in_bytes = MIN (src_width_in_bytes, dst_width_in_bytes);
-    height = MIN (src_height, dst_height);
-
-    src_data = (guint8 *) GST_VIDEO_FRAME_PLANE_DATA (&src_frame, i);
-    dst_data = (guint8 *) GST_VIDEO_FRAME_PLANE_DATA (&dst_frame, i);
-
-    for (guint j = 0; j < height; j++) {
-      memcpy (dst_data, src_data, width_in_bytes);
-      dst_data += dst_stride;
-      src_data += src_stride;
-    }
-  }
-
-  gst_video_frame_unmap (&dst_frame);
-  gst_video_frame_unmap (&src_frame);
-
-  return dst_buf;
-}
-
-static GstBuffer *
-gst_amf_encoder_upload_buffer_d3d11 (GstAmfEncoder * self, GstBuffer * buffer)
-{
-  GstAmfEncoderPrivate *priv = self->priv;
-  GstVideoInfo *info = &priv->input_state->info;
-  GstBuffer *ret;
-
-  if (gst_amf_d3d11_get_input_buffer (GST_ELEMENT (self), &priv->d3d,
-          priv->internal_pool, buffer, &ret)) {
-    return ret;
-  }
-
-  return gst_amf_encoder_upload_sysmem (self, buffer, info);
-}
-
-#ifdef HAVE_GST_D3D12
-static GstBuffer *
-gst_amf_encoder_upload_buffer_d3d12 (GstAmfEncoder * self, GstBuffer * buffer)
-{
-  GstAmfEncoderPrivate *priv = self->priv;
-  GstVideoInfo *info = &priv->input_state->info;
-  GstBuffer *ret;
-
-  if (gst_amf_d3d12_get_input_buffer (GST_ELEMENT (self), &priv->d3d,
-          priv->context, info, priv->internal_pool, buffer, &ret)) {
-    return ret;
-  }
-
-  /* Not usable D3D12 memory (system memory, cross-API D3D11 buffer while
-   * api=d3d12, or different GPU). D3D11<->D3D12 zero-copy interop is out
-   * of scope for now; CPU-copy fallback keeps this correct. */
-  return gst_amf_encoder_upload_sysmem (self, buffer, info);
-}
-#endif /* HAVE_GST_D3D12 */
-#endif // G_OS_WIN32
-
 static AMF_SURFACE_FORMAT
 gst_amf_encoder_get_amf_surface_format (const GstVideoInfo * info)
 {
@@ -1164,35 +1055,20 @@ gst_amf_encoder_create_surface_from_frame_data (GstAmfEncoder * self,
   GstBuffer *buffer = frame_data->buffer;
 
 #ifdef G_OS_WIN32
-#ifdef HAVE_GST_D3D12
-  if (priv->api.active == GST_AMF_API_D3D12) {
-    /* The D3D12 internal/upload pool (gst_amf_encoder_prepare_internal_pool)
-     * always shapes resources as single-texture, non-array buffers, so
-     * unlike the DX11 branch below there is no subresource-array index to
-     * stash via SetPrivateData here. Any pending-fence wait for a zero-copy
-     * passthrough buffer already happened inside
-     * gst_amf_d3d12_get_input_buffer() (called from
-     * gst_amf_encoder_upload_buffer_d3d12() to produce this buffer) */
-    ID3D12Resource *resource = (ID3D12Resource *) frame_data->info.data;
+  /* On success frame_data keeps the mapped native buffer until
+   * gst_amf_frame_data_free(). */
+  {
+    GstBuffer *native_buf;
+    GstMapInfo map;
 
-    return AMFContext2Ptr (priv->
-        context)->CreateSurfaceFromDX12Native (resource, &surface, nullptr);
-  }
-#endif
-  if (priv->api.active == GST_AMF_API_D3D11) {
-    guint subresource_index = GPOINTER_TO_UINT (frame_data->info.user_data[0]);
-    GstD3D11Device *device = priv->d3d.d3d11_device;
-    ID3D11Texture2D *texture;
-
-    gst_d3d11_device_lock (device);
-    texture = (ID3D11Texture2D *) frame_data->info.data;
-    texture->SetPrivateData (AMFTextureArrayIndexGUID,
-        sizeof (guint), &subresource_index);
-    AMF_RESULT result = priv->context->CreateSurfaceFromDX11Native (texture,
-        &surface, nullptr);
-    gst_d3d11_device_unlock (device);
-
-    return result;
+    if (gst_amf_d3d_create_input_surface (GST_ELEMENT (self), &priv->d3d,
+            priv->context, priv->api.active, info, priv->internal_pool,
+            buffer, &native_buf, &map, &surface) == AMF_OK) {
+      gst_buffer_unref (frame_data->buffer);
+      frame_data->buffer = native_buf;
+      frame_data->info = map;
+      return AMF_OK;
+    }
   }
 #endif /* G_OS_WIN32 */
 #ifdef HAVE_GST_VULKAN
@@ -1227,7 +1103,6 @@ gst_amf_encoder_handle_frame (GstVideoEncoder * encoder,
   GstAmfEncoderClass *klass = GST_AMF_ENCODER_GET_CLASS (self);
   GstAmfEncoderPrivate *priv = self->priv;
   GstVideoInfo *info = &priv->input_state->info;
-  GstBuffer *buffer;
   AMFBufferPtr user_data;
   AMFSurfacePtr surface;
   AMF_RESULT result;
@@ -1258,50 +1133,8 @@ gst_amf_encoder_handle_frame (GstVideoEncoder * encoder,
   system_frame_number = (guint32 *) user_data->GetNative ();
   *system_frame_number = frame->system_frame_number;
 
-#ifdef G_OS_WIN32
-#ifdef HAVE_GST_D3D12
-  if (priv->api.active == GST_AMF_API_D3D12) {
-    buffer = gst_amf_encoder_upload_buffer_d3d12 (self, frame->input_buffer);
-  } else
-#endif
-  if (priv->api.active == GST_AMF_API_D3D11) {
-    buffer = gst_amf_encoder_upload_buffer_d3d11 (self, frame->input_buffer);
-  } else
-#endif /* G_OS_WIN32 */
-  {
-    /* No pre-upload on Vulkan/host: the surface creator selects native
-     * import / host import / host copy directly from the input buffer. */
-    buffer = gst_buffer_ref (frame->input_buffer);
-  }
-  if (!buffer)
-    goto error;
-
   frame_data = g_new0 (GstAmfEncoderFrameData, 1);
-  frame_data->buffer = buffer;
-
-#ifdef G_OS_WIN32
-#ifdef HAVE_GST_D3D12
-  if (priv->api.active == GST_AMF_API_D3D12) {
-    gst_buffer_map (frame_data->buffer, &frame_data->info, GST_MAP_READ_D3D12);
-  } else
-#endif
-  if (priv->api.active == GST_AMF_API_D3D11) {
-    gst_buffer_map (frame_data->buffer, &frame_data->info,
-        (GstMapFlags) (GST_MAP_READ | GST_MAP_D3D11));
-  } else
-#endif /* G_OS_WIN32 */
-#ifdef HAVE_GST_VULKAN
-  if (priv->api.active == GST_AMF_API_VULKAN) {
-    /* Do not gst_buffer_map() the whole buffer on Vulkan: with multiple plane
-     * memories, gst_buffer_map merges into a single system-memory block and
-     * replaces VkImage memories, so peek_memory(0) is no longer
-     * GstVulkanImageMemory. Vulkan path only needs the native VkImage from
-     * the buffer. */
-  } else
-#endif
-  {
-    gst_buffer_map (frame_data->buffer, &frame_data->info, GST_MAP_READ);
-  }
+  frame_data->buffer = gst_buffer_ref (frame->input_buffer);
   gst_video_codec_frame_set_user_data (frame, frame_data,
       (GDestroyNotify) gst_amf_frame_data_free);
 

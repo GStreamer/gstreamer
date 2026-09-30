@@ -55,6 +55,10 @@ ensure_debug_category (void)
 }
 #endif /* GST_DISABLE_GST_DEBUG */
 
+const GUID AMFTextureArrayIndexGUID = { 0x28115527, 0xe7c3, 0x4b66, 0x99, 0xd3,
+  0x4f, 0x2a, 0xe6, 0xb4, 0x7f, 0xaf
+};
+
 void
 gst_amf_d3d_private_init (GstAmfD3DPrivate * d3d)
 {
@@ -450,6 +454,31 @@ gst_amf_d3d11_get_input_buffer (GstElement * element, GstAmfD3DPrivate * d3d,
   return TRUE;
 }
 
+/* Wraps @texture with CreateSurfaceFromDX11Native(). The caller must check
+ * that @texture is importable first. */
+AMF_RESULT
+gst_amf_d3d11_create_surface (GstElement * element, GstAmfD3DPrivate * d3d,
+    AMFContext * context, ID3D11Texture2D * texture, guint subresource_index,
+    AMFSurface ** surface)
+{
+  AMF_RESULT result;
+
+  gst_d3d11_device_lock (d3d->d3d11_device);
+  texture->SetPrivateData (AMFTextureArrayIndexGUID, sizeof (guint),
+      &subresource_index);
+  result = context->CreateSurfaceFromDX11Native (texture, surface, nullptr);
+  gst_d3d11_device_unlock (d3d->d3d11_device);
+
+  if (result != AMF_OK) {
+    GST_WARNING_OBJECT (element, "CreateSurfaceFromDX11Native failed, result %"
+        GST_AMF_RESULT_FORMAT, GST_AMF_RESULT_ARGS (result));
+    return result;
+  }
+
+  GST_TRACE_OBJECT (element, "Input path: d3d11-native");
+  return AMF_OK;
+}
+
 #ifdef HAVE_GST_D3D12
 /* D3D12 sibling of gst_amf_d3d11_pool_new; see its @activate doc. */
 GstBufferPool *
@@ -832,7 +861,90 @@ gst_amf_d3d12_get_input_buffer (GstElement * element, GstAmfD3DPrivate * d3d,
   return TRUE;
 }
 
+/* Wraps @resource with CreateSurfaceFromDX12Native(). The caller must check
+ * that @resource is importable first. */
+AMF_RESULT
+gst_amf_d3d12_create_surface (GstElement * element, AMFContext * context,
+    ID3D12Resource * resource, AMFSurface ** surface)
+{
+  AMF_RESULT result =
+      AMFContext2Ptr (context)->CreateSurfaceFromDX12Native (resource, surface,
+      nullptr);
+
+  if (result != AMF_OK) {
+    GST_WARNING_OBJECT (element, "CreateSurfaceFromDX12Native failed, result %"
+        GST_AMF_RESULT_FORMAT, GST_AMF_RESULT_ARGS (result));
+    return result;
+  }
+
+  GST_TRACE_OBJECT (element, "Input path: d3d12-native");
+  return AMF_OK;
+}
+
 #endif /* HAVE_GST_D3D12 */
+
+/* Imports @inbuf (or a copy of it from @pool) as a D3D11/D3D12 surface.
+ * On success *native_buf is mapped in @map and must be kept until AMF is
+ * done with @surface, then unmapped and unreffed. On failure nothing is
+ * held. */
+AMF_RESULT
+gst_amf_d3d_create_input_surface (GstElement * element,
+    GstAmfD3DPrivate * d3d, AMFContext * context, GstAmfApi api,
+    const GstVideoInfo * info, GstBufferPool * pool, GstBuffer * inbuf,
+    GstBuffer ** native_buf, GstMapInfo * map, AMFSurface ** surface)
+{
+  GstBuffer *buf = nullptr;
+  AMF_RESULT result = AMF_NOT_SUPPORTED;
+
+  *native_buf = nullptr;
+  memset (map, 0, sizeof (GstMapInfo));
+
+  switch (api) {
+#ifdef HAVE_GST_D3D12
+    case GST_AMF_API_D3D12:
+      if (!gst_amf_d3d12_get_input_buffer (element, d3d, context, info, pool,
+              inbuf, &buf))
+        return AMF_NOT_SUPPORTED;
+      if (!gst_buffer_map (buf, map, GST_MAP_READ_D3D12))
+        goto error;
+      result = gst_amf_d3d12_create_surface (element, context,
+          (ID3D12Resource *) map->data, surface);
+      break;
+#endif
+    case GST_AMF_API_D3D11:
+    {
+      GstD3D11Memory *dmem;
+
+      if (!gst_amf_d3d11_get_input_buffer (element, d3d, pool, inbuf, &buf))
+        return AMF_NOT_SUPPORTED;
+      if (!gst_buffer_map (buf, map,
+              (GstMapFlags) (GST_MAP_READ | GST_MAP_D3D11)))
+        goto error;
+      dmem = GST_D3D11_MEMORY_CAST (gst_buffer_peek_memory (buf, 0));
+      result = gst_amf_d3d11_create_surface (element, d3d, context,
+          (ID3D11Texture2D *) map->data,
+          gst_d3d11_memory_get_subresource_index (dmem), surface);
+      break;
+    }
+    default:
+      return AMF_NOT_SUPPORTED;
+  }
+
+  if (result != AMF_OK)
+    goto error;
+
+  *native_buf = buf;
+  return AMF_OK;
+
+error:
+  GST_LOG_OBJECT (element, "D3D native import failed, result %"
+      GST_AMF_RESULT_FORMAT, GST_AMF_RESULT_ARGS (result));
+  if (map->data)
+    gst_buffer_unmap (buf, map);
+  memset (map, 0, sizeof (GstMapInfo));
+  gst_buffer_unref (buf);
+  return result;
+}
 
 /* The D3D11 (+D3D12, if @comp's context has one) memory-feature variant of
  * every structure in @caps. Doesn't touch @caps itself, so callers can

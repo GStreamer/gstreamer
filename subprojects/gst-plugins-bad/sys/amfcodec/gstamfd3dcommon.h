@@ -23,6 +23,7 @@
 #include <gst/video/video.h>
 #include <components/Component.h>
 #include <core/Context.h>
+#include <core/Surface.h>
 #include "gstamfutils.h"
 
 #ifdef G_OS_WIN32
@@ -35,6 +36,9 @@
  * GstAmfBaseFilter (VPP-style filters) to run either backend selected by
  * GstAmfApiState (see gstamfutils.h). See gstamfd3dcommon.cpp for the
  * documentation of each function below. */
+
+/* AMF private-data GUID holding the array slice index of a D3D11 texture. */
+extern const GUID AMFTextureArrayIndexGUID;
 
 typedef struct _GstAmfD3DPrivate
 {
@@ -79,6 +83,10 @@ gboolean gst_amf_d3d11_get_input_buffer (GstElement * element,
     GstAmfD3DPrivate * d3d, GstBufferPool * dst_pool, GstBuffer * inbuf,
     GstBuffer ** out_buf);
 
+AMF_RESULT gst_amf_d3d11_create_surface (GstElement * element,
+    GstAmfD3DPrivate * d3d, AMFContext * context, ID3D11Texture2D * texture,
+    guint subresource_index, AMFSurface ** surface);
+
 #ifdef HAVE_GST_D3D12
 GstBufferPool * gst_amf_d3d12_pool_new (GstD3D12Device * device,
     GstCaps * caps, const GstVideoInfo * info,
@@ -114,7 +122,15 @@ gboolean gst_amf_d3d12_get_input_buffer (GstElement * element,
     GstAmfD3DPrivate * d3d, amf::AMFContext * context,
     const GstVideoInfo * info, GstBufferPool * dst_pool, GstBuffer * inbuf,
     GstBuffer ** out_buf);
+
+AMF_RESULT gst_amf_d3d12_create_surface (GstElement * element,
+    AMFContext * context, ID3D12Resource * resource, AMFSurface ** surface);
 #endif /* HAVE_GST_D3D12 */
+
+AMF_RESULT gst_amf_d3d_create_input_surface (GstElement * element,
+    GstAmfD3DPrivate * d3d, AMFContext * context, GstAmfApi api,
+    const GstVideoInfo * info, GstBufferPool * pool, GstBuffer * inbuf,
+    GstBuffer ** native_buf, GstMapInfo * map, AMFSurface ** surface);
 
 GstCaps * gst_amf_d3d_get_memory_caps (GstCaps * caps,
     amf::AMFComponent * comp);
