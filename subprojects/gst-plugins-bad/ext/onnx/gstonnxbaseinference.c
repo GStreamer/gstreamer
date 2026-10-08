@@ -51,6 +51,8 @@
 #define GST_ONNX_MAX_OUTPUT_COUNT 128
 /* minimum version we require because of APIs we have compiled-in support for */
 #define MIN_ORT_API_VERSION 16
+#define GST_ONNX_NNAPI_FLAG_CPU_DISABLED (1 << 2)
+#define GST_ONNX_NNAPI_FLAG_CPU_ONLY (1 << 3)
 
 static int gst_min_ort_api_version (void);
 
@@ -89,6 +91,7 @@ enum
   PROP_MODEL_CACHE_DIR,
   PROP_VITISAI_CONFIG_FILE,
   PROP_OUTPUT_TENSORS_ON_DEVICE,
+  PROP_NNAPI_FLAGS,
 };
 
 enum
@@ -237,6 +240,15 @@ gst_onnx_execution_provider_get_type (void)
             "Apple Core ML execution provider (compiled out, requires macOS and ONNX Runtime >= 1.21)",
 #endif
           "coreml"},
+      /**
+       * GstOnnxExecutionProvider::nnapi
+       *
+       * Android NNAPI execution provider
+       *
+       * Since: 1.30
+       */
+      {GST_ONNX_EXECUTION_PROVIDER_NNAPI,
+          "Android NNAPI execution provider", "nnapi"},
       {0, NULL, NULL},
     };
 
@@ -288,6 +300,7 @@ struct _GstOnnxBaseInferencePrivate
   gchar *device;
   gchar *model_cache_dir;
   gchar *vitisai_config_file;
+  guint nnapi_flags;
   GstOnnxOutputTensorsOnDevice output_tensors_on_device;
 
   GRecMutex context_lock;
@@ -493,6 +506,27 @@ gst_onnx_base_inference_class_init (GstOnnxBaseInferenceClass * klass)
               GST_PARAM_MUTABLE_READY)));
 
   /**
+   * GstOnnxBaseInference:nnapi-flags
+   *
+   * NNAPI execution provider flags, as a bitwise OR of the NNAPI_FLAG_*
+   * values: 0x1 to use fp16 relaxation, 0x2 to use NCHW layout (Android API
+   * level 29+), 0x4 to prevent NNAPI from using CPU devices (Android API 29+), and
+   * 0x8 to use the NNAPI CPU device only (Android API 29+). Flags 0x4 and 0x8
+   * are mutually exclusive. Only used when execution-provider is "nnapi".
+   *
+   * Since: 1.30
+   */
+  g_object_class_install_property (gobject_class, PROP_NNAPI_FLAGS,
+      g_param_spec_uint ("nnapi-flags",
+          "NNAPI flags",
+          "Bitwise OR of NNAPI execution provider flags: 0x1 use fp16 "
+          "relaxation, 0x2 use NCHW layout, 0x4 prevent NNAPI from using "
+          "CPU devices, 0x8 use the NNAPI CPU device only (0x4 and 0x8 are "
+          "mutually exclusive). Only used when execution-provider is \"nnapi\"",
+          0, G_MAXUINT, 0,
+          (GParamFlags) (G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS)));
+
+  /**
    * GstOnnxBaseInference::output-tensor-on-device:
    * @self: the #GstOnnxBaseInference
    * @tensor_id: the output tensor ID from the model info
@@ -561,6 +595,7 @@ gst_onnx_base_inference_init (GstOnnxBaseInference * self)
   self->execution_provider = DEFAULT_EXECUTION_PROVIDER;
   priv->optimization_level = DEFAULT_OPTIMIZATION_LEVEL;
   priv->output_tensors_on_device = DEFAULT_OUTPUT_TENSORS_ON_DEVICE;
+  priv->nnapi_flags = 0;
   priv->model_inputs = g_array_new (FALSE, TRUE, sizeof (GstOnnxModelInput));
   g_array_set_clear_func (priv->model_inputs,
       (GDestroyNotify) clear_model_input);
@@ -642,6 +677,9 @@ gst_onnx_base_inference_set_property (GObject * object, guint prop_id,
     case PROP_OUTPUT_TENSORS_ON_DEVICE:
       priv->output_tensors_on_device = g_value_get_enum (value);
       break;
+    case PROP_NNAPI_FLAGS:
+      priv->nnapi_flags = g_value_get_uint (value);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -676,6 +714,9 @@ gst_onnx_base_inference_get_property (GObject * object, guint prop_id,
       break;
     case PROP_OUTPUT_TENSORS_ON_DEVICE:
       g_value_set_enum (value, priv->output_tensors_on_device);
+      break;
+    case PROP_NNAPI_FLAGS:
+      g_value_set_uint (value, priv->nnapi_flags);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -778,12 +819,17 @@ gst_onnx_load_library_once (void)
   onnxruntime_module = gst_onnx_find_onnxrt ();
 
   /* Fallback: search in the usual paths */
-  if (!onnxruntime_module)
+  if (!onnxruntime_module) {
 #ifdef __APPLE__
     onnxruntime_module = dlopen ("libonnxruntime.1.dylib", GST_DLOPEN_OPTS);
 #else
     onnxruntime_module = dlopen ("libonnxruntime.so.1", GST_DLOPEN_OPTS);
+    /* Android packages ship the unversioned library name */
+    if (!onnxruntime_module) {
+      onnxruntime_module = dlopen ("libonnxruntime.so", GST_DLOPEN_OPTS);
+    }
 #endif
+  }
 
   if (!onnxruntime_module) {
     return g_error_new (GST_LIBRARY_ERROR, GST_LIBRARY_ERROR_FAILED,
@@ -1093,6 +1139,20 @@ gst_onnx_base_inference_get_vsi_npu_append_func (void)
 #else
   return (GstOrtAppendVsiNpuFunc) dlsym (onnxruntime_module,
       "OrtSessionOptionsAppendExecutionProvider_VSINPU");
+#endif
+}
+
+typedef OrtStatus *(ORT_API_CALL * GstOrtAppendNnapiFunc) (OrtSessionOptions *
+    options, guint nnapi_flags);
+
+static GstOrtAppendNnapiFunc
+gst_onnx_base_inference_get_nnapi_append_func (void)
+{
+#ifdef G_OS_WIN32
+  return NULL;
+#else
+  return (GstOrtAppendNnapiFunc) dlsym (onnxruntime_module,
+      "OrtSessionOptionsAppendExecutionProvider_Nnapi");
 #endif
 }
 
@@ -1780,6 +1840,36 @@ gst_onnx_base_inference_start (GstBaseTransform * trans)
       goto error;
 #endif
       break;
+
+    case GST_ONNX_EXECUTION_PROVIDER_NNAPI:
+    {
+      GstOrtAppendNnapiFunc append_nnapi =
+          gst_onnx_base_inference_get_nnapi_append_func ();
+
+      if ((priv->nnapi_flags & GST_ONNX_NNAPI_FLAG_CPU_DISABLED) &&
+          (priv->nnapi_flags & GST_ONNX_NNAPI_FLAG_CPU_ONLY)) {
+        GST_ERROR_OBJECT (self,
+            "NNAPI flags 0x4 and 0x8 are mutually exclusive");
+        goto error;
+      }
+
+      if (!append_nnapi) {
+        GST_ERROR_OBJECT (self, "NNAPI execution provider is unavailable, "
+            "the loaded ONNX Runtime does not provide it (Android only)");
+        goto error;
+      }
+
+      GST_DEBUG_OBJECT (self, "Appending NNAPI provider with flags 0x%x",
+          priv->nnapi_flags);
+
+      status = append_nnapi (session_options, priv->nnapi_flags);
+      if (status) {
+        GST_ERROR_OBJECT (self, "Failed to append NNAPI provider: %s",
+            self->api->GetErrorMessage (status));
+        goto error;
+      }
+      break;
+    }
 
     case GST_ONNX_EXECUTION_PROVIDER_CPU:
     default:

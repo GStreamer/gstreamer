@@ -239787,6 +239787,20 @@
                         "type": "gchararray",
                         "writable": true
                     },
+                    "nnapi-flags": {
+                        "blurb": "Bitwise OR of NNAPI execution provider flags: 0x1 use fp16 relaxation, 0x2 use NCHW layout, 0x4 prevent NNAPI from using CPU devices, 0x8 use the NNAPI CPU device only (0x4 and 0x8 are mutually exclusive). Only used when execution-provider is \"nnapi\"",
+                        "conditionally-available": false,
+                        "construct": false,
+                        "construct-only": false,
+                        "controllable": false,
+                        "default": "0",
+                        "max": "-1",
+                        "min": "0",
+                        "mutable": "null",
+                        "readable": true,
+                        "type": "guint",
+                        "writable": true
+                    },
                     "optimization-level": {
                         "blurb": "ONNX optimization level",
                         "conditionally-available": false,
@@ -239879,6 +239893,11 @@
                         "desc": "Apple Core ML execution provider (compiled out, requires macOS and ONNX Runtime >= 1.21)",
                         "name": "coreml",
                         "value": "7"
+                    },
+                    {
+                        "desc": "Android NNAPI execution provider",
+                        "name": "nnapi",
+                        "value": "8"
                     }
                 ]
             },

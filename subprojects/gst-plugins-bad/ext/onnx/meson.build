@@ -141,6 +141,23 @@ if 'coreml' in onnx_require_eps
   endif
 endif
 
+if 'nnapi' in onnx_require_eps
+  if host_system != 'android'
+    error('NNAPI EP is only available on Android')
+  endif
+  if not cc.has_function('OrtSessionOptionsAppendExecutionProvider_Nnapi',
+      prefix: '''
+#include <stdint.h>
+#include <onnxruntime_c_api.h>
+extern OrtStatus* OrtSessionOptionsAppendExecutionProvider_Nnapi(OrtSessionOptions*,
+    uint32_t);
+''',
+      include_directories: extra_incs,
+      dependencies: onnxrt_dep)
+    error('NNAPI EP requires ONNX Runtime with NNAPI support')
+  endif
+endif
+
 model_cache_dir = meson.build_root() / 'ort-model-cache'
 meson.add_devenv({
   'GST_ORT_MODEL_CACHE_DIR': model_cache_dir,

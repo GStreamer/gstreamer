@@ -221,3 +221,34 @@ and look for "number of nodes supported by CoreML".
 Models are currently converted to the `MLProgram` format by default, see [here](https://apple.github.io/coremltools/docs-guides/source/target-conversion-formats.html#default-format) for more details.
 
 9.4 Core ML caches compiled models in `model-cache-dir` by model path, so remember to clear the cache after replacing a model file.
+
+10. NNAPI (Android)
+
+The NNAPI EP is built into the `libonnxruntime.so` shipped in the onnxruntime
+Android AAR, so an Android build of onnxruntime with NNAPI enabled is sufficient.
+The plugin loads `libonnxruntime.so` by name on Android, or you can point
+`GST_ONNXRT_LIBRARY` at it explicitly. When building for Android, pass
+`-Dgst-plugins-bad:onnx=enabled -Dgst-plugins-bad:onnx-require-eps=nnapi` to
+verify that ONNX Runtime provides NNAPI.
+
+The ONNX Runtime NNAPI EP does not support `model-cache-dir`.
+
+```
+onnxinference execution-provider=nnapi model-file=/path/to/model.onnx
+```
+
+10.1 The `nnapi-flags` property takes a bitwise OR of the NNAPI EP flags:
+
+* `0x1` - use fp16 relaxation
+* `0x2` - use NCHW layout (Android API level 29+)
+* `0x4` - prevent NNAPI from using CPU devices. Unsupported ops fall back to
+          ONNX Runtime CPU kernels (Android API level 29+)
+* `0x8` - use the NNAPI CPU device only (Android API level 29+)
+
+The `0x4` and `0x8` flags are mutually exclusive.
+
+For example, to enable fp16 relaxation:
+
+```
+onnxinference execution-provider=nnapi nnapi-flags=1 model-file=/path/to/model.onnx
+```
