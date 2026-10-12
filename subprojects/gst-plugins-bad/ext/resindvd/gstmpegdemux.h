@@ -79,6 +79,7 @@ typedef enum
 /* Information associated with a single FluPS stream. */
 struct _GstFluPSStream
 {
+  GstStreamType gst_stream_type;
   GstPad *pad;
 
   gint id;

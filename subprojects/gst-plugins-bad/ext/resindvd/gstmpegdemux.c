@@ -315,6 +315,7 @@ gst_flups_demux_create_stream (GstFluPSDemux * demux, gint id, gint stream_type)
   GstClockTime threshold = SEGMENT_THRESHOLD;
   GstEvent *event;
   gchar *stream_id;
+  GstStreamType gst_stream_type = GST_STREAM_TYPE_UNKNOWN;
 
   name = NULL;
   template = NULL;
@@ -345,6 +346,7 @@ gst_flups_demux_create_stream (GstFluPSDemux * demux, gint id, gint stream_type)
           "systemstream", G_TYPE_BOOLEAN, FALSE,
           "parsed", G_TYPE_BOOLEAN, FALSE, NULL);
       threshold = VIDEO_SEGMENT_THRESHOLD;
+      gst_stream_type = GST_STREAM_TYPE_VIDEO;
       break;
     }
     case ST_AUDIO_MPEG1:
@@ -353,6 +355,7 @@ gst_flups_demux_create_stream (GstFluPSDemux * demux, gint id, gint stream_type)
       name = g_strdup_printf ("audio_%02x", id);
       caps = gst_caps_new_simple ("audio/mpeg",
           "mpegversion", G_TYPE_INT, 1, NULL);
+      gst_stream_type = GST_STREAM_TYPE_AUDIO;
       break;
     case ST_PRIVATE_SECTIONS:
     case ST_PRIVATE_DATA:
@@ -365,6 +368,7 @@ gst_flups_demux_create_stream (GstFluPSDemux * demux, gint id, gint stream_type)
       caps = gst_caps_new_simple ("audio/mpeg",
           "mpegversion", G_TYPE_INT, 4,
           "stream-format", G_TYPE_STRING, "adts", NULL);
+      gst_stream_type = GST_STREAM_TYPE_AUDIO;
       break;
     case ST_AUDIO_AAC_LOAS:    // LATM/LOAS AAC syntax
       template = klass->audio_template;
@@ -372,37 +376,44 @@ gst_flups_demux_create_stream (GstFluPSDemux * demux, gint id, gint stream_type)
       caps = gst_caps_new_simple ("audio/mpeg",
           "mpegversion", G_TYPE_INT, 4,
           "stream-format", G_TYPE_STRING, "loas", NULL);
+      gst_stream_type = GST_STREAM_TYPE_AUDIO;
       break;
     case ST_VIDEO_H264:
       template = klass->video_template;
       name = g_strdup_printf ("video_%02x", id);
       caps = gst_caps_new_empty_simple ("video/x-h264");
       threshold = VIDEO_SEGMENT_THRESHOLD;
+      gst_stream_type = GST_STREAM_TYPE_VIDEO;
       break;
     case ST_PS_AUDIO_AC3:
       template = klass->audio_template;
       name = g_strdup_printf ("audio_%02x", id);
       caps = gst_caps_new_empty_simple ("audio/x-private1-ac3");
+      gst_stream_type = GST_STREAM_TYPE_AUDIO;
       break;
     case ST_PS_AUDIO_DTS:
       template = klass->audio_template;
       name = g_strdup_printf ("audio_%02x", id);
       caps = gst_caps_new_empty_simple ("audio/x-private1-dts");
+      gst_stream_type = GST_STREAM_TYPE_AUDIO;
       break;
     case ST_PS_AUDIO_LPCM:
       template = klass->audio_template;
       name = g_strdup_printf ("audio_%02x", id);
       caps = gst_caps_new_empty_simple ("audio/x-private1-lpcm");
+      gst_stream_type = GST_STREAM_TYPE_AUDIO;
       break;
     case ST_PS_DVD_SUBPICTURE:
       template = klass->subpicture_template;
       name = g_strdup_printf ("subpicture_%02x", id);
       caps = gst_caps_new_empty_simple ("subpicture/x-dvd");
+      gst_stream_type = GST_STREAM_TYPE_TEXT;
       break;
     case ST_GST_AUDIO_RAWA52:
       template = klass->audio_template;
       name = g_strdup_printf ("audio_%02x", id);
       caps = gst_caps_new_empty_simple ("audio/ac3");
+      gst_stream_type = GST_STREAM_TYPE_AUDIO;
       break;
     default:
       break;
@@ -416,6 +427,7 @@ gst_flups_demux_create_stream (GstFluPSDemux * demux, gint id, gint stream_type)
   }
 
   stream = g_new0 (GstFluPSStream, 1);
+  stream->gst_stream_type = gst_stream_type;
   stream->id = id;
   stream->discont = TRUE;
   stream->need_segment = TRUE;
@@ -607,8 +619,8 @@ gst_flups_demux_send_event (GstFluPSDemux * demux, GstEvent * event)
             GST_EVENT_TYPE_NAME (event));
       } else {
         /* If at least one push returns TRUE, then we return TRUE. */
-        GST_DEBUG_OBJECT (stream->pad, "%s event was handled",
-            GST_EVENT_TYPE_NAME (event));
+        GST_DEBUG_OBJECT (stream->pad, "%" GST_PTR_FORMAT " event was handled",
+            event);
         ret = TRUE;
       }
     }
@@ -892,6 +904,9 @@ gst_flups_demux_send_gap_updates (GstFluPSDemux * demux, GstClockTime new_time,
             GST_TIME_FORMAT, GST_PAD_NAME (stream->pad),
             GST_TIME_ARGS (stream->last_ts), GST_TIME_ARGS (new_time));
         event = gst_event_new_gap (stream->last_ts, new_time - stream->last_ts);
+        if (stream->gst_stream_type == GST_STREAM_TYPE_VIDEO) {
+          gst_event_set_gap_flags (event, GST_GAP_FLAG_DRAIN);  // Make sure video decoders drain when we need them to
+        }
         gst_pad_push_event (stream->pad, event);
         stream->last_ts = new_time;
       }
