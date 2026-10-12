@@ -22615,9 +22615,14 @@ Can be used as a default value in variables used to store group_id.</doc>
     <bitfield name="GapFlags" version="1.20" glib:type-name="GstGapFlags" glib:get-type="gst_gap_flags_get_type" c:type="GstGapFlags">
       <doc xml:space="preserve" filename="../subprojects/gstreamer/gst/gstevent.h">The different flags that can be set on #GST_EVENT_GAP events. See
 gst_event_set_gap_flags() for details.</doc>
-      <member name="data" value="1" c:identifier="GST_GAP_FLAG_MISSING_DATA" glib:nick="data" glib:name="GST_GAP_FLAG_MISSING_DATA">
+      <member name="missing_data" value="1" c:identifier="GST_GAP_FLAG_MISSING_DATA" glib:nick="missing-data" glib:name="GST_GAP_FLAG_MISSING_DATA">
         <doc xml:space="preserve" filename="../subprojects/gstreamer/gst/gstevent.h">The #GST_EVENT_GAP signals missing data,
    for example because of packet loss.</doc>
+      </member>
+      <member name="drain" value="2" c:identifier="GST_GAP_FLAG_DRAIN" version="1.30" glib:nick="drain" glib:name="GST_GAP_FLAG_DRAIN">
+        <doc xml:space="preserve" filename="../subprojects/gstreamer/gst/gstevent.h">Elements such as video decoders should drain out pending frames upon reception
+of a #GST_EVENT_GAP event with this flag. This is necessary for (for example)
+some DVD still frame scenarios</doc>
       </member>
     </bitfield>
     <class name="GhostPad" c:symbol-prefix="ghost_pad" c:type="GstGhostPad" parent="ProxyPad" glib:type-name="GstGhostPad" glib:get-type="gst_ghost_pad_get_type" glib:type-struct="GhostPadClass">

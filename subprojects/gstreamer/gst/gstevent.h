@@ -403,6 +403,9 @@ typedef enum {
  * GstGapFlags:
  * @GST_GAP_FLAG_MISSING_DATA: The #GST_EVENT_GAP signals missing data,
  *    for example because of packet loss.
+ * @GST_GAP_FLAG_DRAIN: Elements such as video decoders should drain out
+ * pending frames upon reception of a #GST_EVENT_GAP event with this flag.
+ * This is necessary for (for example) some DVD still frame scenarios. (Since: 1.30)
  *
  * The different flags that can be set on #GST_EVENT_GAP events. See
  * gst_event_set_gap_flags() for details.
@@ -411,6 +414,16 @@ typedef enum {
  */
 typedef enum {
   GST_GAP_FLAG_MISSING_DATA = (1<<0),
+  /**
+   * GST_GAP_FLAG_DRAIN
+   *
+   * Elements such as video decoders should drain out pending frames upon reception
+   * of a #GST_EVENT_GAP event with this flag. This is necessary for (for example)
+   * some DVD still frame scenarios
+   *
+   * Since: 1.30
+   */
+  GST_GAP_FLAG_DRAIN = (1<<1),
 } GstGapFlags;
 
 /**
