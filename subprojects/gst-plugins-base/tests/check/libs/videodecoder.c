@@ -250,6 +250,116 @@ gst_video_decoder_tester_init (GstVideoDecoderTester * tester)
 {
 }
 
+/* A decoder that holds back decoded frames until its drain() is called, for
+ * testing the GST_GAP_FLAG_DRAIN gap event flag. */
+#define GST_VIDEO_DECODER_HOLD_TESTER_TYPE gst_video_decoder_hold_tester_get_type()
+static GType gst_video_decoder_hold_tester_get_type (void);
+
+typedef struct _GstVideoDecoderHoldTester GstVideoDecoderHoldTester;
+typedef struct _GstVideoDecoderHoldTesterClass GstVideoDecoderHoldTesterClass;
+
+struct _GstVideoDecoderHoldTester
+{
+  GstVideoDecoder parent;
+};
+
+struct _GstVideoDecoderHoldTesterClass
+{
+  GstVideoDecoderClass parent_class;
+};
+
+G_DEFINE_TYPE (GstVideoDecoderHoldTester, gst_video_decoder_hold_tester,
+    GST_TYPE_VIDEO_DECODER);
+
+static gboolean
+gst_video_decoder_hold_tester_set_format (GstVideoDecoder * dec,
+    GstVideoCodecState * state)
+{
+  GstVideoCodecState *res = gst_video_decoder_set_output_state (dec,
+      GST_VIDEO_FORMAT_GRAY8, TEST_VIDEO_WIDTH, TEST_VIDEO_HEIGHT, NULL);
+  gst_video_codec_state_unref (res);
+
+  return TRUE;
+}
+
+static GstFlowReturn
+gst_video_decoder_hold_tester_parse (GstVideoDecoder * decoder,
+    GstVideoCodecFrame * frame, GstAdapter * adapter, gboolean at_eos)
+{
+  gst_video_decoder_add_to_frame (decoder, gst_adapter_available (adapter));
+  return gst_video_decoder_have_frame (decoder);
+}
+
+static GstFlowReturn
+gst_video_decoder_hold_tester_handle_frame (GstVideoDecoder * dec,
+    GstVideoCodecFrame * frame)
+{
+  guint8 *data;
+  gint size;
+
+  /* Pretend to decode the frame, but hold it back: the frame stays in the
+   * decoder's queue and its output buffer is only pushed downstream when
+   * drain() is called. */
+  size = TEST_VIDEO_WIDTH * TEST_VIDEO_HEIGHT;
+  data = g_malloc0 (size);
+
+  frame->output_buffer = gst_buffer_new_wrapped (data, size);
+  frame->pts = GST_BUFFER_PTS (frame->input_buffer);
+  frame->duration = GST_BUFFER_DURATION (frame->input_buffer);
+
+  /* Drop our reference, the queue keeps the frame alive. */
+  gst_video_codec_frame_unref (frame);
+
+  return GST_FLOW_OK;
+}
+
+static GstFlowReturn
+gst_video_decoder_hold_tester_drain (GstVideoDecoder * dec)
+{
+  GList *frames, *l;
+
+  /* Finish all held back frames, this pushes their buffers downstream. */
+  frames = gst_video_decoder_get_frames (dec);
+  for (l = frames; l; l = l->next) {
+    gst_video_decoder_finish_frame (dec, l->data);
+  }
+  g_list_free (frames);
+
+  return GST_FLOW_OK;
+}
+
+static void
+gst_video_decoder_hold_tester_class_init (GstVideoDecoderHoldTesterClass *
+    klass)
+{
+  GstElementClass *element_class = GST_ELEMENT_CLASS (klass);
+  GstVideoDecoderClass *videodecoder_class = GST_VIDEO_DECODER_CLASS (klass);
+
+  static GstStaticPadTemplate sink_templ = GST_STATIC_PAD_TEMPLATE ("sink",
+      GST_PAD_SINK, GST_PAD_ALWAYS,
+      GST_STATIC_CAPS ("video/x-hold-tester"));
+
+  static GstStaticPadTemplate src_templ = GST_STATIC_PAD_TEMPLATE ("src",
+      GST_PAD_SRC, GST_PAD_ALWAYS,
+      GST_STATIC_CAPS ("video/x-raw"));
+
+  gst_element_class_add_static_pad_template (element_class, &sink_templ);
+  gst_element_class_add_static_pad_template (element_class, &src_templ);
+
+  gst_element_class_set_metadata (element_class,
+      "VideoDecoderHoldTester", "Decoder/Video", "yep", "me");
+
+  videodecoder_class->set_format = gst_video_decoder_hold_tester_set_format;
+  videodecoder_class->parse = gst_video_decoder_hold_tester_parse;
+  videodecoder_class->handle_frame = gst_video_decoder_hold_tester_handle_frame;
+  videodecoder_class->drain = gst_video_decoder_hold_tester_drain;
+}
+
+static void
+gst_video_decoder_hold_tester_init (GstVideoDecoderHoldTester * holdtester)
+{
+}
+
 static gboolean
 _mysinkpad_event (GstPad * pad, GstObject * parent, GstEvent * event)
 {
@@ -1397,6 +1507,123 @@ GST_START_TEST (videodecoder_gap_before_buffer_replayed_after_output_state)
 
 GST_END_TEST;
 
+/* A GAP event with the GST_GAP_FLAG_DRAIN flag must drain the decoder: all
+ * frames held back by the decoder are finished and pushed downstream, and
+ * then the GAP event itself is forwarded. */
+GST_START_TEST (videodecoder_gap_with_drain_flag_drains_held_frames)
+{
+  GstVideoDecoderHoldTester *dec =
+      g_object_new (GST_VIDEO_DECODER_HOLD_TESTER_TYPE, NULL);
+  GstHarness *h =
+      gst_harness_new_with_element (GST_ELEMENT (dec), "sink", "src");
+  GstPad *srcpad;
+  gulong probe_id;
+  GList *order = NULL;
+  GstEvent *event = NULL;
+  GstBuffer *buffer;
+  GstClockTime gap_ts, gap_duration;
+  guint i;
+
+  gst_harness_set_src_caps_str (h, "video/x-hold-tester");
+
+  srcpad = gst_element_get_static_pad (GST_ELEMENT (dec), "src");
+  probe_id = gst_pad_add_probe (srcpad,
+      GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_BUFFER,
+      _record_srcpad_push, &order, NULL);
+
+  /* Push three buffers. The decoder holds the decoded frames back, so no
+   * buffers must be pushed downstream yet. */
+  for (i = 0; i < 3; i++) {
+    buffer = create_test_buffer (i);
+    fail_unless (gst_harness_push (h, buffer) == GST_FLOW_OK);
+  }
+
+  {
+    GList *frames = gst_video_decoder_get_frames (GST_VIDEO_DECODER (dec));
+    GList *l;
+
+    fail_unless_equals_int (g_list_length (frames), 3);
+    g_list_free_full (frames, (GDestroyNotify) gst_video_codec_frame_unref);
+
+    for (l = order; l; l = l->next)
+      fail_unless (GPOINTER_TO_INT (l->data) != 0);
+  }
+
+  /* Send a GAP event with the DRAIN flag. */
+  gap_ts = gst_util_uint64_scale_round (3, GST_SECOND * TEST_VIDEO_FPS_D,
+      TEST_VIDEO_FPS_N);
+  gap_duration = gst_util_uint64_scale_round (GST_SECOND, TEST_VIDEO_FPS_D,
+      TEST_VIDEO_FPS_N);
+  event = gst_event_new_gap (gap_ts, gap_duration);
+  gst_event_set_gap_flags (event, GST_GAP_FLAG_DRAIN);
+  fail_unless (gst_harness_push_event (h, event));
+
+  /* The held back frames are pushed downstream as buffers, and then the GAP
+   * event itself. */
+  {
+    GList *l;
+    gint n_buffers = 0;
+
+    for (l = order; l; l = l->next) {
+      if (GPOINTER_TO_INT (l->data) == 0)
+        n_buffers++;
+    }
+    fail_unless_equals_int (n_buffers, 3);
+    fail_unless (g_list_length (order) >= 4);
+    fail_unless (GPOINTER_TO_INT (g_list_nth_data (order,
+                g_list_length (order) - 4)) == 0);
+    fail_unless (GPOINTER_TO_INT (g_list_nth_data (order,
+                g_list_length (order) - 3)) == 0);
+    fail_unless (GPOINTER_TO_INT (g_list_nth_data (order,
+                g_list_length (order) - 2)) == 0);
+    fail_unless (GPOINTER_TO_INT (g_list_nth_data (order,
+                g_list_length (order) - 1)) == GST_EVENT_GAP);
+  }
+
+  /* The buffers of the held back frames are received, in order. */
+  for (i = 0; i < 3; i++) {
+    buffer = gst_harness_pull (h);
+    fail_unless (buffer != NULL);
+    fail_unless_equals_uint64 (GST_BUFFER_PTS (buffer),
+        gst_util_uint64_scale_round (i, GST_SECOND * TEST_VIDEO_FPS_D,
+            TEST_VIDEO_FPS_N));
+    gst_buffer_unref (buffer);
+  }
+
+  /* The GAP event is received with its flags intact. */
+  while ((event = gst_harness_pull_event (h)) != NULL) {
+    if (GST_EVENT_TYPE (event) == GST_EVENT_GAP)
+      break;
+    /* STREAM_START, CAPS and SEGMENT may precede the GAP event. */
+    fail_unless (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START ||
+        GST_EVENT_TYPE (event) == GST_EVENT_CAPS ||
+        GST_EVENT_TYPE (event) == GST_EVENT_SEGMENT);
+    gst_event_unref (event);
+    event = NULL;
+  }
+  fail_unless (event != NULL);
+  {
+    GstClockTime timestamp, duration;
+    GstGapFlags flags = 0;
+
+    gst_event_parse_gap (event, &timestamp, &duration);
+    gst_event_parse_gap_flags (event, &flags);
+    fail_unless_equals_uint64 (timestamp, gap_ts);
+    fail_unless_equals_uint64 (duration, gap_duration);
+    fail_unless_equals_int (flags, GST_GAP_FLAG_DRAIN);
+  }
+  gst_event_unref (event);
+
+  g_list_free (order);
+  gst_pad_remove_probe (srcpad, probe_id);
+  gst_object_unref (srcpad);
+
+  gst_harness_teardown (h);
+  gst_object_unref (dec);
+}
+
+GST_END_TEST;
+
 GST_START_TEST (videodecoder_playback_event_order)
 {
   GstSegment segment;
@@ -1901,6 +2128,7 @@ gst_videodecoder_suite (void)
       videodecoder_gap_before_buffer_with_unconfigured_output_state);
   tcase_add_test (tc,
       videodecoder_gap_before_buffer_replayed_after_output_state);
+  tcase_add_test (tc, videodecoder_gap_with_drain_flag_drains_held_frames);
 
   tcase_add_test (tc, videodecoder_playback_event_order);
   tcase_add_test (tc, videodecoder_playback_parsed);

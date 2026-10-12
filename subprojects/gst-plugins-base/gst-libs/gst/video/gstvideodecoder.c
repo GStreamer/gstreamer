@@ -1583,9 +1583,13 @@ gst_video_decoder_handle_gap (GstVideoDecoder * decoder, GstEvent * event)
 
   GST_VIDEO_DECODER_STREAM_LOCK (decoder);
   /* If this is not missing data, or the subclass does not handle it
-   * specifically, then drain out the decoder and forward the event
+   * specifically, or the gap event explicitly *says* to drain,
+   * then drain out the decoder and forward the event
    * directly. */
+  gboolean need_drain = (gap_flags & GST_GAP_FLAG_DRAIN);
+
   if ((gap_flags & GST_GAP_FLAG_MISSING_DATA) == 0
+      || need_drain
       || !decoder_class->handle_missing_data
       || decoder_class->handle_missing_data (decoder, timestamp, duration)) {
     GstFlowReturn flow_ret = GST_FLOW_OK;
@@ -1593,7 +1597,8 @@ gst_video_decoder_handle_gap (GstVideoDecoder * decoder, GstEvent * event)
     GList *events;
     GList *frame_events;
 
-    if (decoder->input_segment.flags & GST_SEEK_FLAG_TRICKMODE_KEY_UNITS) {
+    if (need_drain
+        || decoder->input_segment.flags & GST_SEEK_FLAG_TRICKMODE_KEY_UNITS) {
       flow_ret = gst_video_decoder_drain_out (decoder, FALSE);
     } else if (decoder->priv->frames.length > 0) {
       return gst_video_decoder_store_gap_event (decoder, event);
