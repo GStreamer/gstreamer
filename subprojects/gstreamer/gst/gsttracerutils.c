@@ -61,7 +61,9 @@ static const gchar *_quark_strings[] = {
   "pad-chain-list-post", "pad-send-event-pre", "pad-send-event-post",
   "memory-init", "memory-free-pre", "memory-free-post",
   "pool-buffer-queued", "pool-buffer-dequeued", "object-parent-set",
-  "span-begin", "span-end", "event",
+  "span-begin", "span-end", "event", "buffer-add-meta-pre",
+  "buffer-add-meta-post", "buffer-remove-meta-pre", "buffer-remove-meta-post",
+  "buffer-clear-meta-pre", "buffer-clear-meta-post",
 
 
   "none",                       /* This is a special quark for no hook - should always be LAST */

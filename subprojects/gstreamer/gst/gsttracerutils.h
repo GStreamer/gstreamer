@@ -163,6 +163,60 @@ typedef enum /*< skip >*/
    */
   GST_TRACER_QUARK_HOOK_EVENT,
 
+  /**
+   * GST_TRACER_QUARK_HOOK_BUFFER_ADD_META_PRE:
+   *
+   * Pre-hook for meta addition to buffers named "buffer-add-meta-pre".
+   *
+   * Since: 1.30
+   */
+  GST_TRACER_QUARK_HOOK_BUFFER_ADD_META_PRE,
+
+  /**
+   * GST_TRACER_QUARK_HOOK_BUFFER_ADD_META_POST:
+   *
+   * Post-hook for meta addition to buffers named "buffer-add-meta-post".
+   *
+   * Since: 1.30
+   */
+  GST_TRACER_QUARK_HOOK_BUFFER_ADD_META_POST,
+
+  /**
+   * GST_TRACER_QUARK_HOOK_BUFFER_REMOVE_META_PRE:
+   *
+   * Pre-hook for meta removal from buffers named "buffer-remove-meta-pre".
+   *
+   * Since: 1.30
+   */
+  GST_TRACER_QUARK_HOOK_BUFFER_REMOVE_META_PRE,
+
+  /**
+   * GST_TRACER_QUARK_HOOK_BUFFER_REMOVE_META_POST:
+   *
+   * Post-hook for meta removal from buffers named "buffer-remove-meta-post".
+   *
+   * Since: 1.30
+   */
+  GST_TRACER_QUARK_HOOK_BUFFER_REMOVE_META_POST,
+
+  /**
+   * GST_TRACER_QUARK_HOOK_BUFFER_CLEAR_META_PRE:
+   *
+   * Pre-hook for #GstMetaClearFunction named "buffer-clear-meta-pre".
+   *
+   * Since: 1.30
+   */
+  GST_TRACER_QUARK_HOOK_BUFFER_CLEAR_META_PRE,
+
+  /**
+   * GST_TRACER_QUARK_HOOK_BUFFER_CLEAR_META_POST:
+   *
+   * Post-hook for #GstMetaClearFunction named "buffer-clear-meta-post".
+   *
+   * Since: 1.30
+   */
+  GST_TRACER_QUARK_HOOK_BUFFER_CLEAR_META_POST,
+
   GST_TRACER_QUARK_MAX
 } GstTracerQuarkId;
 
@@ -1150,6 +1204,174 @@ typedef void (*GstTracerHookPoolBufferDequeued) (GObject *self, GstClockTime ts,
     GstTracerHookPoolBufferDequeued, (GST_TRACER_ARGS, pool, buffer)); \
 }G_STMT_END
 
+/**
+ * GstTracerHookBufferAddMetaPre:
+ * @self: the tracer instance
+ * @ts: the current timestamp
+ * @info: the #GstMetaInfo for the new meta
+ * @params: (nullable) (transfer none): params for @info, only valid during hook call
+ * @buffer: pointer to the #GstBuffer the meta will be added to
+ *
+ * Pre-hook for gst_buffer_add_meta() named "buffer-add-meta-pre"
+ *
+ * Since: 1.30
+ */
+typedef void (*GstTracerHookBufferAddMetaPre) (GObject *self, GstClockTime ts, const GstMetaInfo *info, gpointer params, GstBuffer *buffer);
+
+/**
+ * GST_TRACER_BUFFER_ADD_META_PRE:
+ * @info: the #GstMetaInfo for the new meta
+ * @params: (nullable) (transfer none): params for @info, only valid during hook call
+ * @buffer: pointer to the #GstBuffer the meta will be added to
+ *
+ * Dispatches the "buffer-add-meta-pre" hook
+ *
+ * Since: 1.30
+ */
+#define GST_TRACER_BUFFER_ADD_META_PRE(info, params, buffer) G_STMT_START{ \
+  GST_TRACER_DISPATCH(GST_TRACER_QUARK(HOOK_BUFFER_ADD_META_PRE), \
+    GstTracerHookBufferAddMetaPre, (GST_TRACER_ARGS, info, params, buffer)); \
+}G_STMT_END
+
+/**
+ * GstTracerHookBufferAddMetaPost:
+ * @self: the tracer instance
+ * @ts: the current timestamp
+ * @meta: (nullable) (transfer none): pointer to the #GstMeta that has been added, NULL if no meta was added
+ * @buffer: pointer to the #GstBuffer the meta has been added to
+ *
+ * Post-hook for gst_buffer_add_meta() named "buffer-add-meta-post"
+ *
+ * Since: 1.30
+ */
+typedef void (*GstTracerHookBufferAddMetaPost) (GObject *self, GstClockTime ts, GstMeta *meta, GstBuffer *buffer);
+
+/**
+ * GST_TRACER_BUFFER_ADD_META_POST:
+ * @meta: (nullable) (transfer none): pointer to the #GstMeta that has been added, NULL if no meta was added
+ * @buffer: pointer to the #GstBuffer the meta has been added to
+ *
+ * Dispatches the "buffer-add-meta-post" hook
+ *
+ * Since: 1.30
+ */
+#define GST_TRACER_BUFFER_ADD_META_POST(meta, buffer) G_STMT_START{ \
+  GST_TRACER_DISPATCH(GST_TRACER_QUARK(HOOK_BUFFER_ADD_META_POST), \
+    GstTracerHookBufferAddMetaPost, (GST_TRACER_ARGS, meta, buffer)); \
+}G_STMT_END
+
+/**
+ * GstTracerHookBufferRemoveMetaPre:
+ * @self: the tracer instance
+ * @ts: the current timestamp
+ * @meta: pointer to the #GstMeta that will be removed
+ * @buffer: pointer to the #GstBuffer the meta will be removed from
+ *
+ * Pre-hook for meta removal named "buffer-remove-meta-pre",
+ * the buffer must not be mapped at this point, since the underlying
+ * #GstMemory was already freed in the situation that the hook was
+ * dispatched whilst in the process of freeing the buffer itself
+ *
+ * Since: 1.30
+ */
+typedef void (*GstTracerHookBufferRemoveMetaPre) (GObject *self, GstClockTime ts, GstMeta *meta, GstBuffer *buffer);
+
+/**
+ * GST_TRACER_BUFFER_REMOVE_META_PRE:
+ * @meta: pointer to the #GstMeta that will be removed
+ * @buffer: pointer to the #GstBuffer the meta will be removed from
+ *
+ * Dispatches the "buffer-remove-meta-pre" hook
+ *
+ * Since: 1.30
+ */
+#define GST_TRACER_BUFFER_REMOVE_META_PRE(meta, buffer) G_STMT_START{ \
+  GST_TRACER_DISPATCH(GST_TRACER_QUARK(HOOK_BUFFER_REMOVE_META_PRE), \
+    GstTracerHookBufferRemoveMetaPre, (GST_TRACER_ARGS, meta, buffer)); \
+}G_STMT_END
+
+/**
+ * GstTracerHookBufferRemoveMetaPost:
+ * @self: the tracer instance
+ * @ts: the current timestamp
+ * @buffer: pointer to the #GstBuffer some meta has been removed from
+ *
+ * Post-hook for meta removal named "buffer-remove-meta-post",
+ * the buffer must not be mapped at this point, since the underlying
+ * #GstMemory was already freed in the situation that the hook was
+ * dispatched whilst in the process of freeing the buffer itself
+ *
+ * Since: 1.30
+ */
+typedef void (*GstTracerHookBufferRemoveMetaPost) (GObject *self, GstClockTime ts, GstBuffer *buffer);
+
+/**
+ * GST_TRACER_BUFFER_REMOVE_META_POST:
+ * @buffer: pointer to the #GstBuffer some meta has been removed from
+ *
+ * Dispatches the "buffer-remove-meta-post" hook
+ *
+ * Since: 1.30
+ */
+#define GST_TRACER_BUFFER_REMOVE_META_POST(buffer) G_STMT_START{ \
+  GST_TRACER_DISPATCH(GST_TRACER_QUARK(HOOK_BUFFER_REMOVE_META_POST), \
+    GstTracerHookBufferRemoveMetaPost, (GST_TRACER_ARGS, buffer)); \
+}G_STMT_END
+
+/**
+ * GstTracerHookBufferClearMetaPre:
+ * @self: the tracer instance
+ * @ts: the current timestamp
+ * @buffer: pointer to the #GstBuffer the meta will be cleared in
+ * @meta: pointer to the #GstMeta that will be cleared
+ *
+ * Pre-hook for #GstMetaClearFunction named "buffer-clear-meta-pre"
+ *
+ * Since: 1.30
+ */
+typedef void (*GstTracerHookBufferClearMetaPre) (GObject *self, GstClockTime ts, GstBuffer *buffer, GstMeta *meta);
+
+/**
+ * GST_TRACER_BUFFER_CLEAR_META_PRE:
+ * @buffer: pointer to the #GstBuffer the meta will be cleared in
+ * @meta: pointer to the #GstMeta that will be cleared
+ *
+ * Dispatches the "buffer-clear-meta-pre" hook
+ *
+ * Since: 1.30
+ */
+#define GST_TRACER_BUFFER_CLEAR_META_PRE(buffer, meta) G_STMT_START{ \
+  GST_TRACER_DISPATCH(GST_TRACER_QUARK(HOOK_BUFFER_CLEAR_META_PRE), \
+    GstTracerHookBufferClearMetaPre, (GST_TRACER_ARGS, buffer, meta)); \
+}G_STMT_END
+
+/**
+ * GstTracerHookBufferClearMetaPost:
+ * @self: the tracer instance
+ * @ts: the current timestamp
+ * @buffer: pointer to the #GstBuffer the meta has been cleared in
+ * @meta: pointer to the #GstMeta that has been cleared
+ *
+ * Post-hook for #GstMetaClearFunction named "buffer-clear-meta-post"
+ *
+ * Since: 1.30
+ */
+typedef void (*GstTracerHookBufferClearMetaPost) (GObject *self, GstClockTime ts, GstBuffer *buffer, GstMeta *meta);
+
+/**
+ * GST_TRACER_BUFFER_CLEAR_META_POST:
+ * @buffer: pointer to the #GstBuffer the meta has been cleared in
+ * @meta: pointer to the #GstMeta that has been cleared
+ *
+ * Dispatches the "buffer-clear-meta-post" hook
+ *
+ * Since: 1.30
+ */
+#define GST_TRACER_BUFFER_CLEAR_META_POST(buffer, meta) G_STMT_START{ \
+  GST_TRACER_DISPATCH(GST_TRACER_QUARK(HOOK_BUFFER_CLEAR_META_POST), \
+    GstTracerHookBufferClearMetaPost, (GST_TRACER_ARGS, buffer, meta)); \
+}G_STMT_END
+
 #else /* !GST_DISABLE_GST_TRACER_HOOKS */
 
 static inline void
@@ -1211,6 +1433,12 @@ _priv_gst_tracing_deinit (void)
 #define GST_TRACER_MEMORY_FREE_POST(mem)
 #define GST_TRACER_POOL_BUFFER_QUEUED(pool, buffer)
 #define GST_TRACER_POOL_BUFFER_DEQUEUED(pool, buffer)
+#define GST_TRACER_BUFFER_ADD_META_PRE(info, params, buffer)
+#define GST_TRACER_BUFFER_ADD_META_POST(meta, buffer)
+#define GST_TRACER_BUFFER_REMOVE_META_PRE(meta, buffer)
+#define GST_TRACER_BUFFER_REMOVE_META_POST(buffer)
+#define GST_TRACER_BUFFER_CLEAR_META_PRE(buffer, meta)
+#define GST_TRACER_BUFFER_CLEAR_META_POST(buffer, meta)
 
 
 #endif /* GST_DISABLE_GST_TRACER_HOOKS */

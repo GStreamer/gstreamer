@@ -1201,7 +1201,7 @@ remove_meta_unpooled (GstBuffer * buffer, GstMeta ** meta, gpointer user_data)
 
     /* If we can clear it, don't free it */
     if (info->clear_func)
-      info->clear_func (buffer, *meta);
+      gst_meta_clear (buffer, *meta);
   }
   return TRUE;
 }

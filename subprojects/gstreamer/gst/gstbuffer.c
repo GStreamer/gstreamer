@@ -834,19 +834,31 @@ _gst_buffer_free (GstBuffer * buffer)
             (buffer, i)), GST_MINI_OBJECT_CAST (buffer));
     gst_memory_unref (GST_BUFFER_MEM_PTR (buffer, i));
   }
+  GST_BUFFER_MEM_LEN (buffer) = 0;
 
   /* free metadata */
   for (walk = GST_BUFFER_META (buffer); walk; walk = next) {
     GstMeta *meta = &walk->meta;
     const GstMetaInfo *info = meta->info;
 
+    next = walk->next;
+
+    GST_TRACER_BUFFER_REMOVE_META_PRE (meta, buffer);
+
+    if (next == NULL)
+      GST_BUFFER_TAIL_META (buffer) = NULL;
+
+    /* remove from list */
+    GST_BUFFER_META (buffer) = next;
+
     /* call free_func if any */
     if (info->free_func)
       info->free_func (meta, buffer);
 
-    next = walk->next;
     /* and free the slice */
     g_free (walk);
+
+    GST_TRACER_BUFFER_REMOVE_META_POST (buffer);
   }
 
 #ifdef USE_POISONING
@@ -2363,6 +2375,8 @@ gst_buffer_add_meta (GstBuffer * buffer, const GstMetaInfo * info,
       "alloc metadata %p (%s) of size %" G_GSIZE_FORMAT, result,
       g_type_name (info->type), info->size);
 
+  GST_TRACER_BUFFER_ADD_META_PRE (info, params, buffer);
+
   /* call the init_func when needed */
   if (info->init_func)
     if (!info->init_func (result, params, buffer))
@@ -2379,11 +2393,14 @@ gst_buffer_add_meta (GstBuffer * buffer, const GstMetaInfo * info,
     GST_BUFFER_TAIL_META (buffer) = item;
   }
 
+  GST_TRACER_BUFFER_ADD_META_POST (result, buffer);
+
   return result;
 
 init_failed:
   {
     g_free (item);
+    GST_TRACER_BUFFER_ADD_META_POST (NULL, buffer);
     return NULL;
   }
 }
@@ -2416,6 +2433,8 @@ gst_buffer_remove_meta (GstBuffer * buffer, GstMeta * meta)
     if (m == meta) {
       const GstMetaInfo *info = meta->info;
 
+      GST_TRACER_BUFFER_REMOVE_META_PRE (meta, buffer);
+
       /* remove from list */
       if (GST_BUFFER_TAIL_META (buffer) == walk) {
         if (prev != walk)
@@ -2435,10 +2454,13 @@ gst_buffer_remove_meta (GstBuffer * buffer, GstMeta * meta)
 
       /* and free the slice */
       g_free (walk);
+
+      GST_TRACER_BUFFER_REMOVE_META_POST (buffer);
       break;
     }
     prev = walk;
   }
+
   return walk != NULL;
 }
 
@@ -2564,6 +2586,8 @@ gst_buffer_foreach_meta (GstBuffer * buffer, GstBufferForeachMetaFunc func,
       g_return_val_if_fail (!GST_META_FLAG_IS_SET (m, GST_META_FLAG_LOCKED),
           FALSE);
 
+      GST_TRACER_BUFFER_REMOVE_META_PRE (m, buffer);
+
       if (GST_BUFFER_TAIL_META (buffer) == walk) {
         if (prev != walk)
           GST_BUFFER_TAIL_META (buffer) = prev;
@@ -2583,6 +2607,8 @@ gst_buffer_foreach_meta (GstBuffer * buffer, GstBufferForeachMetaFunc func,
 
       /* and free the slice */
       g_free (walk);
+
+      GST_TRACER_BUFFER_REMOVE_META_POST (buffer);
     } else {
       prev = walk;
     }

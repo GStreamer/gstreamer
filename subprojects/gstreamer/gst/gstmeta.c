@@ -911,3 +911,37 @@ bad_header:
   GST_CAT_MEMDUMP (GST_CAT_META, "Meta serialization data", data, size);
   return NULL;
 }
+
+/**
+ * gst_meta_clear:
+ * @buffer: a #GstBuffer
+ * @meta: a #GstMeta attached to @buffer
+ *
+ * Clears the contents of @meta without freeing it or detaching it from the buffer,
+ * by calling @meta->info->clear_func (if the clear_func function pointer exists).
+ * If so, this function dispatches the "buffer-clear-meta-pre" and
+ * "buffer-clear-meta-post" tracer hooks as well.
+ *
+ * You should call this instead of calling the #GstMetaInfo.clear_func function
+ * pointer directly so that the aforementioned tracer hooks are dispatched.
+ *
+ * Since: 1.30
+ */
+void
+gst_meta_clear (GstBuffer * buffer, GstMeta * meta)
+{
+  const GstMetaInfo *info;
+
+  g_return_if_fail (GST_IS_BUFFER (buffer));
+  g_return_if_fail (meta != NULL);
+
+  info = meta->info;
+
+  if (info->clear_func) {
+    GST_TRACER_BUFFER_CLEAR_META_PRE (buffer, meta);
+
+    info->clear_func (buffer, meta);
+
+    GST_TRACER_BUFFER_CLEAR_META_POST (buffer, meta);
+  }
+}

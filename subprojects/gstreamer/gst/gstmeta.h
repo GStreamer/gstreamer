@@ -335,6 +335,10 @@ typedef gboolean (*GstAllocationMetaParamsAggregator) (GstStructure ** aggregate
  * meta. This is called by the buffer pool when a buffer is returned for
  * pooled metas.
  *
+ * Since 1.30 you should call gst_meta_clear() instead of calling this
+ * directly, so that the "buffer-clear-meta-pre" and "buffer-clear-meta-post"
+ * hooks are dispatched.
+ *
  * Since: 1.24
  */
 
@@ -445,6 +449,10 @@ GstMeta *            gst_meta_deserialize       (GstBuffer *buffer,
                                                  const guint8 *data,
                                                  gsize size,
                                                  guint32 *consumed);
+
+GST_API
+void                 gst_meta_clear             (GstBuffer *buffer,
+                                                 GstMeta *meta);
 
 /* some default tags */
 
