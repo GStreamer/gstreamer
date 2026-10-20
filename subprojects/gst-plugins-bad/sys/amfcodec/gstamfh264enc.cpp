@@ -79,6 +79,7 @@ typedef struct
   amf_int64 max_usage;
   amf_int64 max_rate_control;
   amf_int64 max_preset;
+  amf_int64 default_input_queue_size;
   gboolean interlace_supported;
   guint valign;
   gboolean pre_encode_supported;
@@ -943,6 +944,7 @@ gst_amf_h264_enc_class_init (GstAmfH264EncClass * klass, gpointer data)
       GST_DEBUG_FUNCPTR (gst_amf_h264_enc_create_output_buffer);
   amf_class->check_reconfigure =
       GST_DEBUG_FUNCPTR (gst_amf_h264_enc_check_reconfigure);
+  amf_class->input_queue_size = cdata->dev_caps.default_input_queue_size;
 
   klass->dev_caps = cdata->dev_caps;
   klass->adapter_luid = cdata->adapter_luid;
@@ -2421,6 +2423,8 @@ gst_amf_h264_enc_create_class_data (GstObject * device, AMFComponent * comp)
   QUERY_DEFAULT_PROP (AMF_VIDEO_ENCODER_QP_B, default_qp_b, 22);
   QUERY_DEFAULT_PROP (AMF_VIDEO_ENCODER_QVBR_QUALITY_LEVEL,
       default_qvbr_quality, 23);
+  QUERY_DEFAULT_PROP (AMF_VIDEO_ENCODER_INPUT_QUEUE_SIZE,
+      default_input_queue_size, 16);
 #undef QUERY_DEFAULT_PROP
 
 #define QUERY_ENUM_MAX_PROP(prop,val,default_val) G_STMT_START { \

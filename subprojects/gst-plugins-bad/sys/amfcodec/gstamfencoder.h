@@ -86,6 +86,7 @@ struct _GstAmfEncoderClass
 {
   GstVideoEncoderClass parent_class;
   GstAmfEncoderPASupportedOptions pa_supported;
+  gint64 input_queue_size;
   gboolean    (*set_format)           (GstAmfEncoder * encoder,
                                        GstVideoCodecState * state,
                                        gpointer component,

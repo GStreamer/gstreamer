@@ -1450,6 +1450,7 @@ static gboolean
 gst_amf_encoder_propose_allocation (GstVideoEncoder * encoder, GstQuery * query)
 {
   GstAmfEncoder *self = GST_AMF_ENCODER (encoder);
+  GstAmfEncoderClass *klass = GST_AMF_ENCODER_GET_CLASS (encoder);
   GstAmfEncoderPrivate *priv = self->priv;
   GstVideoInfo info;
   GstBufferPool *pool;
@@ -1473,8 +1474,6 @@ gst_amf_encoder_propose_allocation (GstVideoEncoder * encoder, GstQuery * query)
 
   features = gst_caps_get_features (caps, 0);
 
-  /* XXX: AMF API does not provide information about internal queue
-   * size, use hardcoded value 16 */
 #ifdef HAVE_GST_D3D12
   if (priv->api.active == GST_AMF_API_D3D12) {
     if (features && gst_caps_features_contains (features,
@@ -1482,8 +1481,6 @@ gst_amf_encoder_propose_allocation (GstVideoEncoder * encoder, GstQuery * query)
       GST_DEBUG_OBJECT (self, "upstream support d3d12 memory");
       pool = gst_d3d12_buffer_pool_new (priv->d3d.d3d12_device);
       is_gpu_pool = TRUE;
-
-      min_buffers = 16;
     } else {
       pool = gst_video_buffer_pool_new ();
     }
@@ -1495,12 +1492,12 @@ gst_amf_encoder_propose_allocation (GstVideoEncoder * encoder, GstQuery * query)
       GST_DEBUG_OBJECT (self, "upstream support d3d11 memory");
       pool = gst_d3d11_buffer_pool_new (priv->d3d.d3d11_device);
       is_gpu_pool = TRUE;
-
-      min_buffers = 16;
     } else {
       pool = gst_video_buffer_pool_new ();
     }
   }
+  if (is_gpu_pool)
+    min_buffers = klass->input_queue_size;
 
   config = gst_buffer_pool_get_config (pool);
   gst_buffer_pool_config_add_option (config, GST_BUFFER_POOL_OPTION_VIDEO_META);
