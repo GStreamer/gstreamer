@@ -692,8 +692,8 @@ struct _GstAV1OperatingPoint {
   guint8 seq_tier;
   guint16 idc;
   gboolean decoder_model_present_for_this_op;
-  guint8 decoder_buffer_delay;
-  guint8 encoder_buffer_delay;
+  guint32 decoder_buffer_delay;
+  guint32 encoder_buffer_delay;
   gboolean low_delay_mode_flag;
   gboolean initial_display_delay_present_for_this_op;
   guint8 initial_display_delay_minus_1;
@@ -1118,7 +1118,7 @@ struct _GstAV1MetadataTimecode {
   gboolean full_timestamp_flag;
   gboolean discontinuity_flag;
   gboolean cnt_dropped_flag;
-  guint8 n_frames;
+  guint16 n_frames;
   gboolean seconds_flag;
   guint8 seconds_value;
   gboolean minutes_flag;
@@ -1293,7 +1293,7 @@ struct _GstAV1TileInfo {
   gint width_in_sbs_minus_1[GST_AV1_MAX_TILE_COLS];
   gint height_in_sbs_minus_1[GST_AV1_MAX_TILE_ROWS];
   gint tile_size_bytes_minus_1;
-  guint8 context_update_tile_id;
+  guint16 context_update_tile_id;
 
   guint32 mi_col_starts[GST_AV1_MAX_TILE_COLS + 1]; /* MiColStarts */
   guint32 mi_row_starts[GST_AV1_MAX_TILE_ROWS + 1]; /* MiRowStarts */
@@ -1824,8 +1824,8 @@ struct _GstAV1TileGroupOBUEntry {
  */
 struct _GstAV1TileGroupOBU {
   gboolean tile_start_and_end_present_flag;
-  guint8 tg_start;
-  guint8 tg_end;
+  guint16 tg_start;
+  guint16 tg_end;
   GstAV1TileGroupOBUEntry entry[GST_AV1_MAX_TILE_COUNT];
 
   guint32 num_tiles; /* NumTiles */
