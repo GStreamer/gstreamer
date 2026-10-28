@@ -4436,6 +4436,11 @@ gst_av1_parse_tile_group (GstAV1Parser * parser, GstBitReader * br,
 
   memset (tile_group, 0, sizeof (*tile_group));
   tile_group->num_tiles = parser->state.tile_cols * parser->state.tile_rows;
+  if (tile_group->num_tiles > GST_AV1_MAX_TILE_COUNT) {
+    GST_WARNING ("Invalid tile count %u", tile_group->num_tiles);
+    retval = GST_AV1_PARSER_BITSTREAM_ERROR;
+    goto error;
+  }
   start_bitpos = gst_bit_reader_get_pos (br);
   tile_group->tile_start_and_end_present_flag = 0;
 
