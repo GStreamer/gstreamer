@@ -3553,6 +3553,27 @@ seek_error:
   }
 }
 
+/* Resume an existing task without recreating one that shutdown detached. */
+static gboolean
+gst_ogg_demux_resume_task (GstOggDemux * ogg)
+{
+  GstTask *task;
+  gboolean res = FALSE;
+
+  GST_OBJECT_LOCK (ogg->sinkpad);
+  task = GST_PAD_TASK (ogg->sinkpad);
+  if (task)
+    gst_object_ref (task);
+  GST_OBJECT_UNLOCK (ogg->sinkpad);
+
+  if (task) {
+    res = gst_task_resume (task);
+    gst_object_unref (task);
+  }
+
+  return res;
+}
+
 /* does not take ownership of the event */
 static gboolean
 gst_ogg_demux_perform_seek_pull (GstOggDemux * ogg, GstEvent * event)
@@ -3712,10 +3733,10 @@ gst_ogg_demux_perform_seek_pull (GstOggDemux * ogg, GstEvent * event)
     }
 
     ogg->seqnum = seqnum;
-    /* restart our task since it might have been stopped when we did the 
-     * flush. */
-    gst_pad_start_task (ogg->sinkpad, (GstTaskFunction) gst_ogg_demux_loop,
-        gst_object_ref (ogg), gst_object_unref);
+    /* Resume the task paused for the seek, but do not restart it if shutdown
+     * stopped it while chain activation exposed pads. */
+    if (!gst_ogg_demux_resume_task (ogg))
+      res = FALSE;
   }
 
   /* streaming can continue now */
@@ -3997,6 +4018,7 @@ static gboolean
 gst_ogg_demux_setup_seek_pull (GstOggDemux * ogg, GstEvent * event)
 {
   gboolean flush;
+  gboolean res;
   GstSeekFlags flags;
   GstEvent *tevent;
   guint32 seqnum = gst_event_get_seqnum (event);
@@ -4053,11 +4075,10 @@ gst_ogg_demux_setup_seek_pull (GstOggDemux * ogg, GstEvent * event)
   }
 
   gst_event_replace (&ogg->seek_event, event);
-  gst_pad_start_task (ogg->sinkpad, (GstTaskFunction) gst_ogg_demux_loop,
-      gst_object_ref (ogg), gst_object_unref);
+  res = gst_ogg_demux_resume_task (ogg);
   GST_PAD_STREAM_UNLOCK (ogg->sinkpad);
 
-  return TRUE;
+  return res;
 }
 
 static gboolean
