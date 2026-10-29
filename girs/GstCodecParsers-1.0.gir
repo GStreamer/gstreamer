@@ -1311,7 +1311,7 @@ processing entities that may perform selective layer elimination.</doc>
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstav1parser.h">is used to compute clockTimestamp. When @timing_info_present_flag is equal to 1,
   @n_frames shall be less than maxFps, where maxFps is specified by
   maxFps = ceil( time_scale / ( 2 * @num_units_in_display_tick ) ).</doc>
-        <type name="guint8" c:type="guint8"/>
+        <type name="guint16" c:type="guint16"/>
       </field>
       <field name="seconds_flag" writable="1">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstav1parser.h">equal to 1 specifies that @seconds_value and @minutes_flag are present when
@@ -1517,7 +1517,7 @@ obu_extension_flag == 1.</doc>
   in the smoothing buffer and the subsequent removal of the data that belongs to the
   first coded frame for operating point op, measured in units of 1/90000 seconds. The
   length of @decoder_buffer_delay is specified by @buffer_delay_length_minus_1 + 1, in bits.</doc>
-        <type name="guint8" c:type="guint8"/>
+        <type name="guint32" c:type="guint32"/>
       </field>
       <field name="encoder_buffer_delay" writable="1">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstav1parser.h">specifies, in combination with @decoder_buffer_delay syntax element,
@@ -1525,7 +1525,7 @@ obu_extension_flag == 1.</doc>
   @encoder_buffer_delay is measured in units of 1/90000 seconds. For a video sequence that
   includes one or more random access points the sum of @decoder_buffer_delay and
   @encoder_buffer_delay shall be kept constant.</doc>
-        <type name="guint8" c:type="guint8"/>
+        <type name="guint32" c:type="guint32"/>
       </field>
       <field name="low_delay_mode_flag" writable="1">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstav1parser.h">equal to 1 indicates that the smoothing buffer operates in low-delay
@@ -2650,14 +2650,14 @@ The other part of the state is kept.</doc>
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstav1parser.h">specifies the zero-based index of the first tile in the current tile group.
   It is a requirement of bitstream conformance that the value of @tg_start is equal to
   the value of TileNum at the point that tile_group_obu is invoked.</doc>
-        <type name="guint8" c:type="guint8"/>
+        <type name="guint16" c:type="guint16"/>
       </field>
       <field name="tg_end" writable="1">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstav1parser.h">specifies the zero-based index of the last tile in the current tile group.
   It is a requirement of bitstream conformance that the value of tg_end is greater
   than or equal to tg_start. It is a requirement of bitstream conformance that the
   value of tg_end for the last tile group in each frame is equal to num_tiles-1.</doc>
-        <type name="guint8" c:type="guint8"/>
+        <type name="guint16" c:type="guint16"/>
       </field>
       <field name="entry" writable="1">
         <array zero-terminated="0" fixed-size="512">
@@ -2727,7 +2727,7 @@ The other part of the state is kept.</doc>
       </field>
       <field name="context_update_tile_id" writable="1">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstav1parser.h">specifies which tile to use for the CDF update.</doc>
-        <type name="guint8" c:type="guint8"/>
+        <type name="guint16" c:type="guint16"/>
       </field>
       <field name="mi_col_starts" writable="1">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstav1parser.h">is an array specifying the start column (in units of 4x4 luma samples) for
