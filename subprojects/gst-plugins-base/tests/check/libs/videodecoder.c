@@ -82,6 +82,8 @@ struct _GstVideoDecoderTester
   guint64 last_buf_num;
   guint64 last_kf_num;
   gboolean set_output_state;
+  guint output_width;
+  guint output_height;
   gboolean subframe_mode;
 };
 
@@ -101,6 +103,8 @@ gst_video_decoder_tester_start (GstVideoDecoder * dec)
   dectester->last_buf_num = -1;
   dectester->last_kf_num = -1;
   dectester->set_output_state = TRUE;
+  dectester->output_width = TEST_VIDEO_WIDTH;
+  dectester->output_height = TEST_VIDEO_HEIGHT;
 
   return TRUE;
 }
@@ -130,7 +134,8 @@ gst_video_decoder_tester_set_format (GstVideoDecoder * dec,
 
   if (dectester->set_output_state) {
     GstVideoCodecState *res = gst_video_decoder_set_output_state (dec,
-        GST_VIDEO_FORMAT_GRAY8, TEST_VIDEO_WIDTH, TEST_VIDEO_HEIGHT, NULL);
+        GST_VIDEO_FORMAT_GRAY8, dectester->output_width,
+        dectester->output_height, NULL);
     gst_video_codec_state_unref (res);
   }
 
@@ -1206,6 +1211,192 @@ GST_START_TEST (videodecoder_default_caps_on_gap_before_buffer)
 
 GST_END_TEST;
 
+/* A codec parser that has not seen the sequence header yet can provide caps
+ * with zero dimensions. Those must not be used for the default output caps,
+ * otherwise negotiation asserts. */
+GST_START_TEST (videodecoder_gap_before_buffer_with_invalid_input_dimensions)
+{
+  GstVideoDecoderTester *dec =
+      g_object_new (GST_VIDEO_DECODER_TESTER_TYPE, NULL);
+  GstHarness *h =
+      gst_harness_new_with_element (GST_ELEMENT (dec), "sink", "src");
+  GstEvent *event;
+  GstCaps *caps;
+  GstVideoInfo info;
+
+  /* Don't set output state since we want to trigger the default output caps */
+  dec->set_output_state = FALSE;
+  gst_harness_set_src_caps_str (h, "video/x-test-custom, height=0");
+
+  fail_unless (gst_harness_push_event (h, gst_event_new_gap (0, GST_SECOND)));
+
+  fail_unless_equals_int (gst_harness_events_received (h), 4);
+
+  event = gst_harness_pull_event (h);
+  fail_unless (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START);
+  gst_event_unref (event);
+
+  event = gst_harness_pull_event (h);
+  fail_unless (GST_EVENT_TYPE (event) == GST_EVENT_CAPS);
+  gst_event_unref (event);
+
+  event = gst_harness_pull_event (h);
+  fail_unless (GST_EVENT_TYPE (event) == GST_EVENT_SEGMENT);
+  gst_event_unref (event);
+
+  event = gst_harness_pull_event (h);
+  fail_unless (GST_EVENT_TYPE (event) == GST_EVENT_GAP);
+  gst_event_unref (event);
+
+  /* The zero height must have been ignored, so the default caps are used */
+  caps = gst_pad_get_current_caps (h->sinkpad);
+  fail_unless (gst_video_info_from_caps (&info, caps));
+  fail_unless_equals_int (info.width, 1280);
+  fail_unless_equals_int (info.height, 720);
+  gst_caps_unref (caps);
+
+  gst_harness_teardown (h);
+  gst_object_unref (dec);
+}
+
+GST_END_TEST;
+
+/* A decoder may set an output state before it has parsed the codec headers,
+ * leaving the dimensions at zero. Negotiation must not be attempted then. */
+GST_START_TEST (videodecoder_gap_before_buffer_with_unconfigured_output_state)
+{
+  GstVideoDecoderTester *dec =
+      g_object_new (GST_VIDEO_DECODER_TESTER_TYPE, NULL);
+  GstHarness *h =
+      gst_harness_new_with_element (GST_ELEMENT (dec), "sink", "src");
+  GstEvent *event;
+
+  dec->output_width = 0;
+  gst_harness_set_src_caps_str (h, "video/x-test-custom");
+
+  fail_unless (gst_harness_push_event (h, gst_event_new_gap (0, GST_SECOND)));
+
+  /* No caps were negotiated, so only STREAM_START is forwarded. The GAP is
+   * stored until the output state is configured. */
+  fail_unless_equals_int (gst_harness_events_received (h), 1);
+
+  event = gst_harness_pull_event (h);
+  fail_unless (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START);
+  gst_event_unref (event);
+
+  fail_unless (gst_pad_get_current_caps (h->sinkpad) == NULL);
+
+  gst_harness_teardown (h);
+  gst_object_unref (dec);
+}
+
+GST_END_TEST;
+
+/* Record the order in which events and buffers are pushed on the srcpad, so
+ * that the replay of a deferred event can be checked against the frame. */
+static GstPadProbeReturn
+_record_srcpad_push (GstPad * pad, GstPadProbeInfo * info, gpointer user_data)
+{
+  GList **order = user_data;
+
+  if (GST_PAD_PROBE_INFO_TYPE (info) & GST_PAD_PROBE_TYPE_BUFFER)
+    *order = g_list_append (*order, GINT_TO_POINTER (0));
+  else
+    *order = g_list_append (*order,
+        GINT_TO_POINTER (GST_EVENT_TYPE (GST_PAD_PROBE_INFO_EVENT (info))));
+
+  return GST_PAD_PROBE_OK;
+}
+
+/* A GAP event that arrives while the output state is unconfigured must not be
+ * dropped: it is replayed, in order, before the next frame once the state is
+ * configured. */
+GST_START_TEST (videodecoder_gap_before_buffer_replayed_after_output_state)
+{
+  GstVideoDecoderTester *dec =
+      g_object_new (GST_VIDEO_DECODER_TESTER_TYPE, NULL);
+  GstHarness *h =
+      gst_harness_new_with_element (GST_ELEMENT (dec), "sink", "src");
+  GstPad *srcpad;
+  gulong probe_id;
+  GList *order = NULL;
+  GstEvent *event;
+  GstBuffer *buffer;
+  GstCaps *caps;
+
+  /* Start with an output state that has no dimensions, as when the codec
+   * headers have not been parsed yet. */
+  dec->output_width = 0;
+  dec->output_height = 0;
+  gst_harness_set_src_caps_str (h, "video/x-test-custom");
+
+  srcpad = gst_element_get_static_pad (GST_ELEMENT (dec), "src");
+  probe_id = gst_pad_add_probe (srcpad,
+      GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM | GST_PAD_PROBE_TYPE_BUFFER,
+      _record_srcpad_push, &order, NULL);
+
+  fail_unless (gst_harness_push_event (h, gst_event_new_gap (0, GST_SECOND)));
+
+  /* Only STREAM_START was forwarded, the GAP is deferred. */
+  fail_unless_equals_int (gst_harness_events_received (h), 1);
+
+  /* Configure the output state, as a decoder does once it has parsed the
+   * codec headers. */
+  dec->output_width = TEST_VIDEO_WIDTH;
+  dec->output_height = TEST_VIDEO_HEIGHT;
+  caps = gst_caps_new_simple ("video/x-test-custom", "width", G_TYPE_INT,
+      TEST_VIDEO_WIDTH, NULL);
+  fail_unless (gst_harness_push_event (h, gst_event_new_caps (caps)));
+  gst_caps_unref (caps);
+
+  buffer = gst_buffer_new_allocate (NULL, sizeof (guint64), NULL);
+  gst_buffer_memset (buffer, 0, 0, sizeof (guint64));
+  GST_BUFFER_PTS (buffer) = 0;
+  GST_BUFFER_DURATION (buffer) = GST_SECOND;
+  fail_unless (gst_harness_push (h, buffer) == GST_FLOW_OK);
+
+  /* The deferred GAP is replayed and not dropped. */
+  fail_unless_equals_int (gst_harness_events_received (h), 4);
+
+  event = gst_harness_pull_event (h);
+  fail_unless (GST_EVENT_TYPE (event) == GST_EVENT_STREAM_START);
+  gst_event_unref (event);
+
+  event = gst_harness_pull_event (h);
+  fail_unless (GST_EVENT_TYPE (event) == GST_EVENT_CAPS);
+  gst_event_unref (event);
+
+  event = gst_harness_pull_event (h);
+  fail_unless (GST_EVENT_TYPE (event) == GST_EVENT_SEGMENT);
+  gst_event_unref (event);
+
+  event = gst_harness_pull_event (h);
+  fail_unless (GST_EVENT_TYPE (event) == GST_EVENT_GAP);
+  gst_event_unref (event);
+
+  buffer = gst_harness_pull (h);
+  fail_unless (buffer != NULL);
+  gst_buffer_unref (buffer);
+
+  /* The GAP must have been pushed after caps and segment, and before the
+   * frame's buffer. */
+  fail_unless_equals_int (g_list_length (order), 4);
+  fail_unless (GPOINTER_TO_INT (g_list_nth_data (order, 0)) == GST_EVENT_CAPS);
+  fail_unless (GPOINTER_TO_INT (g_list_nth_data (order, 1)) ==
+      GST_EVENT_SEGMENT);
+  fail_unless (GPOINTER_TO_INT (g_list_nth_data (order, 2)) == GST_EVENT_GAP);
+  fail_unless (GPOINTER_TO_INT (g_list_nth_data (order, 3)) == 0);
+
+  g_list_free (order);
+  gst_pad_remove_probe (srcpad, probe_id);
+  gst_object_unref (srcpad);
+
+  gst_harness_teardown (h);
+  gst_object_unref (dec);
+}
+
+GST_END_TEST;
+
 GST_START_TEST (videodecoder_playback_event_order)
 {
   GstSegment segment;
@@ -1704,6 +1895,12 @@ gst_videodecoder_suite (void)
 
   tcase_add_loop_test (tc, videodecoder_default_caps_on_gap_before_buffer, 0,
       G_N_ELEMENTS (test_default_caps));
+  tcase_add_test (tc,
+      videodecoder_gap_before_buffer_with_invalid_input_dimensions);
+  tcase_add_test (tc,
+      videodecoder_gap_before_buffer_with_unconfigured_output_state);
+  tcase_add_test (tc,
+      videodecoder_gap_before_buffer_replayed_after_output_state);
 
   tcase_add_test (tc, videodecoder_playback_event_order);
   tcase_add_test (tc, videodecoder_playback_parsed);

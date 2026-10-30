@@ -1316,14 +1316,17 @@ gst_video_decoder_negotiate_default_caps (GstVideoDecoder * decoder)
     GstStructure *structure = gst_caps_get_structure (sinkcaps, 0);
     gint width, height;
 
-    if (gst_structure_get_int (structure, "width", &width)) {
+    /* A zero width or height means the dimensions are not known yet, e.g.
+     * because the codec headers were not parsed. Don't propagate them to the
+     * default output caps, otherwise negotiation would fail later. */
+    if (gst_structure_get_int (structure, "width", &width) && width > 0) {
       for (i = 0; i < caps_size; i++) {
         gst_structure_set (gst_caps_get_structure (caps, i), "width",
             G_TYPE_INT, width, NULL);
       }
     }
 
-    if (gst_structure_get_int (structure, "height", &height)) {
+    if (gst_structure_get_int (structure, "height", &height) && height > 0) {
       for (i = 0; i < caps_size; i++) {
         gst_structure_set (gst_caps_get_structure (caps, i), "height",
             G_TYPE_INT, height, NULL);
@@ -1351,7 +1354,8 @@ gst_video_decoder_negotiate_default_caps (GstVideoDecoder * decoder)
   }
   caps = gst_caps_fixate (caps);
 
-  if (!caps || !gst_video_info_from_caps (&info, caps))
+  if (!caps || !gst_video_info_from_caps (&info, caps)
+      || info.width == 0 || info.height == 0)
     goto caps_error;
 
   GST_INFO_OBJECT (decoder,
@@ -1370,6 +1374,17 @@ caps_error:
       gst_caps_unref (caps);
     return FALSE;
   }
+}
+
+/* Must be called holding the GST_VIDEO_DECODER_STREAM_LOCK */
+static gboolean
+gst_video_decoder_output_state_is_configured (GstVideoDecoder * decoder)
+{
+  GstVideoCodecState *state = decoder->priv->output_state;
+
+  return state != NULL
+      && GST_VIDEO_INFO_WIDTH (&state->info) != 0
+      && GST_VIDEO_INFO_HEIGHT (&state->info) != 0;
 }
 
 /* Must be called holding the GST_VIDEO_DECODER_STREAM_LOCK */
@@ -1488,15 +1503,26 @@ gst_video_decoder_store_gap_event (GstVideoDecoder * decoder, GstEvent * event)
       needs_reconfigure = TRUE;
     }
 
+    if (!gst_video_decoder_output_state_is_configured (decoder)) {
+      GST_DEBUG_OBJECT (decoder,
+          "Output state not configured yet, forwarding gap event later");
+      goto not_configured;
+    }
+
     needs_reconfigure = gst_pad_check_reconfigure (decoder->srcpad)
         || needs_reconfigure;
     if (decoder->priv->output_state_changed || needs_reconfigure) {
       if (!gst_video_decoder_negotiate_unlocked (decoder)) {
         GST_WARNING_OBJECT (decoder, "Failed to negotiate with downstream");
         gst_pad_mark_reconfigure (decoder->srcpad);
+        if (!gst_video_decoder_output_state_is_configured (decoder))
+          goto not_configured;
         goto not_negotiated;
       }
     }
+
+    if (!gst_video_decoder_output_state_is_configured (decoder))
+      goto not_configured;
   }
 
   GST_VIDEO_DECODER_STREAM_UNLOCK (decoder);
@@ -1524,6 +1550,14 @@ invalid_position:
   GST_VIDEO_DECODER_STREAM_UNLOCK (decoder);
   GST_DEBUG_OBJECT (decoder,
       "Can not get current position, forwarding gap event later");
+  return TRUE;
+
+not_configured:
+  if (frame)
+    frame->events = g_list_concat (frame->events, send_list);
+  GST_VIDEO_DECODER_STREAM_UNLOCK (decoder);
+  GST_DEBUG_OBJECT (decoder,
+      "Output state not configured, forwarding gap event later");
   return TRUE;
 
 not_negotiated:
@@ -1577,6 +1611,15 @@ gst_video_decoder_handle_gap (GstVideoDecoder * decoder, GstEvent * event)
       needs_reconfigure = TRUE;
     }
 
+    if (!gst_video_decoder_output_state_is_configured (decoder)) {
+      GST_DEBUG_OBJECT (decoder,
+          "Output state not configured yet, storing GAP event");
+      decoder->priv->current_frame_events =
+          g_list_prepend (decoder->priv->current_frame_events, event);
+      GST_VIDEO_DECODER_STREAM_UNLOCK (decoder);
+      return TRUE;
+    }
+
     needs_reconfigure = gst_pad_check_reconfigure (decoder->srcpad)
         || needs_reconfigure;
     if (decoder->priv->output_state_changed || needs_reconfigure) {
@@ -1584,6 +1627,15 @@ gst_video_decoder_handle_gap (GstVideoDecoder * decoder, GstEvent * event)
         GST_WARNING_OBJECT (decoder, "Failed to negotiate with downstream");
         gst_pad_mark_reconfigure (decoder->srcpad);
       }
+    }
+
+    if (!gst_video_decoder_output_state_is_configured (decoder)) {
+      GST_DEBUG_OBJECT (decoder,
+          "Output state not configured after negotiation, storing GAP event");
+      decoder->priv->current_frame_events =
+          g_list_prepend (decoder->priv->current_frame_events, event);
+      GST_VIDEO_DECODER_STREAM_UNLOCK (decoder);
+      return TRUE;
     }
 
     GST_DEBUG_OBJECT (decoder, "Pushing all pending serialized events"
@@ -4681,8 +4733,13 @@ gst_video_decoder_negotiate_default (GstVideoDecoder * decoder)
     goto done;
   }
 
-  g_return_val_if_fail (GST_VIDEO_INFO_WIDTH (&state->info) != 0, FALSE);
-  g_return_val_if_fail (GST_VIDEO_INFO_HEIGHT (&state->info) != 0, FALSE);
+  if (GST_VIDEO_INFO_WIDTH (&state->info) == 0
+      || GST_VIDEO_INFO_HEIGHT (&state->info) == 0) {
+    GST_DEBUG_OBJECT (decoder,
+        "Output state has no valid dimensions yet, not negotiating");
+    ret = FALSE;
+    goto done;
+  }
 
   /* If the base class didn't set any multiview params, assume mono
    * now */
