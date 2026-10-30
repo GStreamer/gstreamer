@@ -268,10 +268,12 @@ invalid_init:
 static gboolean
 gst_ssa_parse_remove_override_codes (GstSsaParse * parse, gchar * txt)
 {
-  gchar *t, *end;
+  gchar *t, *end, *cur;
+  const gchar *str_end;
   gboolean removed_any = FALSE;
 
-  while ((t = strchr (txt, '{'))) {
+  cur = txt;
+  while ((t = strchr (cur, '{'))) {
     end = strchr (t, '}');
     if (end == NULL) {
       GST_WARNING_OBJECT (parse, "Missing { for style override code");
@@ -280,21 +282,31 @@ gst_ssa_parse_remove_override_codes (GstSsaParse * parse, gchar * txt)
     /* move terminating NUL character forward as well */
     memmove (t, end + 1, strlen (end + 1) + 1);
     removed_any = TRUE;
+    /* Everything before @t has no '{', and the removal shifted the rest
+     * to @t, so the next search can start there. */
+    cur = t;
   }
 
   /* these may occur outside of curly brackets. We don't handle the different
    * wrapping modes yet, so just remove these markers from the text for now */
-  while ((t = strstr (txt, "\\n"))) {
+  str_end = txt + strlen (txt);
+  cur = txt;
+  while ((t = g_strstr_len (cur, str_end - cur, "\\n"))) {
     t[0] = ' ';
     t[1] = '\n';
+    cur = t + 1;
   }
-  while ((t = strstr (txt, "\\N"))) {
+  cur = txt;
+  while ((t = g_strstr_len (cur, str_end - cur, "\\N"))) {
     t[0] = ' ';
     t[1] = '\n';
+    cur = t + 1;
   }
-  while ((t = strstr (txt, "\\h"))) {
+  cur = txt;
+  while ((t = g_strstr_len (cur, str_end - cur, "\\h"))) {
     t[0] = ' ';
     t[1] = ' ';
+    cur = t + 1;
   }
 
   return removed_any;
