@@ -651,11 +651,13 @@ static void
 subrip_unescape_formatting (gchar * txt, gchar ** allowed_tags,
     gboolean allows_tag_attributes)
 {
-  const gchar *p;
+  const gchar *p, *end;
   GString *out;
 
+  end = txt + strlen (txt);
+
   /* No processing needed if no escaped tag marker found in the string. */
-  if (strstr (txt, "&lt;") == NULL)
+  if (g_strstr_len (txt, end - txt, "&lt;") == NULL)
     return;
 
   out = g_string_new ("");
@@ -666,7 +668,7 @@ subrip_unescape_formatting (gchar * txt, gchar ** allowed_tags,
     const gchar *gt;
 
     /* Find next &lt; */
-    lt = strstr (p, "&lt;");
+    lt = g_strstr_len (p, end - p, "&lt;");
     if (!lt) {
       /* No more &lt; found - copy remainder and done */
       g_string_append (out, p);
@@ -680,7 +682,7 @@ subrip_unescape_formatting (gchar * txt, gchar ** allowed_tags,
     lt += 4;
 
     /* Find matching &gt; */
-    gt = strstr (lt, "&gt;");
+    gt = g_strstr_len (lt, end - lt, "&gt;");
     if (!gt) {
       /* No closing &gt; - copy everything until the end as is and end */
       g_string_append (out, lt - 4);
@@ -757,39 +759,59 @@ subrip_unescape_formatting (gchar * txt, gchar ** allowed_tags,
 }
 
 
+/* Tags we haven't explicitly allowed earlier on, like font tags, are
+ * removed. A tag is removed if its name starts with an ASCII letter. */
 static gboolean
-subrip_remove_unhandled_tag (gchar * start, gchar * stop)
+subrip_is_unhandled_tag (const gchar * start)
 {
-  gchar *tag, saved;
+  const gchar *tag = start + strlen ("&lt;");
 
-  tag = start + strlen ("&lt;");
   if (*tag == '/')
     ++tag;
 
-  if (g_ascii_tolower (*tag) < 'a' || g_ascii_tolower (*tag) > 'z')
-    return FALSE;
-
-  saved = *stop;
-  *stop = '\0';
-  GST_LOG ("removing unhandled tag '%s'", start);
-  *stop = saved;
-  memmove (start, stop, strlen (stop) + 1);
-  return TRUE;
+  return g_ascii_tolower (*tag) >= 'a' && g_ascii_tolower (*tag) <= 'z';
 }
 
 /* remove tags we haven't explicitly allowed earlier on, like font tags
- * for example */
+ * for example. The text is compacted in place in a single pass. */
 static void
 subrip_remove_unhandled_tags (gchar * txt)
 {
-  gchar *pos, *gt;
+  const gchar *end = txt + strlen (txt);
+  gchar *gt = NULL;
+  gchar *read = txt, *write = txt;
 
-  for (pos = txt; pos != NULL && *pos != '\0'; ++pos) {
-    if (strncmp (pos, "&lt;", 4) == 0 && (gt = strstr (pos + 4, "&gt;"))) {
-      if (subrip_remove_unhandled_tag (pos, gt + strlen ("&gt;")))
-        --pos;
+  while (read < end) {
+    if (strncmp (read, "&lt;", 4) == 0) {
+      /* The read position only moves forward, so the first '&gt;' after it
+       * is also the first one for every later '&lt;' until it is passed.
+       * Cache it instead of rescanning the rest of the string for every
+       * '&lt;', which is quadratic on a long run of '&lt;' with no closing
+       * tag. g_strstr_len() is used instead of strstr() because the latter
+       * scans the whole remaining string on every call when built with the
+       * address sanitizer. */
+      if (gt == NULL || gt < read + 4) {
+        gt = g_strstr_len (read + 4, end - (read + 4), "&gt;");
+        if (gt == NULL)
+          break;                /* no closing tag left, copy the rest */
+      }
+
+      if (subrip_is_unhandled_tag (read)) {
+        GST_LOG ("removing unhandled tag '%.*s'", (gint) (gt + 4 - read), read);
+        read = gt + 4;
+        gt = NULL;
+        continue;
+      }
     }
+
+    *write++ = *read++;
   }
+
+  /* Copy the remainder if the loop stopped early. */
+  while (read < end)
+    *write++ = *read++;
+
+  *write = '\0';
 }
 
 /* we only allow a fixed set of tags like <i>, <u> and <b>, so let's

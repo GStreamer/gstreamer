@@ -410,6 +410,39 @@ GST_START_TEST (test_srt)
 
 GST_END_TEST;
 
+/* A long run of '<' with no '>' must not make tag stripping quadratic.
+ * Regression test for oss-fuzz testcase 4813072133586944. */
+GST_START_TEST (test_subrip_unclosed_tags_perf)
+{
+  GString *input = g_string_new ("1\n00:00:01,000 --> 00:00:02,000\n");
+  gint64 start;
+  guint i;
+
+  for (i = 0; i < 200 * 1024; i++)
+    g_string_append_c (input, '<');
+  g_string_append (input, "\n\n");
+
+  setup_subparse ();
+  start = g_get_monotonic_time ();
+  fail_unless_equals_int (gst_pad_push (mysrcpad,
+          buffer_from_static_string (input->str)), GST_FLOW_OK);
+  gst_pad_push_event (mysrcpad, gst_event_new_eos ());
+  /* The '<' characters are escaped to '&lt;' and kept as text. */
+  fail_unless_equals_int (g_list_length (buffers), 1);
+#ifdef HAVE_VALGRIND
+  /* valgrind slows everything down enough that the wall-clock bound below
+   * is meaningless */
+  if (!RUNNING_ON_VALGRIND)
+#endif
+    fail_unless ((g_get_monotonic_time () - start) < 5 * G_USEC_PER_SEC,
+        "200KB of '<' took >5s (quadratic tag stripping?)");
+
+  teardown_subparse ();
+  g_string_free (input, TRUE);
+}
+
+GST_END_TEST;
+
 
 GST_START_TEST (test_webvtt)
 {
@@ -1261,6 +1294,7 @@ subparse_suite (void)
   suite_add_tcase (s, tc_chain);
 
   tcase_add_test (tc_chain, test_srt);
+  tcase_add_test (tc_chain, test_subrip_unclosed_tags_perf);
   tcase_add_test (tc_chain, test_webvtt);
   tcase_add_test (tc_chain, test_tmplayer_multiline);
   tcase_add_test (tc_chain, test_tmplayer_multiline_with_bogus_lines);
