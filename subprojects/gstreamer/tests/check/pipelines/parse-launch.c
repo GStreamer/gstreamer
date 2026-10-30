@@ -534,7 +534,14 @@ typedef struct _GstParseTestElement
   GstBin parent;
 
   GstElement *fakesrc;
+  guint uint_prop;
 } GstParseTestElement;
+
+enum
+{
+  PROP_0,
+  PROP_UINT_PROP,
+};
 
 typedef struct _GstParseTestElementClass
 {
@@ -552,9 +559,52 @@ gst_parse_test_element_change_state (GstElement * element,
     GstStateChange transition);
 
 static void
+gst_parse_test_element_set_property (GObject * object, guint prop_id,
+    const GValue * value, GParamSpec * pspec)
+{
+  GstParseTestElement *src = (GstParseTestElement *) object;
+
+  switch (prop_id) {
+    case PROP_UINT_PROP:
+      src->uint_prop = g_value_get_uint (value);
+      break;
+    default:
+      G_OBJECT_CLASS (parent_class)->set_property (object, prop_id, value,
+          pspec);
+      break;
+  }
+}
+
+static void
+gst_parse_test_element_get_property (GObject * object, guint prop_id,
+    GValue * value, GParamSpec * pspec)
+{
+  GstParseTestElement *src = (GstParseTestElement *) object;
+
+  switch (prop_id) {
+    case PROP_UINT_PROP:
+      g_value_set_uint (value, src->uint_prop);
+      break;
+    default:
+      G_OBJECT_CLASS (parent_class)->get_property (object, prop_id, value,
+          pspec);
+      break;
+  }
+}
+
+static void
 gst_parse_test_element_class_init (GstParseTestElementClass * klass)
 {
+  GObjectClass *gobject_class = G_OBJECT_CLASS (klass);
   GstElementClass *gstelement_class = GST_ELEMENT_CLASS (klass);
+
+  gobject_class->set_property = gst_parse_test_element_set_property;
+  gobject_class->get_property = gst_parse_test_element_get_property;
+
+  g_object_class_install_property (gobject_class, PROP_UINT_PROP,
+      g_param_spec_uint ("uint-prop", "Uint property",
+          "Property with a narrow range for parse tests", 0, 100, 0,
+          G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 
   gst_element_class_add_static_pad_template (gstelement_class,
       &test_element_pad_template);
@@ -762,6 +812,65 @@ GST_START_TEST (test_bin_no_auto_ghostpads_parse_bin)
   gst_object_unref (last);
   gst_object_unref (first);
   gst_object_unref (parsed_bin);
+}
+
+GST_END_TEST;
+
+static void
+check_property_rejected (const gchar * descr)
+{
+  GstElement *pipeline;
+  GError *error = NULL;
+
+  pipeline = gst_parse_launch_full (descr, NULL, GST_PARSE_FLAG_FATAL_ERRORS,
+      &error);
+  fail_unless (pipeline == NULL, "expected \"%s\" to be rejected", descr);
+  fail_unless (error != NULL, "expected an error for \"%s\"", descr);
+  fail_unless_equals_int (error->code, GST_PARSE_ERROR_COULD_NOT_SET_PROPERTY);
+  g_error_free (error);
+}
+
+static void
+check_property_accepted (const gchar * descr)
+{
+  GstElement *pipeline;
+  GError *error = NULL;
+
+  pipeline = gst_parse_launch_full (descr, NULL, GST_PARSE_FLAG_FATAL_ERRORS,
+      &error);
+  fail_unless (error == NULL, "unexpected error for \"%s\": %s", descr,
+      error ? error->message : "");
+  fail_unless (pipeline != NULL, "expected \"%s\" to be accepted", descr);
+  gst_object_unref (pipeline);
+}
+
+GST_START_TEST (test_property_range)
+{
+  fail_unless (gst_element_register (NULL, "parsetestelement",
+          GST_RANK_NONE, GST_TYPE_PARSE_TEST_ELEMENT));
+
+  /* int outside the range of the property */
+  check_property_rejected ("fakesrc sizemin=-1 ! fakesink");
+  check_property_accepted ("fakesrc sizemin=4 ! fakesink");
+
+  /* uint outside the range of the property */
+  check_property_rejected ("parsetestelement uint-prop=101");
+  check_property_accepted ("parsetestelement uint-prop=100");
+
+  /* string: a normal value is accepted */
+  check_property_accepted ("parsetestelement name=parse-test");
+
+  /* boolean: only valid values are accepted */
+  check_property_accepted ("fakesink silent=true");
+  check_property_rejected ("fakesink silent=notabool");
+
+  /* enum: only defined values are accepted */
+  check_property_accepted ("fakesrc sizetype=random");
+  check_property_rejected ("fakesrc sizetype=999");
+
+  /* float outside the range of the property */
+  check_property_rejected ("identity drop-probability=2.0");
+  check_property_accepted ("identity drop-probability=1.0");
 }
 
 GST_END_TEST;
@@ -1044,6 +1153,7 @@ parse_suite (void)
   tcase_add_test (tc_chain, delayed_link);
   tcase_add_test (tc_chain, test_bin_no_auto_ghostpads);
   tcase_add_test (tc_chain, test_bin_no_auto_ghostpads_parse_bin);
+  tcase_add_test (tc_chain, test_property_range);
   tcase_add_test (tc_chain, test_flags);
   tcase_add_test (tc_chain, test_missing_elements);
   tcase_add_test (tc_chain, test_parsing);

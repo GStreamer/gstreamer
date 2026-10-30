@@ -700,6 +700,25 @@ collect_value (graph_t *graph, GParamSpec *pspec, gchar *value_str, GValue *v)
 
   g_value_init (v, pspec->value_type);
   if (gst_value_deserialize_with_pspec (v, value_str, pspec)) {
+    /* GObject emits a critical and clamps the value when it is outside the
+     * range of @pspec. Reject it here instead, where the pspec is available,
+     * so every property-setting path reports a parse error rather than
+     * letting the critical escape. Validate a scratch copy, since
+     * g_param_value_validate() clamps in place and @v must keep the value as
+     * deserialized. */
+    GValue validated = G_VALUE_INIT;
+
+    g_value_init (&validated, pspec->value_type);
+    g_value_copy (v, &validated);
+    if (g_param_value_validate (pspec, &validated) &&
+        !(pspec->flags & G_PARAM_LAX_VALIDATION)) {
+      GST_CAT_DEBUG (GST_CAT_PIPELINE,
+          "value \"%s\" is out of range for property \"%s\"", value_str,
+          pspec->name);
+      g_value_unset (&validated);
+      return FALSE;
+    }
+    g_value_unset (&validated);
     got_value = TRUE;
   } else if (g_type_is_a (pspec->value_type, GST_TYPE_ELEMENT)) {
     if (untrusted)
