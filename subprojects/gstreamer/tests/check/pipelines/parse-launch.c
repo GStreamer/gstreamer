@@ -998,6 +998,35 @@ GST_START_TEST (test_untrusted_properties)
 
 GST_END_TEST;
 
+/* Caps in a link specification are untrusted input: an invalid structure name
+ * must be reported as a link error, not trip a precondition. */
+GST_START_TEST (test_link_invalid_caps_name)
+{
+  GstElement *element;
+  GError *err = NULL;
+
+  if (!g_getenv ("GST_DEBUG"))
+    gst_debug_set_default_threshold (GST_LEVEL_NONE);
+
+  /* oss-fuzz 5202479235792896 */
+  element = gst_parse_launch_full ("fakesrc ! 0/T ! fakesink", NULL,
+      GST_PARSE_FLAG_FATAL_ERRORS, &err);
+  fail_unless (err != NULL, "expected error");
+  fail_unless_equals_int (err->code, GST_PARSE_ERROR_LINK);
+  fail_unless (element == NULL, "expected NULL return with FATAL_ERRORS");
+  g_clear_error (&err);
+
+  /* link-all takes the same caps parse */
+  element = gst_parse_launch_full ("fakesrc : 0/T : fakesink", NULL,
+      GST_PARSE_FLAG_FATAL_ERRORS, &err);
+  fail_unless (err != NULL, "expected error");
+  fail_unless_equals_int (err->code, GST_PARSE_ERROR_LINK);
+  fail_unless (element == NULL, "expected NULL return with FATAL_ERRORS");
+  g_clear_error (&err);
+}
+
+GST_END_TEST;
+
 static Suite *
 parse_suite (void)
 {
@@ -1020,6 +1049,7 @@ parse_suite (void)
   tcase_add_test (tc_chain, test_parsing);
   tcase_add_test (tc_chain, test_untrusted_properties);
   tcase_add_test (tc_chain, test_preset);
+  tcase_add_test (tc_chain, test_link_invalid_caps_name);
   return s;
 }
 

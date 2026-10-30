@@ -219,9 +219,8 @@ GST_START_TEST (test_from_string)
   gst_structure_free (structure);
 
   s = "0.10:decoder-video/mpeg, abc=(boolean)false";
-  structure = NULL;
-  ASSERT_CRITICAL (structure = gst_structure_from_string (s, NULL));
-  fail_unless (structure == NULL, "Could not get structure from string %s", s);
+  structure = gst_structure_from_string (s, NULL);
+  fail_unless (structure == NULL, "structure with invalid name must not parse");
 
   /* Test that escaping works both with and without a type */
   s = "foo/bar, value=\"raven \\\"nevermore\\\"\"";
@@ -274,6 +273,43 @@ GST_START_TEST (test_from_string)
   s = "foobar,test=(string)foo\\";
   structure = gst_structure_from_string (s, NULL);
   fail_unless (structure == NULL);
+}
+
+GST_END_TEST;
+
+/* gst_structure_from_string() parses untrusted input, so an invalid structure
+ * name must fail the parse instead of tripping the precondition of
+ * gst_structure_new_empty(). */
+GST_START_TEST (test_from_string_invalid_structure_name)
+{
+  static const gchar *const invalid[] = {
+    "0/T",                      /* starts with a digit */
+    "62++LT2++LT&\x9a" "E",     /* oss-fuzz 5250994917933056, name ends at '&' */
+    "62++LT2++LT",              /* starts with a digit */
+    "\"\"",                     /* quoted empty name */
+    "a&b",                      /* invalid character */
+    "\"a b\"",                  /* quoted name with a space */
+  };
+  static const gchar *const valid[] = {
+    "a",                        /* shortest valid name */
+    "a-b.c:d*e+f/g",            /* all accepted punctuation */
+    "a, f=(int)1",              /* name with fields */
+    "\"a+b\"",                  /* quoted name unescapes to a valid name */
+  };
+  gint i;
+
+  for (i = 0; i < G_N_ELEMENTS (invalid); i++) {
+    GstStructure *s = gst_structure_from_string (invalid[i], NULL);
+    fail_unless (s == NULL, "structure from invalid name \"%s\" must not parse",
+        invalid[i]);
+  }
+
+  for (i = 0; i < G_N_ELEMENTS (valid); i++) {
+    GstStructure *s = gst_structure_from_string (valid[i], NULL);
+    fail_unless (s != NULL, "structure from valid name \"%s\" must parse",
+        valid[i]);
+    gst_structure_free (s);
+  }
 }
 
 GST_END_TEST;
@@ -1245,6 +1281,7 @@ gst_structure_suite (void)
   tcase_add_test (tc_chain, test_from_string_int);
   tcase_add_test (tc_chain, test_from_string_uint);
   tcase_add_test (tc_chain, test_from_string);
+  tcase_add_test (tc_chain, test_from_string_invalid_structure_name);
   tcase_add_test (tc_chain, test_to_string);
   tcase_add_test (tc_chain, test_to_from_string);
   tcase_add_test (tc_chain, test_to_from_string_tag_event);

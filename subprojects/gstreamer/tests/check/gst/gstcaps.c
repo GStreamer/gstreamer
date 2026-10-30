@@ -64,6 +64,44 @@ GST_START_TEST (test_from_string)
 
 GST_END_TEST;
 
+/* Structure names in caps strings come from untrusted input, so they must be
+ * rejected as a parse error instead of tripping the precondition of
+ * gst_structure_new_empty(). */
+GST_START_TEST (test_from_string_invalid_structure_name)
+{
+  static const gchar *const invalid[] = {
+    "\"\"",                     /* quoted empty name (oss-fuzz 5202479235792896) */
+    "0/T",                      /* starts with a digit (oss-fuzz 5202479235792896) */
+    "62++LT2++LT",              /* starts with a digit (oss-fuzz 5250994917933056) */
+    "a&b",                      /* invalid character */
+    "a b",                      /* space ends the name, not a valid name */
+    "\"a b\"",                  /* quoted name with a space */
+    "1",                        /* single invalid character */
+  };
+  static const gchar *const valid[] = {
+    "a",                        /* shortest valid name */
+    "A",                        /* single uppercase letter */
+    "a1",                       /* digit after the first character */
+    "a-b.c:d*e+f/g",            /* all accepted punctuation */
+  };
+  gint i;
+
+  for (i = 0; i < G_N_ELEMENTS (invalid); i++) {
+    GstCaps *caps = gst_caps_from_string (invalid[i]);
+    fail_unless (caps == NULL, "caps from invalid name \"%s\" must not parse",
+        invalid[i]);
+  }
+
+  for (i = 0; i < G_N_ELEMENTS (valid); i++) {
+    GstCaps *caps = gst_caps_from_string (valid[i]);
+    fail_unless (caps != NULL, "caps from valid name \"%s\" must parse",
+        valid[i]);
+    gst_caps_unref (caps);
+  }
+}
+
+GST_END_TEST;
+
 GST_START_TEST (test_double_append)
 {
   GstStructure *s1;
@@ -2648,6 +2686,7 @@ gst_caps_suite (void)
 
   suite_add_tcase (s, tc_chain);
   tcase_add_test (tc_chain, test_from_string);
+  tcase_add_test (tc_chain, test_from_string_invalid_structure_name);
   tcase_add_test (tc_chain, test_double_append);
   tcase_add_test (tc_chain, test_mutability);
   tcase_add_test (tc_chain, test_static_caps);

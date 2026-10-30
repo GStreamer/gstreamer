@@ -4747,6 +4747,33 @@ GST_START_TEST (test_compare_list_with_fraction_range)
 
 GST_END_TEST;
 
+/* A (caps) or (structure) cast inside a list hands the rest of the element to
+ * the caps/structure parser, which must reject an invalid structure name as a
+ * deserialize error instead of tripping a precondition. */
+GST_START_TEST (test_deserialize_invalid_structure_name)
+{
+  static const gchar *const invalid[] = {
+    "{(caps)/*e}",              /* oss-fuzz 4579240960655360 */
+    "{(structure) 62++LT2++LT&\x9a" "E}",       /* oss-fuzz 5250994917933056 */
+    "{(caps)0/T}",              /* name starts with a digit */
+    "{(structure)\"\"}",        /* quoted empty name */
+  };
+  gint i;
+
+  for (i = 0; i < G_N_ELEMENTS (invalid); i++) {
+    GValue value = G_VALUE_INIT;
+    gchar *str = g_strdup (invalid[i]);
+
+    g_value_init (&value, GST_TYPE_LIST);
+    fail_if (gst_value_deserialize (&value, str),
+        "deserialized %s, while it should have failed", invalid[i]);
+    g_value_unset (&value);
+    g_free (str);
+  }
+}
+
+GST_END_TEST;
+
 GST_START_TEST (test_deserialize_caps_in_set_in_caps)
 {
   GstCaps *caps = gst_caps_from_string ("video/x-raw,"
@@ -5673,6 +5700,7 @@ gst_value_suite (void)
   tcase_add_test (tc_chain, test_deserialize_set);
   tcase_add_test (tc_chain, test_deserialize_mixed_type_list_failures);
   tcase_add_test (tc_chain, test_deserialize_caps_mixed_type_list);
+  tcase_add_test (tc_chain, test_deserialize_invalid_structure_name);
   tcase_add_test (tc_chain, test_deserialize_homogeneous_list_ok);
   tcase_add_test (tc_chain, test_compare_list_with_fraction_range);
   tcase_add_test (tc_chain, test_deserialize_caps_in_set_in_caps);

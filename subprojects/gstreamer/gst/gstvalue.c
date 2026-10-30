@@ -3090,7 +3090,7 @@ _priv_gst_value_parse_struct_or_caps (gchar * str, gchar ** after, GType type,
   t = *s;
   *s = '\0';
   g_value_init (value, type);
-  if (priv_gst_structure_parse_name (str, &start, &end, &next, TRUE))
+  if (priv_gst_structure_parse_name (str, &start, &end, &next))
     ret = gst_value_deserialize (value, str);
   if (G_UNLIKELY (!ret)) {
     *s = t;

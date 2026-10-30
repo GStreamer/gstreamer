@@ -3327,10 +3327,11 @@ gst_structure_parse_field (gchar * str,
 
 gboolean
 priv_gst_structure_parse_name (gchar * str, gchar ** start, gchar ** end,
-    gchar ** next, gboolean check_valid)
+    gchar ** next)
 {
   char *w;
   char *r;
+  gchar save;
 
   r = str;
 
@@ -3346,16 +3347,18 @@ priv_gst_structure_parse_name (gchar * str, gchar ** start, gchar ** end,
     return FALSE;
   }
 
-  if (check_valid) {
-    gchar save = *w;
+  /* Reject names that gst_structure_new_empty() would refuse. Callers pass
+   * untrusted input, and the precondition check in gst_structure_new_empty()
+   * is a programming-contract check, not input validation: it aborts debug
+   * builds and is compiled out when G_DISABLE_CHECKS is set. */
+  save = *w;
 
-    *w = '\0';
-    if (!gst_structure_validate_name (*start)) {
-      *w = save;
-      return FALSE;
-    }
+  *w = '\0';
+  if (!gst_structure_validate_name (*start)) {
     *w = save;
+    return FALSE;
   }
+  *w = save;
 
   *end = w;
   *next = r;
@@ -3472,7 +3475,7 @@ gst_structure_from_string (const gchar * string, gchar ** end)
   copy = g_strdup (string);
   r = copy;
 
-  if (!priv_gst_structure_parse_name (r, &name, &w, &r, FALSE))
+  if (!priv_gst_structure_parse_name (r, &name, &w, &r))
     goto error;
 
   save = *w;
