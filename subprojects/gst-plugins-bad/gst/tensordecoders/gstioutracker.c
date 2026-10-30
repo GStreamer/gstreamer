@@ -36,7 +36,7 @@
  * gst-launch-1.0 filesrc location=bouncing.mp4  ! decodebin
  * ! videoconvertscale add-borders=1 ! 'video/x-raw,pixel-aspect-ratio=1/1' \
  * ! onnxinference execution-provider=cpu model-file=./yolov8s.onnx  \
- * ! yolotensordecoder class-confidence-threshold=0.5 \
+ * ! yolov8tensordec class-confidence-threshold=0.5 \
  * ! ioutracker iou-score-threshold=0.7 \
  * ! videoconvert ! glimagesink
  * ]|
