@@ -626,6 +626,60 @@ GST_START_TEST (test_h266_sei_message_cap)
 
 GST_END_TEST;
 
+/* Size of the SEI NAL built by test_h266_sei_many_messages: many minimal
+ * messages of an unhandled payload type, so that parsing only consumes them.
+ * The count and payload size are picked so that the per-message bound
+ * computation dominates the parse when it rescans the whole NAL; a regression
+ * to that pushes this test past the check timeout. The payload size is encoded
+ * as three 0xff continuation bytes plus a remainder, as the standard does. */
+#define H266_MANY_SEI_MESSAGES 1000
+#define H266_MANY_SEI_PAYLOAD 1016
+
+GST_START_TEST (test_h266_sei_many_messages)
+{
+  GstH266Parser *parser = gst_h266_parser_new ();
+  GstH266NalUnit nalu;
+  GstH266ParserResult res;
+  GArray *messages = NULL;
+  GByteArray *data = g_byte_array_new ();
+  const guint8 header[] = { 0x00, 0x00, 0x00, 0x01, 0x00, 0xb9 };
+  const guint8 framing[] = { 0x7e, 0xff, 0xff, 0xff, 0xfb };
+  guint8 payload[H266_MANY_SEI_PAYLOAD];
+  guint i;
+
+  /* No emulation_prevention_three_byte may appear, so 0x03 is avoided */
+  memset (payload, 0x01, sizeof (payload));
+
+  g_byte_array_append (data, header, sizeof (header));
+  for (i = 0; i < H266_MANY_SEI_MESSAGES; i++) {
+    g_byte_array_append (data, framing, sizeof (framing));
+    g_byte_array_append (data, payload, sizeof (payload));
+  }
+  g_byte_array_append (data, (const guint8 *) "\x80", 1);
+
+  res = gst_h266_parser_identify_nalu_unchecked (parser, data->data, 0,
+      data->len, &nalu);
+  assert_equals_int (res, GST_H266_PARSER_OK);
+  assert_equals_int (nalu.type, GST_H266_NAL_PREFIX_SEI);
+
+  res = gst_h266_parser_parse_sei (parser, &nalu, &messages);
+  assert_equals_int (res, GST_H266_PARSER_OK);
+  fail_unless (messages != NULL);
+  assert_equals_int (messages->len, H266_MANY_SEI_MESSAGES);
+
+  for (i = 0; i < messages->len; i++) {
+    GstH266SEIMessage *msg = &g_array_index (messages, GstH266SEIMessage, i);
+
+    assert_equals_int (msg->payloadType, 0x7e);
+  }
+
+  g_array_unref (messages);
+  g_byte_array_unref (data);
+  gst_h266_parser_free (parser);
+}
+
+GST_END_TEST;
+
 
 GST_START_TEST (test_h266_reject_forbidden_nals)
 {
@@ -693,6 +747,7 @@ h266parser_suite (void)
 
   tcase_add_test (tc_chain, test_h266_sei_scalable_nesting_layers);
   tcase_add_test (tc_chain, test_h266_sei_message_cap);
+  tcase_add_test (tc_chain, test_h266_sei_many_messages);
 
   return s;
 }

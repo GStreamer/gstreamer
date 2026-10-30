@@ -164,6 +164,63 @@ GST_START_TEST (test_nal_reader_skip_long_epb)
 
 GST_END_TEST;
 
+/* Expected result of nal_reader_get_remaining_payload_bits() at each byte
+ * position of a buffer, terminated by a negative value. The helper counts
+ * eight bits at a time until it reaches the RBSP trailing bits.
+ *
+ * 0x80 is a well formed rbsp_stop_one_bit: last set bit, on the byte grid, so
+ * the three bytes before it are the payload. 0x81 carries a payload bit after
+ * the stop bit, so the last set bit is off the byte grid and the count steps
+ * over it, taking the whole RBSP. In 00 00 03 the 0x03 is an emulation
+ * prevention byte carrying no data, so the RBSP is 00 00 01 80. With no set
+ * bit at all every bit reads as zero, which counts as more data, so nothing is
+ * trimmed. */
+typedef struct
+{
+  const gchar *name;
+  const guint8 data[8];
+  guint size;
+  gint expected[6];
+} RemainingPayloadCase;
+
+static const RemainingPayloadCase remaining_payload_cases[] = {
+  {"trailing stop bit", {0x11, 0x22, 0x33, 0x80}, 4, {24, 16, 8, 0, -1}},
+  {"stop bit off the grid", {0x11, 0x22, 0x33, 0x81}, 4, {32, 24, 16, 8, -1}},
+  {"emulation prevention byte", {0x00, 0x00, 0x03, 0x01, 0x80}, 5,
+      {24, 16, 8, 0, -1}},
+  {"no trailing bits", {0x00, 0x00}, 2, {16, 8, 0, -1}},
+  {"only trailing bits", {0x80}, 1, {0, -1}},
+  {"empty", {0}, 0, {0, -1}},
+};
+
+GST_START_TEST (test_nal_reader_remaining_payload_bits)
+{
+  guint i;
+
+  for (i = 0; i < G_N_ELEMENTS (remaining_payload_cases); i++) {
+    const RemainingPayloadCase *c = &remaining_payload_cases[i];
+    NalReader nr;
+    guint pos;
+
+    nal_reader_init (&nr, c->data, c->size);
+
+    for (pos = 0; c->expected[pos / 8] >= 0; pos += 8) {
+      guint remaining = nal_reader_get_remaining_payload_bits (&nr);
+
+      if (remaining != (guint) c->expected[pos / 8])
+        ck_abort_msg ("%s: byte %u: expected %d payload bits, got %u",
+            c->name, pos / 8, c->expected[pos / 8], remaining);
+
+      /* advance unless this was the last expected position */
+      if (c->expected[pos / 8 + 1] < 0)
+        break;
+      fail_unless (nal_reader_skip (&nr, 8));
+    }
+  }
+}
+
+GST_END_TEST;
+
 static Suite *
 nalutils_suite (void)
 {
@@ -177,6 +234,7 @@ nalutils_suite (void)
   tcase_add_test (tc_chain, test_nal_reader_read_epb);
   tcase_add_test (tc_chain, test_nal_reader_read_epb_success);
   tcase_add_test (tc_chain, test_nal_reader_skip_long_epb);
+  tcase_add_test (tc_chain, test_nal_reader_remaining_payload_bits);
 
   return s;
 }

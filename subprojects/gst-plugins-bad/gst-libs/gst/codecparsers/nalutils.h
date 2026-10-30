@@ -50,6 +50,10 @@ typedef struct
   guint8 first_byte;
   guint32 epb_cache;            /* cache 3 bytes to check emulation prevention bytes */
   guint64 cache;                /* cached bytes */
+  guint rbsp_bits;              /* Number of RBSP bits without emulation
+                                 * prevention bytes, G_MAXUINT until computed */
+  guint rbsp_stop_bit;          /* Bit position of the rbsp_stop_one_bit,
+                                 * G_MAXUINT until computed */
 } NalReader;
 
 typedef struct
