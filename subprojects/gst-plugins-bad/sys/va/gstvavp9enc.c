@@ -2447,7 +2447,7 @@ _vp9_add_repeat_frame_header (GstVaVp9Enc * self, GstVaVp9EncFrame * va_frame)
 {
   GstVaBaseEnc *base = GST_VA_BASE_ENC (self);
   guint profile = 0;
-  GstVp9FrameHdr frame_hdr;
+  GstVp9FrameHeader frame_hdr;
 
   switch (base->profile) {
     case VAProfileVP9Profile0:
@@ -2470,10 +2470,10 @@ _vp9_add_repeat_frame_header (GstVaVp9Enc * self, GstVaVp9EncFrame * va_frame)
   g_assert (va_frame->repeat_index >= 0 && va_frame->repeat_index <= 7);
 
   /* *INDENT-OFF* */
-  frame_hdr = (GstVp9FrameHdr) {
+  frame_hdr = (GstVp9FrameHeader) {
     .profile = profile,
     .show_existing_frame = 1,
-    .frame_to_show = va_frame->repeat_index,
+    .frame_to_show_map_idx = va_frame->repeat_index,
   };
   /* *INDENT-ON* */
 

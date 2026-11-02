@@ -22,7 +22,7 @@
 
 #include <gst/codecs/codecs-prelude.h>
 #include <gst/codecs/gstcodecpicture.h>
-#include <gst/codecs/gstvp9statefulparser.h>
+#include <gst/codecparsers/gstvp9parser.h>
 #include <gst/video/video.h>
 
 G_BEGIN_DECLS

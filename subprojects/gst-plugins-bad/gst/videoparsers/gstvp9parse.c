@@ -96,7 +96,7 @@ static GstCaps *gst_vp9_parse_get_sink_caps (GstBaseParse * parse,
     GstCaps * filter);
 static void gst_vp9_parse_update_src_caps (GstVp9Parse * self, GstCaps * caps);
 static GstFlowReturn gst_vp9_parse_parse_frame (GstVp9Parse * self,
-    GstBaseParseFrame * frame, GstVp9FrameHdr * frame_hdr);
+    GstBaseParseFrame * frame, GstVp9FrameHeader * frame_hdr);
 static GstFlowReturn gst_vp9_parse_pre_push_frame (GstBaseParse * parse,
     GstBaseParseFrame * frame);
 
@@ -363,7 +363,7 @@ gst_vp9_parse_is_info_valid (GstVp9Parse * self)
 }
 
 static gboolean
-gst_vp9_parse_process_frame (GstVp9Parse * self, GstVp9FrameHdr * frame_hdr)
+gst_vp9_parse_process_frame (GstVp9Parse * self, GstVp9FrameHeader * frame_hdr)
 {
   GstVp9Parser *parser = self->parser;
   gint width, height;
@@ -378,10 +378,10 @@ gst_vp9_parse_process_frame (GstVp9Parse * self, GstVp9FrameHdr * frame_hdr)
 
   width = frame_hdr->width;
   height = frame_hdr->height;
-  if (frame_hdr->display_size_enabled &&
-      frame_hdr->display_width > 0 && frame_hdr->display_height) {
-    width = frame_hdr->display_width;
-    height = frame_hdr->display_height;
+  if (frame_hdr->render_and_frame_size_different &&
+      frame_hdr->render_width > 0 && frame_hdr->render_height) {
+    width = frame_hdr->render_width;
+    height = frame_hdr->render_height;
   }
 
   if (width != self->width || height != self->height) {
@@ -505,7 +505,7 @@ gst_vp9_parse_handle_frame (GstBaseParse * parse, GstBaseParseFrame * frame,
   gsize offset = 0, size;
   GstVp9SuperframeInfo superframe_info;
   guint i;
-  GstVp9FrameHdr frame_hdr;
+  GstVp9FrameHeader frame_hdr;
 
   if (GST_BUFFER_FLAG_IS_SET (frame->buffer, GST_BUFFER_FLAG_DISCONT))
     self->discont = TRUE;
@@ -549,7 +549,7 @@ gst_vp9_parse_handle_frame (GstBaseParse * parse, GstBaseParseFrame * frame,
       parse_res = GST_VP9_PARSER_ERROR;
       break;
     }
-    parse_res = gst_vp9_parser_parse_frame_header (self->parser,
+    parse_res = gst_vp9_parser_parse_uncompressed_frame_header (self->parser,
         &frame_hdr, map.data + offset, frame_size);
 
     if (parse_res != GST_VP9_PARSER_OK) {
@@ -795,7 +795,7 @@ gst_vp9_parse_update_src_caps (GstVp9Parse * self, GstCaps * caps)
 
 static GstFlowReturn
 gst_vp9_parse_parse_frame (GstVp9Parse * self, GstBaseParseFrame * frame,
-    GstVp9FrameHdr * frame_hdr)
+    GstVp9FrameHeader * frame_hdr)
 {
   GstBuffer *buffer;
 

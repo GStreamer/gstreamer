@@ -1,10 +1,5 @@
-/*
- * gstvp9parser.h
- *
- *  Copyright (C) 2013-2014 Intel Corporation
- *  Copyright (C) 2015 Intel Corporation
- *    Author: XuGuangxin<Guangxin.Xu@intel.com>
- *    Author: Sreerenj Balachandran<sreerenj.balachandran@intel.com>
+/* GStreamer
+ * Copyright (C) 2021 Seungha Yang <seungha@centricular.com>
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Library General Public
@@ -22,55 +17,41 @@
  * Boston, MA 02110-1301, USA.
  */
 
-#ifndef GST_VP9_PARSER_H
-#define GST_VP9_PARSER_H
-
-#ifndef GST_USE_UNSTABLE_API
-#warning "The VP9 parsing library is unstable API and may change in future."
-#warning "You can define GST_USE_UNSTABLE_API to avoid this warning."
-#endif
+#ifndef __GST_VP9_PARSER_H__
+#define __GST_VP9_PARSER_H__
 
 #include <gst/gst.h>
 #include <gst/codecparsers/codecparsers-prelude.h>
 
 G_BEGIN_DECLS
-
 #define GST_VP9_FRAME_MARKER 0x02
 #define GST_VP9_SYNC_CODE 0x498342
 #define GST_VP9_SUPERFRAME_MARKER 0x06
-
 #define GST_VP9_MAX_LOOP_FILTER    63
 #define GST_VP9_MAX_PROB           255
-
 #define GST_VP9_REFS_PER_FRAME     3
 #define GST_VP9_REF_FRAMES_LOG2    3
 #define GST_VP9_REF_FRAMES         (1 << GST_VP9_REF_FRAMES_LOG2)
-
 #define GST_VP9_FRAME_CONTEXTS_LOG2 2
-
 #define GST_VP9_MAX_SHARPNESS      7
-
 #define GST_VP9_MAX_REF_LF_DELTAS  4
 #define GST_VP9_MAX_MODE_LF_DELTAS 2
-
 #define GST_VP9_SEGMENT_DELTADATA  0
 #define GST_VP9_SEGMENT_ABSDATA    1
-
 #define GST_VP9_MAX_SEGMENTS       8
 #define GST_VP9_SEG_TREE_PROBS     (GST_VP9_MAX_SEGMENTS-1)
-
 #define GST_VP9_PREDICTION_PROBS   3
-
 #define GST_VP9_MAX_FRAMES_IN_SUPERFRAME 8
 
-typedef struct _GstVp9Parser               GstVp9Parser;
-typedef struct _GstVp9FrameHdr             GstVp9FrameHdr;
-typedef struct _GstVp9LoopFilter           GstVp9LoopFilter;
-typedef struct _GstVp9QuantIndices         GstVp9QuantIndices;
-typedef struct _GstVp9Segmentation         GstVp9Segmentation;
-typedef struct _GstVp9SegmentationInfo     GstVp9SegmentationInfo;
-typedef struct _GstVp9SegmentationInfoData GstVp9SegmentationInfoData;
-typedef struct _GstVp9SuperframeInfo       GstVp9SuperframeInfo;
+typedef struct _GstVp9Parser GstVp9Parser;
+typedef struct _GstVp9LoopFilterParams GstVp9LoopFilterParams;
+typedef struct _GstVp9QuantizationParams GstVp9QuantizationParams;
+typedef struct _GstVp9SegmentationParams GstVp9SegmentationParams;
+typedef struct _GstVp9MvDeltaProbs GstVp9MvDeltaProbs;
+typedef struct _GstVp9DeltaProbabilities GstVp9DeltaProbabilities;
+typedef struct _GstVp9FrameHeader GstVp9FrameHeader;
+typedef struct _GstVp9Segmentation GstVp9Segmentation;
+typedef struct _GstVp9SuperframeInfo GstVp9SuperframeInfo;
 
 /**
  * GstVp9ParseResult:
@@ -80,7 +61,7 @@ typedef struct _GstVp9SuperframeInfo       GstVp9SuperframeInfo;
  *
  * Result type of any parsing function.
  *
- * Since: 1.8
+ * Since: 1.30
  */
 typedef enum
 {
@@ -99,9 +80,10 @@ typedef enum
  *
  * VP9 Bitstream profiles indicated by 2-3 bits in the uncompressed header.
  *
- * Since: 1.8
+ * Since: 1.30
  */
-typedef enum {
+typedef enum
+{
   GST_VP9_PROFILE_0,
   GST_VP9_PROFILE_1,
   GST_VP9_PROFILE_2,
@@ -116,10 +98,11 @@ typedef enum {
  *
  * VP9 frame types
  *
- * Since: 1.8
+ * Since: 1.30
  */
-typedef enum {
-  GST_VP9_KEY_FRAME   = 0,
+typedef enum
+{
+  GST_VP9_KEY_FRAME = 0,
   GST_VP9_INTER_FRAME = 1
 } GstVp9FrameType;
 
@@ -131,10 +114,11 @@ typedef enum {
  *
  * Bit depths of encoded frames
  *
- * Since: 1.8
+ * Since: 1.30
  */
-typedef enum {
-  GST_VP9_BIT_DEPTH_8  = 8,
+typedef enum
+{
+  GST_VP9_BIT_DEPTH_8 = 8,
   GST_VP9_BIT_DEPTH_10 = 10,
   GST_VP9_BIT_DEPTH_12 = 12
 } GstVp9BitDepth;
@@ -152,17 +136,18 @@ typedef enum {
  *
  * Supported ColorSpace standards
  *
- * Since: 1.8
+ * Since: 1.30
  */
-typedef enum {
-  GST_VP9_CS_UNKNOWN               = 0,
-  GST_VP9_CS_BT_601                = 1,
-  GST_VP9_CS_BT_709                = 2,
-  GST_VP9_CS_SMPTE_170             = 3,
-  GST_VP9_CS_SMPTE_240             = 4,
-  GST_VP9_CS_BT_2020               = 5,
-  GST_VP9_CS_RESERVED_2            = 6,
-  GST_VP9_CS_SRGB                  = 7
+typedef enum
+{
+  GST_VP9_CS_UNKNOWN = 0,
+  GST_VP9_CS_BT_601 = 1,
+  GST_VP9_CS_BT_709 = 2,
+  GST_VP9_CS_SMPTE_170 = 3,
+  GST_VP9_CS_SMPTE_240 = 4,
+  GST_VP9_CS_BT_2020 = 5,
+  GST_VP9_CS_RESERVED_2 = 6,
+  GST_VP9_CS_SRGB = 7
 } GstVp9ColorSpace;
 
 /**
@@ -172,9 +157,10 @@ typedef enum {
  *
  * Possible color value ranges
  *
- * Since: 1.8
+ * Since: 1.30
  */
-typedef enum {
+typedef enum
+{
   GST_VP9_CR_LIMITED,
   GST_VP9_CR_FULL
 } GstVp9ColorRange;
@@ -189,14 +175,15 @@ typedef enum {
  *
  * Interpolation Filters Types
  *
- * Since: 1.8
+ * Since: 1.30
  */
-typedef enum {
-  GST_VP9_INTERPOLATION_FILTER_EIGHTTAP        = 0,
+typedef enum
+{
+  GST_VP9_INTERPOLATION_FILTER_EIGHTTAP = 0,
   GST_VP9_INTERPOLATION_FILTER_EIGHTTAP_SMOOTH = 1,
-  GST_VP9_INTERPOLATION_FILTER_EIGHTTAP_SHARP  = 2,
-  GST_VP9_INTERPOLATION_FILTER_BILINEAR        = 3,
-  GST_VP9_INTERPOLATION_FILTER_SWITCHABLE      = 4
+  GST_VP9_INTERPOLATION_FILTER_EIGHTTAP_SHARP = 2,
+  GST_VP9_INTERPOLATION_FILTER_BILINEAR = 3,
+  GST_VP9_INTERPOLATION_FILTER_SWITCHABLE = 4
 } GstVp9InterpolationFilter;
 
 /**
@@ -209,238 +196,16 @@ typedef enum {
  *
  * Reference Frame types
  *
- * Since: 1.8
+ * Since: 1.30
  */
-typedef enum {
-  GST_VP9_REF_FRAME_INTRA  = 0,
-  GST_VP9_REF_FRAME_LAST   = 1,
+typedef enum
+{
+  GST_VP9_REF_FRAME_INTRA = 0,
+  GST_VP9_REF_FRAME_LAST = 1,
   GST_VP9_REF_FRAME_GOLDEN = 2,
   GST_VP9_REF_FRAME_ALTREF = 3,
-  GST_VP9_REF_FRAME_MAX    = 4
+  GST_VP9_REF_FRAME_MAX = 4
 } GstVp9RefFrameType;
-
-/**
- * GstVp9QuantIndices:
- * @y_ac_qi: indicates the dequantization table index used for the
- *   luma AC coefficients
- * @y_dc_delta: indicates the delta value that is added to the
- *   baseline index to obtain the luma DC coefficient dequantization
- *   index
- * @uv_dc_delta: indicates the delta value that is added to the
- *   baseline index to obtain the chroma DC coefficient dequantization
- *   index
- * @uv_ac_delta: indicates the delta value that is added to the
- *   baseline index to obtain the chroma AC coefficient dequantization
- *   index
- *
- * Dequantization indices.
- *
- * Since: 1.8
- */
-struct _GstVp9QuantIndices
-{
-  guint8 y_ac_qi;
-  gint8 y_dc_delta;
-  gint8 uv_dc_delta;
-  gint8 uv_ac_delta;
-};
-
-/**
- * GstVp9LoopFilter:
- * @filter_level: indicates loop filter level for the current frame
- * @sharpness_level: indicates sharpness level for thecurrent frame
- * @mode_ref_delta_enabled: indicate if filter adjust is on
- * @mode_ref_delta_update: indicates if the delta values used in an
- *   adjustment are updated in the current frame
- * @update_ref_deltas: indicate which ref deltas are updated
- * @ref_deltas:  Loop filter strength adjustments based on
- *  frame type (intra, inter)
- * @update_mode_deltas: indicate with mode deltas are updated
- * @mode_deltas: Loop filter strength adjustments based on
- *   mode (zero, new mv)
- *
- * Loop filter values
- *
- * Since: 1.8
- */
-struct _GstVp9LoopFilter {
-  gint filter_level;
-  gint sharpness_level;
-
-  guint8 mode_ref_delta_enabled;
-  guint8 mode_ref_delta_update;
-  guint8 update_ref_deltas[GST_VP9_MAX_REF_LF_DELTAS];
-  gint8 ref_deltas[GST_VP9_MAX_REF_LF_DELTAS];
-  guint8 update_mode_deltas[GST_VP9_MAX_MODE_LF_DELTAS];
-  gint8 mode_deltas[GST_VP9_MAX_MODE_LF_DELTAS];
-};
-
-/**
- * GstVp9SegmentationInfoData:
- * @alternate_quantizer_enabled: indicate alternate quantizer enabled at segment level
- * @alternate_quantizer: alternate quantizer value
- * @alternate_loop_filter_enabled: indicate alternate loop filter enabled at segment level
- * @alternate_loop_filter: alternate loop filter
- * @reference_frame_enabled: indicate alternate reference frame at segment level
- * @reference_frame: alternate reference frame
- * @reference_skip: a block skip mode that implies both the use of a (0,0)
- *   motion vector and that no residual will be coded.
- *
- * Segmentation info for each segment
- *
- * Since: 1.8
- */
-struct _GstVp9SegmentationInfoData {
-  /* SEG_LVL_ALT_Q */
-  guint8 alternate_quantizer_enabled;
-  gint16 alternate_quantizer;
-
-  /* SEG_LVL_ALT_LF */
-  guint8 alternate_loop_filter_enabled;
-  gint8 alternate_loop_filter;
-
-  /* SEG_LVL_REF_FRAME */
-  guint8 reference_frame_enabled;
-  gint reference_frame;
-
-  guint8 reference_skip;
-};
-
-/**
- * GstVp9SegmentationInfo:
- * @enabled: enables the segmentation feature for the current frame
- * @update_map: determines if segmentation is updated in the current frame
- * @update_tree_probs: determines if tree probabilities updated or not
- * @tree_probs: segment tree probabilities
- * @update_pred_probs:determines if prediction probabilities updated or not
- * @pred_probs: prediction probabilities
- * @abs_delta: interpretation of segment data values
- * @temporal_update: type of map update
- * @update_data: indicates if the segment feature data
- *   is updated in the current frame
- * @data: segment feature data
- *
- * Segmentation info
- *
- * Since: 1.8
- */
-struct _GstVp9SegmentationInfo {
-  /* enable in setup_segmentation*/
-  guint8  enabled;
-  /* update_map in setup_segmentation*/
-  guint8 update_map;
-  /* tree_probs exist or not*/
-  guint8 update_tree_probs[GST_VP9_SEG_TREE_PROBS];
-  guint8 tree_probs[GST_VP9_SEG_TREE_PROBS];
-  /* pred_probs exist or not*/
-  guint8 update_pred_probs[GST_VP9_PREDICTION_PROBS];
-  guint8 pred_probs[GST_VP9_PREDICTION_PROBS];
-
-  /* abs_delta in setup_segmentation */
-  guint8 abs_delta;
-  /* temporal_update in setup_segmentation */
-  guint8 temporal_update;
-
-  /* update_data in setup_segmentation*/
-  guint8 update_data;
-  GstVp9SegmentationInfoData data[GST_VP9_MAX_SEGMENTS];
-};
-
-/**
- * GstVp9FrameHdr:
- * @profile: encoded profile
- * @show_existing_frame: display already decoded frame instead of doing the decoding
- * @frame_to_show: which frame to show if show_existing_frame is true
- * @frame_type: frame type
- * @show_frame: indicate whether it is a displayable frame or not
- * @error_resilient_mode: error resilent mode
- * @width: frame width
- * @height: frame height
- * @display_size_enabled: display size enabled (cropping)
- * @display_width: display width
- * @display_height: display height
- * @frame_context_idx: frame context index
- * @intra_only: intra only frame
- * @reset_frame_context: reset frame context
- * @refresh_frame_flags: refresh reference frame flags
- * @ref_frame_indices: reference frame index
- * @ref_frame_sign_bias: sign bias for selecting altref,last and golden frames
- * @allow_high_precision_mv: allow hight precision motion vector
- * @mcomp_filter_type: interpolation filter type
- * @refresh_frame_context: refresh frame context indicator
- * @frame_parallel_decoding_mode: enable or disable parallel decoding support.
- * @loopfilter: loopfilter values
- * @quant_indices: quantization indices
- * @segmentation: segmentation info
- * @log2_tile_rows: tile row indicator
- * @log2_tile_columns:  tile column indicator
- * @first_partition_size: first partition size (after the uncompressed header)
- * @lossless_flag: lossless mode decode
- * @frame_header_length_in_bytes: length of uncompressed header
- *
- * Frame header
- *
- * Since: 1.8
- */
-struct _GstVp9FrameHdr
-{
-  guint profile;
-  guint8 show_existing_frame;
-  gint  frame_to_show;
-  guint frame_type;
-  guint8 show_frame;
-  guint8 error_resilient_mode;
-  guint32 width;
-  guint32 height;
-  guint8 display_size_enabled;
-  guint32 display_width;
-  guint32 display_height;
-  guint frame_context_idx;
-
-  guint8 intra_only;
-  gint reset_frame_context;
-  gint refresh_frame_flags;
-
-  gint ref_frame_indices[GST_VP9_REFS_PER_FRAME];
-  gint ref_frame_sign_bias[GST_VP9_REFS_PER_FRAME];
-  gint allow_high_precision_mv;
-  guint8 mcomp_filter_type;
-
-  gint refresh_frame_context;
-  /* frame_parallel_decoding_mode in vp9 code*/
-  gint frame_parallel_decoding_mode;
-
-  GstVp9LoopFilter loopfilter;
-  GstVp9QuantIndices quant_indices;
-  GstVp9SegmentationInfo segmentation;
-
-  gint log2_tile_rows;
-  gint log2_tile_columns;
-
-  guint32 first_partition_size;
-
-  /* calculated values */
-  guint lossless_flag;
-  guint32 frame_header_length_in_bytes;
-};
-
-/**
- * GstVp9SuperframeInfo:
- * @bytes_per_framesize: indicates the number of bytes needed to code each frame size
- * @frames_in_superframe: indicates the number of frames within this superframe
- * @frame_sizes: specifies the size in bytes of frame number i (zero indexed) within this superframe
- * @superframe_index_size: indicates the total size of the superframe_index
- *
- * Superframe info
- *
- * Since: 1.18
- */
-struct _GstVp9SuperframeInfo {
-  guint32 bytes_per_framesize;
-  guint32 frames_in_superframe;
-  guint32 frame_sizes[GST_VP9_MAX_FRAMES_IN_SUPERFRAME];
-  guint32 superframe_index_size;
-};
 
 /**
  * GstVp9Segmentation:
@@ -456,7 +221,7 @@ struct _GstVp9SuperframeInfo {
  *
  * Segmentation info kept across multiple frames
  *
- * Since: 1.8
+ * Since: 1.30
  */
 struct _GstVp9Segmentation
 {
@@ -473,50 +238,659 @@ struct _GstVp9Segmentation
 };
 
 /**
+ * GST_VP9_SEG_LVL_ALT_Q:
+ *
+ * Index for quantizer segment feature
+ *
+ * Since: 1.30
+ */
+#define GST_VP9_SEG_LVL_ALT_Q 0
+
+/**
+ * GST_VP9_SEG_LVL_ALT_L:
+ *
+ * Index for loop filter segment feature
+ *
+ * Since: 1.30
+ */
+#define GST_VP9_SEG_LVL_ALT_L 1
+
+/**
+ * GST_VP9_SEG_LVL_REF_FRAME:
+ *
+ * Index for reference frame segment feature
+ *
+ * Since: 1.30
+ */
+#define GST_VP9_SEG_LVL_REF_FRAME 2
+
+/**
+ * GST_VP9_SEG_SEG_LVL_SKIP:
+ *
+ * Index for skip segment feature
+ *
+ * Since: 1.30
+ */
+#define GST_VP9_SEG_SEG_LVL_SKIP 3
+
+/**
+ * GST_VP9_SEG_LVL_MAX:
+ *
+ * Number of segment features
+ *
+ * Since: 1.30
+ */
+#define GST_VP9_SEG_LVL_MAX 4
+/**
+ * GST_VP9_TX_SIZE_CONTEXTS:
+ *
+ * Number of contexts for transform size
+ *
+ * Since: 1.30
+ */
+#define GST_VP9_TX_SIZE_CONTEXTS 2
+
+/**
+ * GST_VP9_TX_SIZES:
+ *
+ * Number of values for tx_size
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_TX_SIZES 4
+
+/**
+ * GST_VP9_SKIP_CONTEXTS:
+ *
+ * Number of contexts for decoding skip
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_SKIP_CONTEXTS 3
+
+/**
+ * GST_VP9_INTER_MODE_CONTEXTS:
+ *
+ * Number of contexts for inter_mode
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_INTER_MODE_CONTEXTS 7
+
+/**
+ * GST_VP9_INTER_MODES:
+ *
+ * Number of values for inter_mode
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_INTER_MODES 4
+
+/**
+ * GST_VP9_INTERP_FILTER_CONTEXTS:
+ *
+ * Number of contexts for interp_filter
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_INTERP_FILTER_CONTEXTS 4
+
+/**
+ * GST_VP9_SWITCHABLE_FILTERS:
+ *
+ * Number of contexts for interp_filter
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_SWITCHABLE_FILTERS 3
+
+
+/**
+ * GST_VP9_IS_INTER_CONTEXTS:
+ *
+ * Number of contexts for interp_filter
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_IS_INTER_CONTEXTS 4
+
+/**
+ * GST_VP9_COMP_MODE_CONTEXTS:
+ *
+ * Number of contexts for comp_mode
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_COMP_MODE_CONTEXTS 5
+
+/**
+ * GST_VP9_REF_CONTEXTS:
+ *
+ * Number of contexts for single_ref and comp_ref
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_REF_CONTEXTS 5
+
+/**
+ * GST_VP9_BLOCK_SIZE_GROUPS:
+ *
+ * Number of contexts when decoding intra_mode
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_BLOCK_SIZE_GROUPS 4
+
+/**
+ * GST_VP9_INTRA_MODES:
+ *
+ * Number of values for intra_mode
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_INTRA_MODES 10
+
+/**
+ * GST_VP9_PARTITION_CONTEXTS:
+ *
+ * Number of contexts when decoding partition
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_PARTITION_CONTEXTS 16
+
+/**
+ * GST_VP9_PARTITION_TYPES:
+ *
+ * Number of values for partition
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_PARTITION_TYPES 4
+
+/**
+ * GST_VP9_MV_JOINTS:
+ *
+ * Number of values for partition
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_MV_JOINTS 4
+
+/**
+ * GST_VP9_MV_CLASSES:
+ *
+ * Number of values for mv_class
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_MV_CLASSES 11
+
+/**
+ * GST_VP9_MV_OFFSET_BITS:
+ *
+ * Maximum number of bits for decoding motion vectors
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_MV_OFFSET_BITS 10
+
+/**
+ * GST_VP9_CLASS0_SIZE:
+ *
+ * Number of values for mv_classO_bit
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_CLASS0_SIZE 2
+
+/**
+ * GST_VP9_MV_FR_SIZE:
+ *
+ * Number of values that can be decoded for mv_fr
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_MV_FR_SIZE 4
+
+/**
+ * GST_VP9_TX_MODES:
+ *
+ * Number of values for tx_mode
+ *
+ * Since: 1.30
+ *
+ */
+#define GST_VP9_TX_MODES 5
+
+/**
+ * GstVp9TxMode:
+ * @GST_VP9_TX_MODE_ONLY_4x4: Only 4x4
+ * @GST_VP9_TX_MODE_ALLOW_8x8: Allow 8x8
+ * @GST_VP9_TX_MODE_ALLOW_16x16: Allow 16x16
+ * @GST_VP9_TX_MODE_ALLOW_32x32: Allow 32x32
+ * @GST_VP9_TX_MODE_SELECT: The choice is specified explicitly for each block
+ *
+ * TxMode: Specifies how the transform size is determined
+ *
+ * Since: 1.30
+ */
+typedef enum
+{
+  GST_VP9_TX_MODE_ONLY_4x4 = 0,
+  GST_VP9_TX_MODE_ALLOW_8x8 = 1,
+  GST_VP9_TX_MODE_ALLOW_16x16 = 2,
+  GST_VP9_TX_MODE_ALLOW_32x32 = 3,
+  GST_VP9_TX_MODE_SELECT = 4,
+
+} GstVp9TxMode;
+
+/**
+ * GstVp9ReferenceMode:
+ * @GST_VP9_REFERENCE_MODE_SINGLE_REFERENCE: Indicates that all the inter blocks use only a single reference frame
+ * @GST_VP9_REFERENCE_MODE_COMPOUND_REFERENCE: Requires all the inter blocks to use compound mode
+ * @GST_VP9_REFERENCE_MODE_SELECT: Allows each individual inter block to select between single and compound prediction modes
+ *
+ * Reference modes: Specify the type of inter prediction to be used
+ *
+ * Since: 1.30
+ */
+typedef enum
+{
+  GST_VP9_REFERENCE_MODE_SINGLE_REFERENCE = 0,
+  GST_VP9_REFERENCE_MODE_COMPOUND_REFERENCE = 1,
+  GST_VP9_REFERENCE_MODE_SELECT = 2,
+} GstVp9ReferenceMode;
+
+/**
+ * GstVp9TxSize:
+ * @GST_VP9_TX_4x4: 4x4
+ * @GST_VP9_TX_8x8: 8x8
+ * @GST_VP9_TX_16x16: 16x16
+ * @GST_VP9_TX_32x32: 32x32
+ *
+ * TxSize: Specifies the transform size
+ *
+ * Since: 1.30
+ */
+typedef enum
+{
+  GST_VP9_TX_4x4 = 0,
+  GST_VP9_TX_8x8 = 1,
+  GST_VP9_TX_16x16 = 2,
+  GST_VP9_TX_32x32 = 3,
+} GstVp9TxSize;
+
+/**
+ * GstVp9LoopFilterParams:
+ * @loop_filter_level: indicates the loop filter strength
+ * @loop_filter_sharpness: indicates the sharpness level
+ * @loop_filter_delta_enabled: equal to 1 means that the filter level depends
+ *   on the mode and reference frame used to predict a block
+ * @loop_filter_delta_update: equal to 1 means that the bitstream contains
+ *   additional syntax elements that specify which mode and reference frame
+ *   deltas are to be updated
+ * @update_ref_delta: equal to 1 means that the bitstream contains the syntax
+ *   element loop_filter_ref_delta
+ * @loop_filter_ref_deltas: contains the adjustment needed for the filter level
+ *   based on the chosen reference frame
+ * @update_mode_delta: equal to 1 means that the bitstream contains the syntax
+ *   element loop_filter_mode_deltas
+ * @loop_filter_mode_deltas: contains the adjustment needed for the filter level
+ *   based on the chosen mode
+ *
+ * Loop filter params. See "6.2.8 Loop filter params syntax" and
+ * "7.2.8 Loop filter semantics".
+ *
+ * If syntax elements for @update_ref_delta
+ * and/or @loop_filter_mode_deltas are not present in bitstream,
+ * parser will fill @loop_filter_ref_deltas and @loop_filter_mode_deltas values
+ * by using previously parsed values.
+ *
+ * Since: 1.30
+ */
+struct _GstVp9LoopFilterParams
+{
+  guint8 loop_filter_level;
+  guint8 loop_filter_sharpness;
+  guint8 loop_filter_delta_enabled;
+  guint8 loop_filter_delta_update;
+
+  guint8 update_ref_delta[GST_VP9_MAX_REF_LF_DELTAS];
+  gint8 loop_filter_ref_deltas[GST_VP9_MAX_REF_LF_DELTAS];
+
+  guint8 update_mode_delta[GST_VP9_MAX_MODE_LF_DELTAS];
+  gint8 loop_filter_mode_deltas[GST_VP9_MAX_MODE_LF_DELTAS];
+};
+
+/**
+ * GstVp9QuantizationParams:
+ * @base_q_idx: indicates the base frame qindex. This is used for Y AC
+ *   coefficients and as the base value for the other quantizers
+ * @delta_q_y_dc: indicates the Y DC quantizer relative to base_q_idx
+ * @delta_q_uv_dc: indicates the UV DC quantizer relative to base_q_idx
+ * @delta_q_uv_ac: indicates the UV AC quantizer relative to base_q_idx
+ *
+ * Since: 1.30
+ */
+struct _GstVp9QuantizationParams
+{
+  guint8 base_q_idx;
+  gint8 delta_q_y_dc;
+  gint8 delta_q_uv_dc;
+  gint8 delta_q_uv_ac;
+};
+
+/**
+ * GstVp9SegmentationParams:
+ * @segmentation_enabled: equal to 1 indicates that this frame makes use of the
+ *   segmentation tool
+ * @segmentation_update_map: equal to 1 indicates that the segmentation map
+ *   should be updated during the decoding of this frame
+ * @segmentation_tree_probs: specify the probability values to be used when
+ *   decoding segment_id
+ * @segmentation_pred_prob: specify the probability values to be used when
+ *    decoding seg_id_predicted
+ * @segmentation_temporal_update: equal to 1 indicates that the updates to
+ *   the segmentation map are coded relative to the existing segmentation map
+ * @segmentation_update_data: equal to 1 indicates that new parameters are
+ *   about to be specified for each segment
+ * @segmentation_abs_or_delta_update: equal to 0 indicates that the segmentation
+ *   parameters represent adjustments relative to the standard values.
+ *   equal to 1 indicates that the segmentation parameters represent the actual
+ *   values to be used
+ * @feature_enabled: indicates whether feature is enabled or not
+ * @feature_data: segmentation feature data
+ *
+ * See "6.2.11 Segmentation params syntax" and
+ * "7.2.10 Segmentation params syntax". When @segmentation_update_data is equal
+ * to zero, parser will fill @feature_enabled and by @feature_data
+ * using previously parsed values.
+ *
+ * Since: 1.30
+ */
+struct _GstVp9SegmentationParams
+{
+  guint8 segmentation_enabled;
+  guint8 segmentation_update_map;
+  guint8 segmentation_tree_probs[GST_VP9_SEG_TREE_PROBS];
+  guint8 segmentation_pred_prob[GST_VP9_PREDICTION_PROBS];
+  guint8 segmentation_temporal_update;
+
+  guint8 segmentation_update_data;
+  guint8 segmentation_abs_or_delta_update;
+
+  guint8 feature_enabled[GST_VP9_MAX_SEGMENTS][GST_VP9_SEG_LVL_MAX];
+  gint16 feature_data[GST_VP9_MAX_SEGMENTS][GST_VP9_SEG_LVL_MAX];
+};
+
+/**
+ * GstVp9MvDeltaProbs:
+ *
+ * Stores motion vectors probabilities updates. This is from the spec
+ * and can be used as a binary.
+ *
+ * Since: 1.30
+ */
+struct _GstVp9MvDeltaProbs
+{
+  /*< private >*/
+  guint8 joint[GST_VP9_MV_JOINTS - 1];
+  guint8 sign[2];
+  guint8 klass[2][GST_VP9_MV_CLASSES - 1];
+  guint8 class0_bit[2];
+  guint8 bits[2][GST_VP9_MV_OFFSET_BITS];
+  guint8 class0_fr[2][GST_VP9_CLASS0_SIZE][GST_VP9_MV_FR_SIZE - 1];
+  guint8 fr[2][GST_VP9_MV_FR_SIZE - 1];
+  guint8 class0_hp[2];
+  guint8 hp[2];
+};
+
+
+/**
+ * GstVp9DeltaProbabilities:
+ *
+ * Stores probabilities updates. This is from the spec
+ * and can be used as a binary.
+ *
+ * Since: 1.30
+ */
+struct _GstVp9DeltaProbabilities
+{
+  /*< private >*/
+  guint8 tx_probs_8x8[GST_VP9_TX_SIZE_CONTEXTS][GST_VP9_TX_SIZES - 3];
+  guint8 tx_probs_16x16[GST_VP9_TX_SIZE_CONTEXTS][GST_VP9_TX_SIZES - 2];
+  guint8 tx_probs_32x32[GST_VP9_TX_SIZE_CONTEXTS][GST_VP9_TX_SIZES - 1];
+  guint8 coef[4][2][2][6][6][3];
+  guint8 skip[GST_VP9_SKIP_CONTEXTS];
+  guint8 inter_mode[GST_VP9_INTER_MODE_CONTEXTS][GST_VP9_INTER_MODES - 1];
+    guint8
+      interp_filter[GST_VP9_INTERP_FILTER_CONTEXTS][GST_VP9_SWITCHABLE_FILTERS
+      - 1];
+  guint8 is_inter[GST_VP9_IS_INTER_CONTEXTS];
+  guint8 comp_mode[GST_VP9_COMP_MODE_CONTEXTS];
+  guint8 single_ref[GST_VP9_REF_CONTEXTS][2];
+  guint8 comp_ref[GST_VP9_REF_CONTEXTS];
+  guint8 y_mode[GST_VP9_BLOCK_SIZE_GROUPS][GST_VP9_INTRA_MODES - 1];
+  guint8 partition[GST_VP9_PARTITION_CONTEXTS][GST_VP9_PARTITION_TYPES - 1];
+  GstVp9MvDeltaProbs mv;
+};
+
+
+/**
+ * GstVp9FrameHeader:
+ * @profile: encoded profile
+ * @bit_depth: encoded bit depth
+ * @subsampling_x: specify the chroma subsampling format for x coordinate
+ * @subsampling_y: specify the chroma subsampling format for y coordinate
+ * @color_space: specifies the color space of the stream
+ * @color_range: specifies the black level and range of the luma and chroma
+ *   signals
+ * @show_existing_frame: equal to 1, indicates the frame indexed by
+ *   frame_to_show_map_idx is to be displayed
+ * @frame_to_show_map_idx: specifies the frame to be displayed.
+ *   It is only available if show_existing_frame is 1
+ * @frame_type: equal to 0 indicates that the current frame is a key frame
+ * @show_frame: indicate whether it is a displayable frame or not
+ * @error_resilient_mode: equal to 1 indicates that error resilient mode is
+ *   enabled
+ * @width: coded frame width
+ * @height: coded frame height
+ * @render_and_frame_size_different: equal to 0 means that the render width and
+ *   height are inferred from the frame width and height
+ * @render_width: render width of the frame
+ * @render_height: render width of the frame
+ * @intra_only: equal to 1 indicates that the frame is an intra-only frame
+ * @reset_frame_context: specifies whether the frame context should be reset to
+ *   default values
+ * @refresh_frame_flags: contains a bitmask that specifies which reference frame
+ *   slots will be updated with the current frame after it is decoded
+ * @ref_frame_idx: specifies which reference frames are used by inter frames
+ * @ref_frame_sign_bias: specifies the intended direction of the motion vector
+ *   in time for each reference frame. A sign bias equal to 0 indicates that
+ *   the reference frame is a backwards reference
+ * @allow_high_precision_mv: equal to 0 specifies that motion vectors are
+ *   specified to quarter pel precision
+ * @interpolation_filter: specifies the filter selection used for performing
+ *   inter prediction
+ * @refresh_frame_context: equal to 1 indicates that the probabilities computed
+ *   for this frame
+ * @frame_parallel_decoding_mode: equal to 1 indicates that parallel decoding
+ *   mode is enabled
+ * @frame_context_idx: indicates the frame context to use
+ * @loop_filter_params: a #GstVp9LoopFilterParams
+ * @quantization_params: a #GstVp9QuantizationParams
+ * @segmentation_params: a #GstVp9SegmentationParams
+ * @tile_cols_log2: specifies the base 2 logarithm of the width of each tile
+ * @tile_rows_log2: specifies the base 2 logarithm of the height of each tile
+ * @tx_mode: specifies how the transform size is determined
+ * @reference_mode: is a derived syntax element that specifies the type of
+ *   inter prediction to be used
+ * @delta_probabilities: modification to the probabilities encoded in the
+ *   bitstream
+ * @lossless_flag: lossless mode decode
+ * @frame_header_length_in_bytes: length of uncompressed header
+ *
+ * Since: 1.30
+ */
+struct _GstVp9FrameHeader
+{
+  guint8 profile;
+  guint8 bit_depth;
+  guint8 subsampling_x;
+  guint8 subsampling_y;
+  guint8 color_space;
+  guint8 color_range;
+  guint8 show_existing_frame;
+  guint8 frame_to_show_map_idx;
+  guint8 frame_type;
+  guint8 show_frame;
+  guint8 error_resilient_mode;
+  guint32 width;
+  guint32 height;
+  guint8 render_and_frame_size_different;
+  guint32 render_width;
+  guint32 render_height;
+  guint8 intra_only;
+  guint8 reset_frame_context;
+  guint8 refresh_frame_flags;
+  guint8 ref_frame_idx[GST_VP9_REFS_PER_FRAME];
+  guint8 ref_frame_sign_bias[4];
+  guint8 allow_high_precision_mv;
+  guint8 interpolation_filter;
+
+  guint8 refresh_frame_context;
+  guint8 frame_parallel_decoding_mode;
+  guint8 frame_context_idx;
+
+  GstVp9LoopFilterParams loop_filter_params;
+  GstVp9QuantizationParams quantization_params;
+  GstVp9SegmentationParams segmentation_params;
+
+  guint8 tile_cols_log2;
+  guint8 tile_rows_log2;
+
+  guint16 header_size_in_bytes;
+
+  /* compressed header */
+  GstVp9TxMode tx_mode;
+  GstVp9ReferenceMode reference_mode;
+  GstVp9DeltaProbabilities delta_probabilities;
+
+  /* calculated values */
+  guint8 lossless_flag;
+  guint32 frame_header_length_in_bytes;
+};
+
+/**
+ * GstVp9SuperframeInfo:
+ * @bytes_per_framesize: indicates the number of bytes needed to code each frame size
+ * @frames_in_superframe: indicates the number of frames within this superframe
+ * @frame_sizes: specifies the size in bytes of frame number i (zero indexed) within this superframe
+ * @superframe_index_size: indicates the total size of the superframe_index
+ *
+ * Superframe info
+ *
+ * Since: 1.30
+ */
+struct _GstVp9SuperframeInfo
+{
+  guint8 bytes_per_framesize;
+  guint8 frames_in_superframe;
+  guint32 frame_sizes[GST_VP9_MAX_FRAMES_IN_SUPERFRAME];
+  guint32 superframe_index_size;
+};
+
+/**
  * GstVp9Parser:
- * @priv: GstVp9ParserPrivate struct to keep track of state variables
- * @subsampling_x: horizontal subsampling
- * @subsampling_y: vertical subsampling
- * @bit_depth: bit depth of the stream
- * @color_space: color space standard
- * @color_range: color range standard
- * @mb_segment_tree_probs: decoding tree probabilities
- * @segment_pred_probs: segment prediction probabiilties
- * @segmentation: Segmentation info
  *
- * Parser context that needs to be live across frames
+ * Opaque VP9 parser struct.
+ * The size of this object and member variables are not API
  *
- * Since: 1.8
+ * Since: 1.30
  */
 struct _GstVp9Parser
 {
-#ifndef GST_REMOVE_DEPRECATED
-  void *priv;          /* unused, kept around for ABI compatibility */
-#endif
+  /*< private >*/
+  guint8 bit_depth;
+  guint8 subsampling_x;
+  guint8 subsampling_y;
+  guint8 color_space;
+  guint8 color_range;
 
-  gint subsampling_x;
-  gint subsampling_y;
-  guint bit_depth;
-  guint color_space;
-  guint color_range;
+  guint mi_cols;
+  guint mi_rows;
+  guint sb64_cols;
+  guint sb64_rows;
 
-  guint8 mb_segment_tree_probs[GST_VP9_SEG_TREE_PROBS];
-  guint8 segment_pred_probs[GST_VP9_PREDICTION_PROBS];
-  GstVp9Segmentation segmentation[GST_VP9_MAX_SEGMENTS];
+  GstVp9LoopFilterParams loop_filter_params;
+  GstVp9SegmentationParams segmentation_params;
+
+  struct {
+    /*< private >*/
+    guint32 width;
+    guint32 height;
+  } reference[GST_VP9_REF_FRAMES];
 };
 
 GST_CODEC_PARSERS_API
-GstVp9Parser *     gst_vp9_parser_new (void);
+GstVp9Parser *          gst_vp9_parser_new (void);
 
 GST_CODEC_PARSERS_API
-GstVp9ParserResult gst_vp9_parser_parse_frame_header (GstVp9Parser* parser, GstVp9FrameHdr * frame_hdr, const guint8 * data, gsize size);
+void                    gst_vp9_parser_free (GstVp9Parser * parser);
 
 GST_CODEC_PARSERS_API
-GstVp9ParserResult gst_vp9_parser_parse_superframe_info (GstVp9Parser* parser, GstVp9SuperframeInfo * superframe_info, const guint8 * data, gsize size);
+GstVp9ParserResult      gst_vp9_parser_parse_compressed_frame_header (GstVp9Parser * parser,
+                                                                      GstVp9FrameHeader * header,
+								      const guint8 * data,
+								      gsize size);
 
 GST_CODEC_PARSERS_API
-void               gst_vp9_parser_free (GstVp9Parser * parser);
+GstVp9ParserResult      gst_vp9_parser_parse_uncompressed_frame_header (GstVp9Parser * parser,
+                                                                        GstVp9FrameHeader * header,
+									const guint8 * data,
+									gsize size);
+
+/* Util methods */
+GST_CODEC_PARSERS_API
+gboolean               gst_vp9_seg_feature_active (const GstVp9SegmentationParams * params,
+                                                   guint8 segment_id,
+						   guint8 feature);
+
+GST_CODEC_PARSERS_API
+guint8                 gst_vp9_get_qindex (const GstVp9SegmentationParams * segmentation_params,
+                                           const GstVp9QuantizationParams * quantization_params,
+					   guint8 segment_id);
+
+GST_CODEC_PARSERS_API
+gint16                 gst_vp9_get_dc_quant (guint8 qindex, gint8 delta_q_dc, guint8 bit_depth);
+
+GST_CODEC_PARSERS_API
+gint16                 gst_vp9_get_ac_quant (guint8 qindex, gint8 delta_q_ac, guint8 bit_depth);
+
+GST_CODEC_PARSERS_API
+GstVp9ParserResult     gst_vp9_parser_parse_superframe_info (GstVp9Parser * parser,
+                                                             GstVp9SuperframeInfo * superframe_info, 
+							     const guint8 * data,
+							     gsize size);
 
 G_END_DECLS
-
-#endif /* GST_VP9_PARSER_H */
+#endif /* __GST_VP9_PARSER_H__ */

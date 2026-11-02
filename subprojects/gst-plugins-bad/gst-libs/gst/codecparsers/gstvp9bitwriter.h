@@ -46,7 +46,7 @@ typedef enum
 } GstVp9BitWriterResult;
 
 GST_CODEC_PARSERS_API
-GstVp9BitWriterResult     gst_vp9_bit_writer_frame_header    (const GstVp9FrameHdr * frame_hdr,
+GstVp9BitWriterResult     gst_vp9_bit_writer_frame_header    (const GstVp9FrameHeader * frame_hdr,
                                                               guint8 * data,
                                                               guint * size);
 GST_CODEC_PARSERS_API

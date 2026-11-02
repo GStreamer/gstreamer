@@ -188,20 +188,22 @@ GST_START_TEST (test_vp9_parse_truncated_frame_header)
   const guint8 tc_sync_code[] = { 0x96 };
   const guint8 tc_show_existing[] = { 0xB4 };
   GstVp9Parser *parser;
-  GstVp9FrameHdr frame_hdr;
+  GstVp9FrameHeader frame_hdr;
 
   parser = gst_vp9_parser_new ();
 
-  assert_equals_int (gst_vp9_parser_parse_frame_header (parser, &frame_hdr,
-          tc_sync_code, sizeof (tc_sync_code)), GST_VP9_PARSER_ERROR);
-  assert_equals_int (gst_vp9_parser_parse_frame_header (parser, &frame_hdr,
-          tc_show_existing, sizeof (tc_show_existing)), GST_VP9_PARSER_ERROR);
+  assert_equals_int (gst_vp9_parser_parse_uncompressed_frame_header (parser,
+          &frame_hdr, tc_sync_code, sizeof (tc_sync_code)),
+      GST_VP9_PARSER_BROKEN_DATA);
+  assert_equals_int (gst_vp9_parser_parse_uncompressed_frame_header (parser,
+          &frame_hdr, tc_show_existing, sizeof (tc_show_existing)),
+      GST_VP9_PARSER_BROKEN_DATA);
 
   /* Truncations of vp9_frame_data shorter than its complete frame header
    * (15 bytes) must be rejected instead of reading past the end. */
   for (gsize size = 1; size < 15; size++) {
-    assert_equals_int (gst_vp9_parser_parse_frame_header (parser, &frame_hdr,
-            vp9_frame_data, size), GST_VP9_PARSER_ERROR);
+    assert_equals_int (gst_vp9_parser_parse_uncompressed_frame_header (parser,
+            &frame_hdr, vp9_frame_data, size), GST_VP9_PARSER_BROKEN_DATA);
   }
 
   gst_vp9_parser_free (parser);

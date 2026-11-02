@@ -17172,11 +17172,51 @@ by this constant to have the actual value.</doc>
       <member name="undefined" value="4" c:identifier="GST_VP9_PROFILE_UNDEFINED">
       </member>
     </enumeration>
+    <constant name="VP9_BLOCK_SIZE_GROUPS" value="4" c:type="GST_VP9_BLOCK_SIZE_GROUPS" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of contexts when decoding intra_mode</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_CLASS0_SIZE" value="2" c:type="GST_VP9_CLASS0_SIZE" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of values for mv_classO_bit</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_COMP_MODE_CONTEXTS" value="5" c:type="GST_VP9_COMP_MODE_CONTEXTS" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of contexts for comp_mode</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
     <constant name="VP9_FRAME_CONTEXTS_LOG2" value="2" c:type="GST_VP9_FRAME_CONTEXTS_LOG2">
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <type name="gint" c:type="gint"/>
     </constant>
     <constant name="VP9_FRAME_MARKER" value="2" c:type="GST_VP9_FRAME_MARKER">
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_INTERP_FILTER_CONTEXTS" value="4" c:type="GST_VP9_INTERP_FILTER_CONTEXTS" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of contexts for interp_filter</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_INTER_MODES" value="4" c:type="GST_VP9_INTER_MODES" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of values for inter_mode</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_INTER_MODE_CONTEXTS" value="7" c:type="GST_VP9_INTER_MODE_CONTEXTS" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of contexts for inter_mode</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_INTRA_MODES" value="10" c:type="GST_VP9_INTRA_MODES" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of values for intra_mode</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_IS_INTER_CONTEXTS" value="4" c:type="GST_VP9_IS_INTER_CONTEXTS" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of contexts for interp_filter</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <type name="gint" c:type="gint"/>
     </constant>
@@ -17208,11 +17248,46 @@ by this constant to have the actual value.</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <type name="gint" c:type="gint"/>
     </constant>
+    <constant name="VP9_MV_CLASSES" value="11" c:type="GST_VP9_MV_CLASSES" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of values for mv_class</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_MV_FR_SIZE" value="4" c:type="GST_VP9_MV_FR_SIZE" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of values that can be decoded for mv_fr</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_MV_JOINTS" value="4" c:type="GST_VP9_MV_JOINTS" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of values for partition</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_MV_OFFSET_BITS" value="10" c:type="GST_VP9_MV_OFFSET_BITS" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Maximum number of bits for decoding motion vectors</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_PARTITION_CONTEXTS" value="16" c:type="GST_VP9_PARTITION_CONTEXTS" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of contexts when decoding partition</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_PARTITION_TYPES" value="4" c:type="GST_VP9_PARTITION_TYPES" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of values for partition</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
     <constant name="VP9_PREDICTION_PROBS" value="3" c:type="GST_VP9_PREDICTION_PROBS">
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <type name="gint" c:type="gint"/>
     </constant>
     <constant name="VP9_REFS_PER_FRAME" value="3" c:type="GST_VP9_REFS_PER_FRAME">
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_REF_CONTEXTS" value="5" c:type="GST_VP9_REF_CONTEXTS" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of contexts for single_ref and comp_ref</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <type name="gint" c:type="gint"/>
     </constant>
@@ -17232,7 +17307,37 @@ by this constant to have the actual value.</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <type name="gint" c:type="gint"/>
     </constant>
+    <constant name="VP9_SEG_LVL_ALT_L" value="1" c:type="GST_VP9_SEG_LVL_ALT_L" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Index for loop filter segment feature</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_SEG_LVL_ALT_Q" value="0" c:type="GST_VP9_SEG_LVL_ALT_Q" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Index for quantizer segment feature</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_SEG_LVL_MAX" value="4" c:type="GST_VP9_SEG_LVL_MAX" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of segment features</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_SEG_LVL_REF_FRAME" value="2" c:type="GST_VP9_SEG_LVL_REF_FRAME" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Index for reference frame segment feature</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_SEG_SEG_LVL_SKIP" value="3" c:type="GST_VP9_SEG_SEG_LVL_SKIP" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Index for skip segment feature</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
     <constant name="VP9_SEG_TREE_PROBS" value="-1" c:type="GST_VP9_SEG_TREE_PROBS">
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_SKIP_CONTEXTS" value="3" c:type="GST_VP9_SKIP_CONTEXTS" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of contexts for decoding skip</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <type name="gint" c:type="gint"/>
     </constant>
@@ -17240,7 +17345,27 @@ by this constant to have the actual value.</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <type name="gint" c:type="gint"/>
     </constant>
+    <constant name="VP9_SWITCHABLE_FILTERS" value="3" c:type="GST_VP9_SWITCHABLE_FILTERS" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of contexts for interp_filter</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
     <constant name="VP9_SYNC_CODE" value="4817730" c:type="GST_VP9_SYNC_CODE">
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_TX_MODES" value="5" c:type="GST_VP9_TX_MODES" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of values for tx_mode</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_TX_SIZES" value="4" c:type="GST_VP9_TX_SIZES" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of values for tx_size</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <type name="gint" c:type="gint"/>
+    </constant>
+    <constant name="VP9_TX_SIZE_CONTEXTS" value="2" c:type="GST_VP9_TX_SIZE_CONTEXTS" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Number of contexts for transform size</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <type name="gint" c:type="gint"/>
     </constant>
@@ -17773,7 +17898,7 @@ they are reset to their default values on key frame.</doc>
         </array>
       </field>
     </record>
-    <enumeration name="Vp9BitDepth" version="1.8" c:type="GstVp9BitDepth">
+    <enumeration name="Vp9BitDepth" version="1.30" c:type="GstVp9BitDepth">
       <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Bit depths of encoded frames</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <member name="8" value="8" c:identifier="GST_VP9_BIT_DEPTH_8">
@@ -17786,7 +17911,7 @@ they are reset to their default values on key frame.</doc>
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Bit depth is 12</doc>
       </member>
     </enumeration>
-    <enumeration name="Vp9ColorRange" version="1.8" c:type="GstVp9ColorRange">
+    <enumeration name="Vp9ColorRange" version="1.30" c:type="GstVp9ColorRange">
       <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Possible color value ranges</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <member name="limited" value="0" c:identifier="GST_VP9_CR_LIMITED">
@@ -17796,7 +17921,7 @@ they are reset to their default values on key frame.</doc>
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Full range for Y,U and V [0-255]</doc>
       </member>
     </enumeration>
-    <enumeration name="Vp9ColorSpace" version="1.8" c:type="GstVp9ColorSpace">
+    <enumeration name="Vp9ColorSpace" version="1.30" c:type="GstVp9ColorSpace">
       <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Supported ColorSpace standards</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <member name="unknown" value="0" c:identifier="GST_VP9_CS_UNKNOWN">
@@ -17823,131 +17948,249 @@ they are reset to their default values on key frame.</doc>
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">sRGB</doc>
       </member>
     </enumeration>
-    <record name="Vp9FrameHdr" c:type="GstVp9FrameHdr" version="1.8">
-      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Frame header</doc>
+    <record name="Vp9DeltaProbabilities" c:type="GstVp9DeltaProbabilities" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Stores probabilities updates. This is from the spec
+and can be used as a binary.</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <field name="tx_probs_8x8" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="2">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="tx_probs_16x16" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="4">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="tx_probs_32x32" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="6">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="coef" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="1728">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="skip" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="3">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="inter_mode" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="21">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="interp_filter" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="8">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="is_inter" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="4">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="comp_mode" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="5">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="single_ref" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="10">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="comp_ref" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="5">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="y_mode" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="36">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="partition" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="48">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="mv" readable="0" private="1">
+        <type name="Vp9MvDeltaProbs" c:type="GstVp9MvDeltaProbs"/>
+      </field>
+    </record>
+    <record name="Vp9FrameHeader" c:type="GstVp9FrameHeader" version="1.30">
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <field name="profile" writable="1">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">encoded profile</doc>
-        <type name="guint" c:type="guint"/>
-      </field>
-      <field name="show_existing_frame" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">display already decoded frame instead of doing the decoding</doc>
         <type name="guint8" c:type="guint8"/>
       </field>
-      <field name="frame_to_show" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">which frame to show if show_existing_frame is true</doc>
-        <type name="gint" c:type="gint"/>
+      <field name="bit_depth" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">encoded bit depth</doc>
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="subsampling_x" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specify the chroma subsampling format for x coordinate</doc>
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="subsampling_y" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specify the chroma subsampling format for y coordinate</doc>
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="color_space" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specifies the color space of the stream</doc>
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="color_range" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specifies the black level and range of the luma and chroma
+  signals</doc>
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="show_existing_frame" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 1, indicates the frame indexed by
+  frame_to_show_map_idx is to be displayed</doc>
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="frame_to_show_map_idx" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specifies the frame to be displayed.
+  It is only available if show_existing_frame is 1</doc>
+        <type name="guint8" c:type="guint8"/>
       </field>
       <field name="frame_type" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">frame type</doc>
-        <type name="guint" c:type="guint"/>
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 0 indicates that the current frame is a key frame</doc>
+        <type name="guint8" c:type="guint8"/>
       </field>
       <field name="show_frame" writable="1">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicate whether it is a displayable frame or not</doc>
         <type name="guint8" c:type="guint8"/>
       </field>
       <field name="error_resilient_mode" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">error resilent mode</doc>
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 1 indicates that error resilient mode is
+  enabled</doc>
         <type name="guint8" c:type="guint8"/>
       </field>
       <field name="width" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">frame width</doc>
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">coded frame width</doc>
         <type name="guint32" c:type="guint32"/>
       </field>
       <field name="height" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">frame height</doc>
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">coded frame height</doc>
         <type name="guint32" c:type="guint32"/>
       </field>
-      <field name="display_size_enabled" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">display size enabled (cropping)</doc>
+      <field name="render_and_frame_size_different" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 0 means that the render width and
+  height are inferred from the frame width and height</doc>
         <type name="guint8" c:type="guint8"/>
       </field>
-      <field name="display_width" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">display width</doc>
+      <field name="render_width" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">render width of the frame</doc>
         <type name="guint32" c:type="guint32"/>
       </field>
-      <field name="display_height" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">display height</doc>
+      <field name="render_height" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">render width of the frame</doc>
         <type name="guint32" c:type="guint32"/>
-      </field>
-      <field name="frame_context_idx" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">frame context index</doc>
-        <type name="guint" c:type="guint"/>
       </field>
       <field name="intra_only" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">intra only frame</doc>
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 1 indicates that the frame is an intra-only frame</doc>
         <type name="guint8" c:type="guint8"/>
       </field>
       <field name="reset_frame_context" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">reset frame context</doc>
-        <type name="gint" c:type="gint"/>
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specifies whether the frame context should be reset to
+  default values</doc>
+        <type name="guint8" c:type="guint8"/>
       </field>
       <field name="refresh_frame_flags" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">refresh reference frame flags</doc>
-        <type name="gint" c:type="gint"/>
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">contains a bitmask that specifies which reference frame
+  slots will be updated with the current frame after it is decoded</doc>
+        <type name="guint8" c:type="guint8"/>
       </field>
-      <field name="ref_frame_indices" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">reference frame index</doc>
+      <field name="ref_frame_idx" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specifies which reference frames are used by inter frames</doc>
         <array zero-terminated="0" fixed-size="3">
-          <type name="gint" c:type="gint"/>
+          <type name="guint8" c:type="guint8"/>
         </array>
       </field>
       <field name="ref_frame_sign_bias" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">sign bias for selecting altref,last and golden frames</doc>
-        <array zero-terminated="0" fixed-size="3">
-          <type name="gint" c:type="gint"/>
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specifies the intended direction of the motion vector
+  in time for each reference frame. A sign bias equal to 0 indicates that
+  the reference frame is a backwards reference</doc>
+        <array zero-terminated="0" fixed-size="4">
+          <type name="guint8" c:type="guint8"/>
         </array>
       </field>
       <field name="allow_high_precision_mv" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">allow hight precision motion vector</doc>
-        <type name="gint" c:type="gint"/>
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 0 specifies that motion vectors are
+  specified to quarter pel precision</doc>
+        <type name="guint8" c:type="guint8"/>
       </field>
-      <field name="mcomp_filter_type" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">interpolation filter type</doc>
+      <field name="interpolation_filter" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specifies the filter selection used for performing
+  inter prediction</doc>
         <type name="guint8" c:type="guint8"/>
       </field>
       <field name="refresh_frame_context" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">refresh frame context indicator</doc>
-        <type name="gint" c:type="gint"/>
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 1 indicates that the probabilities computed
+  for this frame</doc>
+        <type name="guint8" c:type="guint8"/>
       </field>
       <field name="frame_parallel_decoding_mode" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">enable or disable parallel decoding support.</doc>
-        <type name="gint" c:type="gint"/>
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 1 indicates that parallel decoding
+  mode is enabled</doc>
+        <type name="guint8" c:type="guint8"/>
       </field>
-      <field name="loopfilter" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">loopfilter values</doc>
-        <type name="Vp9LoopFilter" c:type="GstVp9LoopFilter"/>
+      <field name="frame_context_idx" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates the frame context to use</doc>
+        <type name="guint8" c:type="guint8"/>
       </field>
-      <field name="quant_indices" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">quantization indices</doc>
-        <type name="Vp9QuantIndices" c:type="GstVp9QuantIndices"/>
+      <field name="loop_filter_params" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">a #GstVp9LoopFilterParams</doc>
+        <type name="Vp9LoopFilterParams" c:type="GstVp9LoopFilterParams"/>
       </field>
-      <field name="segmentation" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">segmentation info</doc>
-        <type name="Vp9SegmentationInfo" c:type="GstVp9SegmentationInfo"/>
+      <field name="quantization_params" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">a #GstVp9QuantizationParams</doc>
+        <type name="Vp9QuantizationParams" c:type="GstVp9QuantizationParams"/>
       </field>
-      <field name="log2_tile_rows" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">tile row indicator</doc>
-        <type name="gint" c:type="gint"/>
+      <field name="segmentation_params" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">a #GstVp9SegmentationParams</doc>
+        <type name="Vp9SegmentationParams" c:type="GstVp9SegmentationParams"/>
       </field>
-      <field name="log2_tile_columns" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">tile column indicator</doc>
-        <type name="gint" c:type="gint"/>
+      <field name="tile_cols_log2" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specifies the base 2 logarithm of the width of each tile</doc>
+        <type name="guint8" c:type="guint8"/>
       </field>
-      <field name="first_partition_size" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">first partition size (after the uncompressed header)</doc>
-        <type name="guint32" c:type="guint32"/>
+      <field name="tile_rows_log2" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specifies the base 2 logarithm of the height of each tile</doc>
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="header_size_in_bytes" writable="1">
+        <type name="guint16" c:type="guint16"/>
+      </field>
+      <field name="tx_mode" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specifies how the transform size is determined</doc>
+        <type name="Vp9TxMode" c:type="GstVp9TxMode"/>
+      </field>
+      <field name="reference_mode" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">is a derived syntax element that specifies the type of
+  inter prediction to be used</doc>
+        <type name="Vp9ReferenceMode" c:type="GstVp9ReferenceMode"/>
+      </field>
+      <field name="delta_probabilities" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">modification to the probabilities encoded in the
+  bitstream</doc>
+        <type name="Vp9DeltaProbabilities" c:type="GstVp9DeltaProbabilities"/>
       </field>
       <field name="lossless_flag" writable="1">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">lossless mode decode</doc>
-        <type name="guint" c:type="guint"/>
+        <type name="guint8" c:type="guint8"/>
       </field>
       <field name="frame_header_length_in_bytes" writable="1">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">length of uncompressed header</doc>
         <type name="guint32" c:type="guint32"/>
       </field>
     </record>
-    <enumeration name="Vp9FrameType" version="1.8" c:type="GstVp9FrameType">
+    <enumeration name="Vp9FrameType" version="1.30" c:type="GstVp9FrameType">
       <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">VP9 frame types</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <member name="key_frame" value="0" c:identifier="GST_VP9_KEY_FRAME">
@@ -17957,7 +18200,7 @@ they are reset to their default values on key frame.</doc>
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Inter frame, both intra and inter blocks</doc>
       </member>
     </enumeration>
-    <enumeration name="Vp9InterpolationFilter" version="1.8" c:type="GstVp9InterpolationFilter">
+    <enumeration name="Vp9InterpolationFilter" version="1.30" c:type="GstVp9InterpolationFilter">
       <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Interpolation Filters Types</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <member name="eighttap" value="0" c:identifier="GST_VP9_INTERPOLATION_FILTER_EIGHTTAP">
@@ -17976,100 +18219,155 @@ they are reset to their default values on key frame.</doc>
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Selectable interpolation filter</doc>
       </member>
     </enumeration>
-    <record name="Vp9LoopFilter" c:type="GstVp9LoopFilter" version="1.8">
-      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Loop filter values</doc>
+    <record name="Vp9LoopFilterParams" c:type="GstVp9LoopFilterParams" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Loop filter params. See "6.2.8 Loop filter params syntax" and
+"7.2.8 Loop filter semantics".
+
+If syntax elements for @update_ref_delta
+and/or @loop_filter_mode_deltas are not present in bitstream,
+parser will fill @loop_filter_ref_deltas and @loop_filter_mode_deltas values
+by using previously parsed values.</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
-      <field name="filter_level" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates loop filter level for the current frame</doc>
-        <type name="gint" c:type="gint"/>
-      </field>
-      <field name="sharpness_level" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates sharpness level for thecurrent frame</doc>
-        <type name="gint" c:type="gint"/>
-      </field>
-      <field name="mode_ref_delta_enabled" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicate if filter adjust is on</doc>
+      <field name="loop_filter_level" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates the loop filter strength</doc>
         <type name="guint8" c:type="guint8"/>
       </field>
-      <field name="mode_ref_delta_update" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates if the delta values used in an
-  adjustment are updated in the current frame</doc>
+      <field name="loop_filter_sharpness" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates the sharpness level</doc>
         <type name="guint8" c:type="guint8"/>
       </field>
-      <field name="update_ref_deltas" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicate which ref deltas are updated</doc>
+      <field name="loop_filter_delta_enabled" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 1 means that the filter level depends
+  on the mode and reference frame used to predict a block</doc>
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="loop_filter_delta_update" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 1 means that the bitstream contains
+  additional syntax elements that specify which mode and reference frame
+  deltas are to be updated</doc>
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="update_ref_delta" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 1 means that the bitstream contains the syntax
+  element loop_filter_ref_delta</doc>
         <array zero-terminated="0" fixed-size="4">
           <type name="guint8" c:type="guint8"/>
         </array>
       </field>
-      <field name="ref_deltas" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Loop filter strength adjustments based on
- frame type (intra, inter)</doc>
+      <field name="loop_filter_ref_deltas" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">contains the adjustment needed for the filter level
+  based on the chosen reference frame</doc>
         <array zero-terminated="0" fixed-size="4">
           <type name="gint8" c:type="gint8"/>
         </array>
       </field>
-      <field name="update_mode_deltas" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicate with mode deltas are updated</doc>
+      <field name="update_mode_delta" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 1 means that the bitstream contains the syntax
+  element loop_filter_mode_deltas</doc>
         <array zero-terminated="0" fixed-size="2">
           <type name="guint8" c:type="guint8"/>
         </array>
       </field>
-      <field name="mode_deltas" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Loop filter strength adjustments based on
-  mode (zero, new mv)</doc>
+      <field name="loop_filter_mode_deltas" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">contains the adjustment needed for the filter level
+  based on the chosen mode</doc>
         <array zero-terminated="0" fixed-size="2">
           <type name="gint8" c:type="gint8"/>
         </array>
       </field>
     </record>
-    <record name="Vp9Parser" c:type="GstVp9Parser" version="1.8">
-      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">For more details about the structures, you can refer to the
-specifications:</doc>
+    <record name="Vp9MvDeltaProbs" c:type="GstVp9MvDeltaProbs" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Stores motion vectors probabilities updates. This is from the spec
+and can be used as a binary.</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
-      <field name="priv" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">GstVp9ParserPrivate struct to keep track of state variables</doc>
-        <type name="gpointer" c:type="void*"/>
-      </field>
-      <field name="subsampling_x" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">horizontal subsampling</doc>
-        <type name="gint" c:type="gint"/>
-      </field>
-      <field name="subsampling_y" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">vertical subsampling</doc>
-        <type name="gint" c:type="gint"/>
-      </field>
-      <field name="bit_depth" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">bit depth of the stream</doc>
-        <type name="guint" c:type="guint"/>
-      </field>
-      <field name="color_space" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">color space standard</doc>
-        <type name="guint" c:type="guint"/>
-      </field>
-      <field name="color_range" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">color range standard</doc>
-        <type name="guint" c:type="guint"/>
-      </field>
-      <field name="mb_segment_tree_probs" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">decoding tree probabilities</doc>
-        <array zero-terminated="0" fixed-size="7">
-          <type name="guint8" c:type="guint8"/>
-        </array>
-      </field>
-      <field name="segment_pred_probs" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">segment prediction probabiilties</doc>
+      <field name="joint" readable="0" private="1">
         <array zero-terminated="0" fixed-size="3">
           <type name="guint8" c:type="guint8"/>
         </array>
       </field>
-      <field name="segmentation" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Segmentation info</doc>
-        <array zero-terminated="0" fixed-size="8">
-          <type name="Vp9Segmentation" c:type="GstVp9Segmentation"/>
+      <field name="sign" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="2">
+          <type name="guint8" c:type="guint8"/>
         </array>
       </field>
-      <method name="free" c:identifier="gst_vp9_parser_free" version="1.8">
+      <field name="klass" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="20">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="class0_bit" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="2">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="bits" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="20">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="class0_fr" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="12">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="fr" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="6">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="class0_hp" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="2">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+      <field name="hp" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="2">
+          <type name="guint8" c:type="guint8"/>
+        </array>
+      </field>
+    </record>
+    <record name="Vp9Parser" c:type="GstVp9Parser" version="1.20">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">This object is used to parse VP9 bitstream header.</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <field name="bit_depth" readable="0" private="1">
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="subsampling_x" readable="0" private="1">
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="subsampling_y" readable="0" private="1">
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="color_space" readable="0" private="1">
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="color_range" readable="0" private="1">
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="mi_cols" readable="0" private="1">
+        <type name="guint" c:type="guint"/>
+      </field>
+      <field name="mi_rows" readable="0" private="1">
+        <type name="guint" c:type="guint"/>
+      </field>
+      <field name="sb64_cols" readable="0" private="1">
+        <type name="guint" c:type="guint"/>
+      </field>
+      <field name="sb64_rows" readable="0" private="1">
+        <type name="guint" c:type="guint"/>
+      </field>
+      <field name="loop_filter_params" readable="0" private="1">
+        <type name="Vp9LoopFilterParams" c:type="GstVp9LoopFilterParams"/>
+      </field>
+      <field name="segmentation_params" readable="0" private="1">
+        <type name="Vp9SegmentationParams" c:type="GstVp9SegmentationParams"/>
+      </field>
+      <field name="reference" readable="0" private="1">
+        <array zero-terminated="0" fixed-size="8">
+          <type name="gpointer" c:type="gpointer"/>
+        </array>
+      </field>
+      <method name="free" c:identifier="gst_vp9_parser_free" version="1.20">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">Frees @parser.</doc>
         <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
         <return-value transfer-ownership="none">
@@ -18082,9 +18380,11 @@ specifications:</doc>
           </instance-parameter>
         </parameters>
       </method>
-      <method name="parse_frame_header" c:identifier="gst_vp9_parser_parse_frame_header" version="1.8">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">Parses the VP9 bitstream contained in @data, and fills in @frame_hdr
-with the information. The @size argument represent the whole frame size.</doc>
+      <method name="parse_compressed_frame_header" c:identifier="gst_vp9_parser_parse_compressed_frame_header" version="1.20">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">Parses the compressed information in the VP9 bitstream contained in @data,
+and fills in @header with the parsed values.
+@data starts at the compressed header and @size is the size of the frame
+data from there to the end of the frame.</doc>
         <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
         <return-value transfer-ownership="none">
           <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">a #GstVp9ParserResult</doc>
@@ -18095,9 +18395,9 @@ with the information. The @size argument represent the whole frame size.</doc>
             <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">The #GstVp9Parser</doc>
             <type name="Vp9Parser" c:type="GstVp9Parser*"/>
           </instance-parameter>
-          <parameter name="frame_hdr" transfer-ownership="none">
-            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">The #GstVp9FrameHdr to fill</doc>
-            <type name="Vp9FrameHdr" c:type="GstVp9FrameHdr*"/>
+          <parameter name="header" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">The #GstVp9FrameHeader to fill</doc>
+            <type name="Vp9FrameHeader" c:type="GstVp9FrameHeader*"/>
           </parameter>
           <parameter name="data" transfer-ownership="none">
             <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">The data to parse</doc>
@@ -18140,7 +18440,34 @@ the frame header is caller's responsibility.</doc>
           </parameter>
         </parameters>
       </method>
-      <function name="new" c:identifier="gst_vp9_parser_new" version="1.8" introspectable="0">
+      <method name="parse_uncompressed_frame_header" c:identifier="gst_vp9_parser_parse_uncompressed_frame_header" version="1.20">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">Parses the VP9 bitstream contained in @data, and fills in @header
+with the information. The @size argument represent the whole frame size.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+        <return-value transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">a #GstVp9ParserResult</doc>
+          <type name="Vp9ParserResult" c:type="GstVp9ParserResult"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="parser" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">The #GstVp9Parser</doc>
+            <type name="Vp9Parser" c:type="GstVp9Parser*"/>
+          </instance-parameter>
+          <parameter name="header" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">The #GstVp9FrameHeader to fill</doc>
+            <type name="Vp9FrameHeader" c:type="GstVp9FrameHeader*"/>
+          </parameter>
+          <parameter name="data" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">The data to parse</doc>
+            <type name="guint8" c:type="const guint8*"/>
+          </parameter>
+          <parameter name="size" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">The size of the @data to parse</doc>
+            <type name="gsize" c:type="gsize"/>
+          </parameter>
+        </parameters>
+      </method>
+      <function name="new" c:identifier="gst_vp9_parser_new" version="1.20" introspectable="0">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">Creates a new #GstVp9Parser. It should be freed with
 gst_vp9_parser_free() after use.</doc>
         <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
@@ -18159,34 +18486,27 @@ gst_vp9_parser_free() after use.</doc>
       <member name="error" value="2" c:identifier="GST_VP9_PARSER_ERROR">
       </member>
     </enumeration>
-    <record name="Vp9QuantIndices" c:type="GstVp9QuantIndices" version="1.8">
-      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Dequantization indices.</doc>
+    <record name="Vp9QuantizationParams" c:type="GstVp9QuantizationParams" version="1.30">
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
-      <field name="y_ac_qi" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates the dequantization table index used for the
-  luma AC coefficients</doc>
+      <field name="base_q_idx" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates the base frame qindex. This is used for Y AC
+  coefficients and as the base value for the other quantizers</doc>
         <type name="guint8" c:type="guint8"/>
       </field>
-      <field name="y_dc_delta" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates the delta value that is added to the
-  baseline index to obtain the luma DC coefficient dequantization
-  index</doc>
+      <field name="delta_q_y_dc" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates the Y DC quantizer relative to base_q_idx</doc>
         <type name="gint8" c:type="gint8"/>
       </field>
-      <field name="uv_dc_delta" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates the delta value that is added to the
-  baseline index to obtain the chroma DC coefficient dequantization
-  index</doc>
+      <field name="delta_q_uv_dc" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates the UV DC quantizer relative to base_q_idx</doc>
         <type name="gint8" c:type="gint8"/>
       </field>
-      <field name="uv_ac_delta" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates the delta value that is added to the
-  baseline index to obtain the chroma AC coefficient dequantization
-  index</doc>
+      <field name="delta_q_uv_ac" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates the UV AC quantizer relative to base_q_idx</doc>
         <type name="gint8" c:type="gint8"/>
       </field>
     </record>
-    <enumeration name="Vp9RefFrameType" version="1.8" c:type="GstVp9RefFrameType">
+    <enumeration name="Vp9RefFrameType" version="1.30" c:type="GstVp9RefFrameType">
       <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Reference Frame types</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <member name="intra" value="0" c:identifier="GST_VP9_REF_FRAME_INTRA">
@@ -18204,7 +18524,20 @@ gst_vp9_parser_free() after use.</doc>
       <member name="max" value="4" c:identifier="GST_VP9_REF_FRAME_MAX">
       </member>
     </enumeration>
-    <record name="Vp9Segmentation" c:type="GstVp9Segmentation" version="1.8">
+    <enumeration name="Vp9ReferenceMode" version="1.30" c:type="GstVp9ReferenceMode">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Reference modes: Specify the type of inter prediction to be used</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <member name="single_reference" value="0" c:identifier="GST_VP9_REFERENCE_MODE_SINGLE_REFERENCE">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Indicates that all the inter blocks use only a single reference frame</doc>
+      </member>
+      <member name="compound_reference" value="1" c:identifier="GST_VP9_REFERENCE_MODE_COMPOUND_REFERENCE">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Requires all the inter blocks to use compound mode</doc>
+      </member>
+      <member name="select" value="2" c:identifier="GST_VP9_REFERENCE_MODE_SELECT">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Allows each individual inter block to select between single and compound prediction modes</doc>
+      </member>
+    </enumeration>
+    <record name="Vp9Segmentation" c:type="GstVp9Segmentation" version="1.30">
       <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Segmentation info kept across multiple frames</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <field name="filter_level" writable="1">
@@ -18243,104 +18576,76 @@ gst_vp9_parser_free() after use.</doc>
         <type name="guint8" c:type="guint8"/>
       </field>
     </record>
-    <record name="Vp9SegmentationInfo" c:type="GstVp9SegmentationInfo" version="1.8">
-      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Segmentation info</doc>
+    <record name="Vp9SegmentationParams" c:type="GstVp9SegmentationParams" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">See "6.2.11 Segmentation params syntax" and
+"7.2.10 Segmentation params syntax". When @segmentation_update_data is equal
+to zero, parser will fill @feature_enabled and by @feature_data
+using previously parsed values.</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
-      <field name="enabled" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">enables the segmentation feature for the current frame</doc>
+      <field name="segmentation_enabled" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 1 indicates that this frame makes use of the
+  segmentation tool</doc>
         <type name="guint8" c:type="guint8"/>
       </field>
-      <field name="update_map" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">determines if segmentation is updated in the current frame</doc>
+      <field name="segmentation_update_map" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 1 indicates that the segmentation map
+  should be updated during the decoding of this frame</doc>
         <type name="guint8" c:type="guint8"/>
       </field>
-      <field name="update_tree_probs" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">determines if tree probabilities updated or not</doc>
+      <field name="segmentation_tree_probs" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specify the probability values to be used when
+  decoding segment_id</doc>
         <array zero-terminated="0" fixed-size="7">
           <type name="guint8" c:type="guint8"/>
         </array>
       </field>
-      <field name="tree_probs" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">segment tree probabilities</doc>
-        <array zero-terminated="0" fixed-size="7">
-          <type name="guint8" c:type="guint8"/>
-        </array>
-      </field>
-      <field name="update_pred_probs" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">determines if prediction probabilities updated or not</doc>
+      <field name="segmentation_pred_prob" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specify the probability values to be used when
+   decoding seg_id_predicted</doc>
         <array zero-terminated="0" fixed-size="3">
           <type name="guint8" c:type="guint8"/>
         </array>
       </field>
-      <field name="pred_probs" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">prediction probabilities</doc>
-        <array zero-terminated="0" fixed-size="3">
+      <field name="segmentation_temporal_update" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 1 indicates that the updates to
+  the segmentation map are coded relative to the existing segmentation map</doc>
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="segmentation_update_data" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 1 indicates that new parameters are
+  about to be specified for each segment</doc>
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="segmentation_abs_or_delta_update" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">equal to 0 indicates that the segmentation
+  parameters represent adjustments relative to the standard values.
+  equal to 1 indicates that the segmentation parameters represent the actual
+  values to be used</doc>
+        <type name="guint8" c:type="guint8"/>
+      </field>
+      <field name="feature_enabled" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates whether feature is enabled or not</doc>
+        <array zero-terminated="0" fixed-size="32">
           <type name="guint8" c:type="guint8"/>
         </array>
       </field>
-      <field name="abs_delta" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">interpretation of segment data values</doc>
-        <type name="guint8" c:type="guint8"/>
-      </field>
-      <field name="temporal_update" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">type of map update</doc>
-        <type name="guint8" c:type="guint8"/>
-      </field>
-      <field name="update_data" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates if the segment feature data
-  is updated in the current frame</doc>
-        <type name="guint8" c:type="guint8"/>
-      </field>
-      <field name="data" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">segment feature data</doc>
-        <array zero-terminated="0" fixed-size="8">
-          <type name="Vp9SegmentationInfoData" c:type="GstVp9SegmentationInfoData"/>
+      <field name="feature_data" writable="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">segmentation feature data</doc>
+        <array zero-terminated="0" fixed-size="32">
+          <type name="gint16" c:type="gint16"/>
         </array>
       </field>
     </record>
-    <record name="Vp9SegmentationInfoData" c:type="GstVp9SegmentationInfoData" version="1.8">
-      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Segmentation info for each segment</doc>
-      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
-      <field name="alternate_quantizer_enabled" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicate alternate quantizer enabled at segment level</doc>
-        <type name="guint8" c:type="guint8"/>
-      </field>
-      <field name="alternate_quantizer" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">alternate quantizer value</doc>
-        <type name="gint16" c:type="gint16"/>
-      </field>
-      <field name="alternate_loop_filter_enabled" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicate alternate loop filter enabled at segment level</doc>
-        <type name="guint8" c:type="guint8"/>
-      </field>
-      <field name="alternate_loop_filter" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">alternate loop filter</doc>
-        <type name="gint8" c:type="gint8"/>
-      </field>
-      <field name="reference_frame_enabled" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicate alternate reference frame at segment level</doc>
-        <type name="guint8" c:type="guint8"/>
-      </field>
-      <field name="reference_frame" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">alternate reference frame</doc>
-        <type name="gint" c:type="gint"/>
-      </field>
-      <field name="reference_skip" writable="1">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">a block skip mode that implies both the use of a (0,0)
-  motion vector and that no residual will be coded.</doc>
-        <type name="guint8" c:type="guint8"/>
-      </field>
-    </record>
-    <record name="Vp9SuperframeInfo" c:type="GstVp9SuperframeInfo" version="1.18">
+    <record name="Vp9SuperframeInfo" c:type="GstVp9SuperframeInfo" version="1.30">
       <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Superframe info</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
       <field name="bytes_per_framesize" writable="1">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates the number of bytes needed to code each frame size</doc>
-        <type name="guint32" c:type="guint32"/>
+        <type name="guint8" c:type="guint8"/>
       </field>
       <field name="frames_in_superframe" writable="1">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">indicates the number of frames within this superframe</doc>
-        <type name="guint32" c:type="guint32"/>
+        <type name="guint8" c:type="guint8"/>
       </field>
       <field name="frame_sizes" writable="1">
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">specifies the size in bytes of frame number i (zero indexed) within this superframe</doc>
@@ -18353,6 +18658,41 @@ gst_vp9_parser_free() after use.</doc>
         <type name="guint32" c:type="guint32"/>
       </field>
     </record>
+    <enumeration name="Vp9TxMode" version="1.30" c:type="GstVp9TxMode">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">TxMode: Specifies how the transform size is determined</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <member name="only_4x4" value="0" c:identifier="GST_VP9_TX_MODE_ONLY_4x4">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Only 4x4</doc>
+      </member>
+      <member name="allow_8x8" value="1" c:identifier="GST_VP9_TX_MODE_ALLOW_8x8">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Allow 8x8</doc>
+      </member>
+      <member name="allow_16x16" value="2" c:identifier="GST_VP9_TX_MODE_ALLOW_16x16">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Allow 16x16</doc>
+      </member>
+      <member name="allow_32x32" value="3" c:identifier="GST_VP9_TX_MODE_ALLOW_32x32">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">Allow 32x32</doc>
+      </member>
+      <member name="select" value="4" c:identifier="GST_VP9_TX_MODE_SELECT">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">The choice is specified explicitly for each block</doc>
+      </member>
+    </enumeration>
+    <enumeration name="Vp9TxSize" version="1.30" c:type="GstVp9TxSize">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">TxSize: Specifies the transform size</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <member name="4x4" value="0" c:identifier="GST_VP9_TX_4x4">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">4x4</doc>
+      </member>
+      <member name="8x8" value="1" c:identifier="GST_VP9_TX_8x8">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">8x8</doc>
+      </member>
+      <member name="16x16" value="2" c:identifier="GST_VP9_TX_16x16">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">16x16</doc>
+      </member>
+      <member name="32x32" value="3" c:identifier="GST_VP9_TX_32x32">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h">32x32</doc>
+      </member>
+    </enumeration>
     <function name="av1_bit_writer_frame_header_obu" c:identifier="gst_av1_bit_writer_frame_header_obu" version="1.22">
       <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstav1bitwriter.c">Generating the according AV1 bit stream OBU by providing the frame header.</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstav1bitwriter.h"/>
@@ -21589,7 +21929,76 @@ The @slicehdr struct does not need to be initialized by the caller.</doc>
         </parameter>
       </parameters>
     </function>
-    <function name="vp9_parser_new" c:identifier="gst_vp9_parser_new" moved-to="Vp9Parser.new" version="1.8" introspectable="0">
+    <function name="vp9_get_ac_quant" c:identifier="gst_vp9_get_ac_quant" version="1.20">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">An implementation of "ac_q" function specified in
+"8.6.1 Dequantization functions"</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <return-value transfer-ownership="none">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">the quantizer value for the ac coefficient</doc>
+        <type name="gint16" c:type="gint16"/>
+      </return-value>
+      <parameters>
+        <parameter name="qindex" transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">the quantizer index</doc>
+          <type name="guint8" c:type="guint8"/>
+        </parameter>
+        <parameter name="delta_q_ac" transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">a delta_q_ac value</doc>
+          <type name="gint8" c:type="gint8"/>
+        </parameter>
+        <parameter name="bit_depth" transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">coded bit depth</doc>
+          <type name="guint8" c:type="guint8"/>
+        </parameter>
+      </parameters>
+    </function>
+    <function name="vp9_get_dc_quant" c:identifier="gst_vp9_get_dc_quant" version="1.20">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">An implementation of "dc_q" function specified in
+"8.6.1 Dequantization functions"</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <return-value transfer-ownership="none">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">the quantizer value for the dc coefficient</doc>
+        <type name="gint16" c:type="gint16"/>
+      </return-value>
+      <parameters>
+        <parameter name="qindex" transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">the quantizer index</doc>
+          <type name="guint8" c:type="guint8"/>
+        </parameter>
+        <parameter name="delta_q_dc" transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">a delta_q_dc value</doc>
+          <type name="gint8" c:type="gint8"/>
+        </parameter>
+        <parameter name="bit_depth" transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">coded bit depth</doc>
+          <type name="guint8" c:type="guint8"/>
+        </parameter>
+      </parameters>
+    </function>
+    <function name="vp9_get_qindex" c:identifier="gst_vp9_get_qindex" version="1.20">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">An implementation of "get_qindex" function specfied in
+"8.6.1 Dequantization functions"</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <return-value transfer-ownership="none">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">the quantizer index</doc>
+        <type name="guint8" c:type="guint8"/>
+      </return-value>
+      <parameters>
+        <parameter name="segmentation_params" transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">a #GstVp9SegmentationParams</doc>
+          <type name="Vp9SegmentationParams" c:type="const GstVp9SegmentationParams*"/>
+        </parameter>
+        <parameter name="quantization_params" transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">a #GstVp9QuantizationParams</doc>
+          <type name="Vp9QuantizationParams" c:type="const GstVp9QuantizationParams*"/>
+        </parameter>
+        <parameter name="segment_id" transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">a segment id</doc>
+          <type name="guint8" c:type="guint8"/>
+        </parameter>
+      </parameters>
+    </function>
+    <function name="vp9_parser_new" c:identifier="gst_vp9_parser_new" moved-to="Vp9Parser.new" version="1.20" introspectable="0">
       <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">Creates a new #GstVp9Parser. It should be freed with
 gst_vp9_parser_free() after use.</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
@@ -21597,6 +22006,29 @@ gst_vp9_parser_free() after use.</doc>
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">a new #GstVp9Parser</doc>
         <type name="Vp9Parser" c:type="GstVp9Parser*"/>
       </return-value>
+    </function>
+    <function name="vp9_seg_feature_active" c:identifier="gst_vp9_seg_feature_active" version="1.20">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">An implementation of "seg_feature_active" function specified in
+"6.4.9 Segmentation feature active syntax"</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.h"/>
+      <return-value transfer-ownership="none">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">%TRUE if feature is active</doc>
+        <type name="gboolean" c:type="gboolean"/>
+      </return-value>
+      <parameters>
+        <parameter name="params" transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">a #GstVp9SegmentationParams</doc>
+          <type name="Vp9SegmentationParams" c:type="const GstVp9SegmentationParams*"/>
+        </parameter>
+        <parameter name="segment_id" transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">a segment id</doc>
+          <type name="guint8" c:type="guint8"/>
+        </parameter>
+        <parameter name="feature" transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gstvp9parser.c">a segmentation feature</doc>
+          <type name="guint8" c:type="guint8"/>
+        </parameter>
+      </parameters>
     </function>
   </namespace>
 </repository>

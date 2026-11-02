@@ -247,10 +247,11 @@ GST_START_TEST (test_vp9_bitwriter_superframe)
   offset = 0;
   for (i = 0; i < superframe_info.frames_in_superframe; i++) {
     guint32 frame_size;
-    GstVp9FrameHdr frame_hdr = { 0, };
+    GstVp9FrameHeader frame_hdr = { 0, };
 
     frame_size = superframe_info.frame_sizes[i];
-    parser_ret = gst_vp9_parser_parse_frame_header (parser, &frame_hdr,
+    parser_ret =
+        gst_vp9_parser_parse_uncompressed_frame_header (parser, &frame_hdr,
         data + offset, frame_size);
     fail_if (parser_ret != GST_VP9_PARSER_OK);
 
