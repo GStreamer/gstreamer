@@ -2298,28 +2298,28 @@ test_shared (gpointer (thread_func) (gpointer data))
   g_mutex_lock (&lock2);
   thread2 = g_thread_new ("thread2", thread_func, &lock2);
   g_mutex_unlock (&lock2);
-  g_mutex_clear (&lock2);
   g_thread_join (thread2);
+  g_mutex_clear (&lock2);
 
   /* Do it again. */
   g_mutex_lock (&lock3);
   thread3 = g_thread_new ("thread3", thread_func, &lock3);
   g_mutex_unlock (&lock3);
-  g_mutex_clear (&lock3);
   g_thread_join (thread3);
+  g_mutex_clear (&lock3);
 
   /* Disconnect the last client. This will clean up the media. */
   g_mutex_unlock (&lock1);
-  g_mutex_clear (&lock1);
   g_thread_join (thread1);
+  g_mutex_clear (&lock1);
 
   /* Connect and disconnect another client. This will create and clean up the 
    * media. */
   g_mutex_lock (&lock4);
   thread4 = g_thread_new ("thread4", thread_func, &lock4);
   g_mutex_unlock (&lock4);
-  g_mutex_clear (&lock4);
   g_thread_join (thread4);
+  g_mutex_clear (&lock4);
 
   stop_server ();
   iterate ();
