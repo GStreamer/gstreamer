@@ -18,6 +18,7 @@
  */
 
 #include <gst/check/gstcheck.h>
+#include <gio/gnetworking.h>
 
 #include <rtsp-client.h>
 
@@ -2239,20 +2240,49 @@ client_pre_closed_cb (GstRTSPClient * client, gpointer user_data)
 
 
 /* CASE: a client terminates its session by sending a TCP RST.
- * The application stll has a possibility to retrieve information about
+ * The application still has a possibility to retrieve information about
  * the client's session before the client's data is cleaned up. */
 GST_START_TEST (test_pre_closed)
 {
   GstRTSPClient *client;
   GstRTSPConnection *conn;
   GstRTSPMessage request = { 0, };
+  GSocketListener *listener = g_socket_listener_new ();
+  GSocketClient *socket_client = g_socket_client_new ();
+  GSocketConnection *peer = NULL;
+  GSocketAddress *address =
+      g_inet_socket_address_new_from_string ("127.0.0.1", 0);
+  GSocketAddress *bound_address = NULL;
+  GSocket *sock = NULL;
+  GError *error = NULL;
+  guint16 port = 0;
+  struct linger linger = { 1, 0 };
   gchar *str;
   GstRTSPContext ctx = { NULL };
   gboolean pre_closed_called = FALSE;
 
   client = setup_multicast_client (1, "/test");
   ctx.client = client;
-  create_connection (&conn);
+
+  fail_unless (g_socket_listener_add_address (listener, address,
+          G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, NULL, &bound_address,
+          &error));
+  g_assert_no_error (error);
+  g_object_unref (address);
+  port = g_inet_socket_address_get_port (G_INET_SOCKET_ADDRESS (bound_address));
+  g_object_unref (bound_address);
+  g_socket_client_set_enable_proxy (socket_client, FALSE);
+  peer = g_socket_client_connect_to_host (socket_client, "127.0.0.1", port,
+      NULL, &error);
+  g_assert_no_error (error);
+  sock = g_socket_listener_accept_socket (listener, NULL, NULL, &error);
+  g_assert_no_error (error);
+  fail_unless (gst_rtsp_connection_create_from_socket (sock, "127.0.0.1", port,
+          NULL, &conn) == GST_RTSP_OK);
+  g_object_unref (sock);
+  g_object_unref (socket_client);
+  g_object_unref (listener);
+
   fail_unless (gst_rtsp_client_set_connection (client, conn));
   ctx.conn = conn;
   gst_rtsp_context_push_current (&ctx);
@@ -2292,9 +2322,17 @@ GST_START_TEST (test_pre_closed)
   /* prepare for a "connection closed" notification */
   gst_rtsp_client_attach (client, g_main_context_default ());
 
-  /* close the connection */
-  gst_rtsp_connection_close (ctx.conn);
-  while (!g_main_context_iteration (NULL, TRUE));
+  /* Close the peer abortively so the server receives a TCP RST. */
+  sock = g_socket_connection_get_socket (peer);
+  fail_unless_equals_int (setsockopt (g_socket_get_fd (sock), SOL_SOCKET,
+          SO_LINGER, (const gchar *) &linger, sizeof (linger)), 0);
+  fail_unless (g_socket_close (sock, &error));
+  g_assert_no_error (error);
+  g_object_unref (peer);
+
+  /* Other sources, such as the control timeout, may be dispatched first. */
+  while (!pre_closed_called)
+    g_main_context_iteration (NULL, TRUE);
 
   /* expect pre-closed signal being emitted */
   ck_assert (pre_closed_called);

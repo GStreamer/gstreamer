@@ -54,11 +54,16 @@ foreach test_name : rtsp_server_tests
   env.set('GST_PLUGIN_PATH_1_0', [meson.global_build_root()] + pluginsdirs)
   env.set('GST_PLUGIN_SCANNER_1_0', gst_plugin_scanner_path)
 
+  extra_deps = []
+  if test_name == 'gst_client' and host_machine.system() == 'windows'
+    extra_deps += cc.find_library('ws2_32')
+  endif
+
   exe = executable(test_name, fname,
     include_directories : rtspserver_incs,
     c_args : rtspserver_args + test_c_args,
     dependencies : [gstcheck_dep, gstrtsp_dep, gstrtp_dep, gst_rtsp_server_dep,
-      gstvideo_dep]
+      gstvideo_dep] + extra_deps
   )
   test(test_name, exe,
     env : env,
