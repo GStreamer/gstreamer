@@ -4299,6 +4299,12 @@ preroll_failed:
   }
 }
 
+static gboolean
+bus_watch_retired (gpointer user_data)
+{
+  return G_SOURCE_REMOVE;
+}
+
 /* must be called with state-lock */
 static void
 finish_unprepare (GstRTSPMedia * media)
@@ -4366,16 +4372,24 @@ finish_unprepare (GstRTSPMedia * media)
   /* the source has the last ref to the media */
   if (priv->source) {
     GstBus *bus;
+    GMainContext *context =
+        g_main_context_ref (g_source_get_context (priv->source));
 
     GST_DEBUG ("removing bus watch");
     bus = gst_pipeline_get_bus (GST_PIPELINE_CAST (priv->pipeline));
     gst_bus_remove_watch (bus);
-    gst_object_unref (bus);
 
     GST_DEBUG ("destroy source");
     g_source_destroy (priv->source);
     g_source_unref (priv->source);
     priv->source = NULL;
+
+    /* Keep the bus alive until its context has retired any poll snapshot
+     * containing its FD. Destroying the watch from another thread only wakes
+     * that poll; it does not wait for it to return. */
+    g_main_context_invoke_full (context, G_PRIORITY_DEFAULT, bus_watch_retired,
+        bus, (GDestroyNotify) gst_object_unref);
+    g_main_context_unref (context);
   }
   if (priv->thread) {
     GST_DEBUG ("stop thread");

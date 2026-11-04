@@ -922,6 +922,147 @@ GST_END_TEST;
 
 
 
+typedef struct
+{
+  GMutex lock;
+  GCond cond;
+  GstRTSPThread *thread;
+  GPollFD bus_fd;
+  gboolean armed, held, released;
+  gint poll_result;
+  gushort poll_events;
+  gint bus_finalized;
+} MediaPollData;
+
+static GPrivate media_poll_data = G_PRIVATE_INIT (NULL);
+
+static gint
+media_poll (GPollFD * fds, guint n_fds, gint timeout)
+{
+  MediaPollData *data = g_private_get (&media_poll_data);
+  gboolean held = FALSE;
+  guint bus_index = 0;
+  gint result;
+
+  g_mutex_lock (&data->lock);
+  /* Let preparation poll normally. Once the test arms the barrier, hold the
+   * first snapshot that includes the bus descriptor. */
+  if (data->armed && !data->held) {
+    for (guint i = 0; i < n_fds; i++) {
+      if (fds[i].fd == data->bus_fd.fd) {
+        bus_index = i;
+        held = data->held = TRUE;
+        /* Wake the test waiting for data.held, then pause before g_poll().
+         * g_cond_wait() releases the lock so the test can tear down the media
+         * while this snapshot is outstanding, and then set data.released. */
+        g_cond_signal (&data->cond);
+        while (!data->released)
+          g_cond_wait (&data->cond, &data->lock);
+        break;
+      }
+    }
+  }
+  g_mutex_unlock (&data->lock);
+
+  result = g_poll (fds, n_fds, timeout);
+  /* Keep the result of the held snapshot, rather than later shutdown polls. */
+  if (held) {
+    data->poll_result = result;
+    data->poll_events = fds[bus_index].revents;
+  }
+  return result;
+}
+
+static gpointer
+media_poll_thread (gpointer user_data)
+{
+  MediaPollData *data = user_data;
+
+  /* The main context's poll function has no user-data argument. Make the test
+   * state available to media_poll() through GPrivate while this worker runs
+   * the loop. */
+  g_private_set (&media_poll_data, data);
+  g_main_loop_run (data->thread->loop);
+  g_private_set (&media_poll_data, NULL);
+  return NULL;
+}
+
+static void
+media_bus_finalized (gpointer user_data, GObject * object)
+{
+  MediaPollData *data = user_data;
+
+  g_atomic_int_set (&data->bus_finalized, TRUE);
+}
+
+GST_START_TEST (test_media_unprepare_while_polling)
+{
+  GstRTSPMediaFactory *factory = gst_rtsp_media_factory_new ();
+  GstRTSPMedia *media;
+  GstRTSPUrl *url = NULL;
+  GstElement *element, *pipeline;
+  GstBus *bus;
+  GThread *worker;
+  MediaPollData data = { 0, };
+
+  g_mutex_init (&data.lock);
+  g_cond_init (&data.cond);
+  fail_unless (gst_rtsp_url_parse ("rtsp://localhost/test",
+          &url) == GST_RTSP_OK);
+  gst_rtsp_media_factory_set_launch (factory,
+      "( videotestsrc ! rtpgstpay name=pay0 pt=96 )");
+  media = gst_rtsp_media_factory_construct (factory, url);
+  fail_unless (media != NULL);
+  data.thread = gst_rtsp_thread_new (GST_RTSP_THREAD_TYPE_MEDIA);
+  g_main_context_set_poll_func (data.thread->context, media_poll);
+  worker = g_thread_new ("media-poll", media_poll_thread, &data);
+  fail_unless (gst_rtsp_media_prepare (media,
+          gst_rtsp_thread_ref (data.thread)));
+
+  element = gst_rtsp_media_get_element (media);
+  pipeline = GST_ELEMENT (gst_object_get_parent (GST_OBJECT (element)));
+  fail_unless (GST_IS_PIPELINE (pipeline));
+  bus = gst_element_get_bus (pipeline);
+  gst_bus_get_pollfd (bus, &data.bus_fd);
+  g_object_weak_ref (G_OBJECT (bus), media_bus_finalized, &data);
+  gst_object_unref (bus);
+  gst_object_unref (pipeline);
+  gst_object_unref (element);
+
+  /* Wake the loop so media_poll() can hold a snapshot containing the bus FD.
+   * Wait for its data.held signal before teardown: the worker then has the
+   * descriptor list but has not yet passed it to g_poll(). */
+  g_mutex_lock (&data.lock);
+  data.armed = TRUE;
+  g_main_context_wakeup (data.thread->context);
+  while (!data.held)
+    g_cond_wait (&data.cond, &data.lock);
+  g_mutex_unlock (&data.lock);
+
+  fail_unless (gst_rtsp_media_unprepare (media));
+  gst_rtsp_media_unlock (media);
+  g_object_unref (media);
+  g_object_unref (factory);
+
+  /* Allow media_poll() to poll the saved descriptor list after teardown. */
+  g_mutex_lock (&data.lock);
+  data.released = TRUE;
+  g_cond_signal (&data.cond);
+  g_mutex_unlock (&data.lock);
+  g_thread_join (worker);
+  gst_rtsp_thread_unref (data.thread);
+
+  /* The old snapshot must remain valid, and shutdown must release the bus. */
+  fail_unless (data.poll_result >= 0);
+  fail_if (data.poll_events & G_IO_NVAL);
+  fail_unless (g_atomic_int_get (&data.bus_finalized));
+  gst_rtsp_url_free (url);
+  g_cond_clear (&data.cond);
+  g_mutex_clear (&data.lock);
+}
+
+GST_END_TEST;
+
 static void
 teardown (void)
 {
@@ -959,6 +1100,7 @@ rtspmedia_suite (void)
   tcase_add_test (tc, test_media_reset);
   tcase_add_test (tc, test_media_multidyn_prepare);
   tcase_add_test (tc, test_media_pipeline_error);
+  tcase_add_test (tc, test_media_unprepare_while_polling);
 
   return s;
 }
