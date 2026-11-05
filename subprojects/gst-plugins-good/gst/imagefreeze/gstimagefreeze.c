@@ -240,6 +240,20 @@ gst_image_freeze_reset (GstImageFreeze * self)
   g_mutex_unlock (&self->lock);
 }
 
+/* Makes the src task stop at its next check, without waiting for it */
+static void
+gst_image_freeze_flush_start (GstImageFreeze * self)
+{
+  g_mutex_lock (&self->lock);
+  self->flushing = TRUE;
+  if (self->clock_id) {
+    GST_DEBUG_OBJECT (self, "unlock clock wait");
+    gst_clock_id_unschedule (self->clock_id);
+  }
+  g_cond_signal (&self->blocked_cond);
+  g_mutex_unlock (&self->lock);
+}
+
 static gboolean
 gst_image_freeze_sink_setcaps (GstImageFreeze * self, GstCaps * caps)
 {
@@ -667,15 +681,7 @@ gst_image_freeze_src_activate_mode (GstPad * pad, GstObject * parent,
       if (!active) {
         GST_DEBUG_OBJECT (pad, "Pad deactivating");
 
-        g_mutex_lock (&self->lock);
-        self->flushing = TRUE;
-        if (self->clock_id) {
-          GST_DEBUG_OBJECT (self, "unlock clock wait");
-          gst_clock_id_unschedule (self->clock_id);
-        }
-        g_cond_signal (&self->blocked_cond);
-        g_mutex_unlock (&self->lock);
-
+        gst_image_freeze_flush_start (self);
         res = gst_pad_stop_task (pad);
         gst_image_freeze_reset (self);
 
@@ -734,15 +740,20 @@ gst_image_freeze_sink_event (GstPad * pad, GstObject * parent, GstEvent * event)
       gst_event_unref (event);
       ret = TRUE;
       break;
+    case GST_EVENT_FLUSH_START:
+      ret = gst_pad_push_event (self->srcpad, event);
+      gst_image_freeze_flush_start (self);
+      /* make sure it pauses, this should happen since we sent flush_start
+       * downstream */
+      gst_pad_pause_task (self->srcpad);
+      break;
     case GST_EVENT_FLUSH_STOP:
+      ret = gst_pad_push_event (self->srcpad, event);
+      gst_image_freeze_reset (self);
       g_mutex_lock (&self->lock);
       self->flushing = FALSE;
       g_mutex_unlock (&self->lock);
-      ret = gst_pad_push_event (self->srcpad, event);
       break;
-    case GST_EVENT_FLUSH_START:
-      gst_image_freeze_reset (self);
-      /* fall through */
     default:
       ret = gst_pad_push_event (self->srcpad, gst_event_ref (event));
       if (GST_EVENT_IS_STICKY (event))
@@ -879,16 +890,11 @@ gst_image_freeze_src_event (GstPad * pad, GstObject * parent, GstEvent * event)
       ret = TRUE;
       break;
     }
-    case GST_EVENT_FLUSH_START:
-      g_mutex_lock (&self->lock);
-      self->flushing = TRUE;
-      g_mutex_unlock (&self->lock);
-      ret = gst_pad_push_event (self->sinkpad, event);
-      break;
     case GST_EVENT_FLUSH_STOP:
-      gst_image_freeze_reset (self);
+      /* The flush dropped the segment from the srcpad, called with the
+       * stream lock so the task is not running */
       g_mutex_lock (&self->lock);
-      self->flushing = FALSE;
+      self->need_segment = TRUE;
       g_mutex_unlock (&self->lock);
       ret = gst_pad_push_event (self->sinkpad, event);
       break;
