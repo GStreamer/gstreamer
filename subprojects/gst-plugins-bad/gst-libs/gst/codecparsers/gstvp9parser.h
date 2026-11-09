@@ -43,6 +43,24 @@ G_BEGIN_DECLS
 #define GST_VP9_PREDICTION_PROBS   3
 #define GST_VP9_MAX_FRAMES_IN_SUPERFRAME 8
 
+/**
+ * GST_VP9_MAX_TILE_COLS:
+ *
+ * The max number of columns per tile
+ *
+ * Since: 1.30
+ */
+#define GST_VP9_MAX_TILE_COLS 64
+
+/**
+ * GST_VP9_MAX_TILE_ROW:
+ *
+ * The max number of rows per tile
+ *
+ * Since: 1.30
+ */
+#define GST_VP9_MAX_TILE_ROW 64
+
 typedef struct _GstVp9Parser GstVp9Parser;
 typedef struct _GstVp9LoopFilterParams GstVp9LoopFilterParams;
 typedef struct _GstVp9QuantizationParams GstVp9QuantizationParams;
@@ -697,62 +715,109 @@ struct _GstVp9DeltaProbabilities
 
 /**
  * GstVp9FrameHeader:
- * @profile: encoded profile
- * @bit_depth: encoded bit depth
- * @subsampling_x: specify the chroma subsampling format for x coordinate
- * @subsampling_y: specify the chroma subsampling format for y coordinate
- * @color_space: specifies the color space of the stream
+ * @profile: encoded profile.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @bit_depth: encoded bit depth,
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @subsampling_x: specify the chroma subsampling format for x coordinate,
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @subsampling_y: specify the chroma subsampling format for y coordinate,
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @color_space: specifies the color space of the stream,
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @color_range: specifies the black level and range of the luma and chroma
- *   signals
+ *   signals.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @show_existing_frame: equal to 1, indicates the frame indexed by
- *   frame_to_show_map_idx is to be displayed
+ *   frame_to_show_map_idx is to be displayed.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @frame_to_show_map_idx: specifies the frame to be displayed.
- *   It is only available if show_existing_frame is 1
- * @frame_type: equal to 0 indicates that the current frame is a key frame
- * @show_frame: indicate whether it is a displayable frame or not
+ *   It is only available if show_existing_frame is 1.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @frame_type: equal to 0 indicates that the current frame is a key frame.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @show_frame: indicate whether it is a displayable frame or not.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @error_resilient_mode: equal to 1 indicates that error resilient mode is
- *   enabled
- * @width: coded frame width
- * @height: coded frame height
+ *   enabled.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @width: coded frame width. Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @height: coded frame height. Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @render_and_frame_size_different: equal to 0 means that the render width and
- *   height are inferred from the frame width and height
+ *   height are inferred from the frame width and height.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @render_width: render width of the frame
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @render_height: render width of the frame
- * @intra_only: equal to 1 indicates that the frame is an intra-only frame
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @intra_only: equal to 1 indicates that the frame is an intra-only frame.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @reset_frame_context: specifies whether the frame context should be reset to
- *   default values
+ *   default values.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @refresh_frame_flags: contains a bitmask that specifies which reference frame
- *   slots will be updated with the current frame after it is decoded
- * @ref_frame_idx: specifies which reference frames are used by inter frames
+ *   slots will be updated with the current frame after it is decoded.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @ref_frame_idx: specifies which reference frames are used by inter frames.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @ref_frame_sign_bias: specifies the intended direction of the motion vector
  *   in time for each reference frame. A sign bias equal to 0 indicates that
- *   the reference frame is a backwards reference
+ *   the reference frame is a backwards reference.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @allow_high_precision_mv: equal to 0 specifies that motion vectors are
- *   specified to quarter pel precision
+ *   specified to quarter pel precision.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @interpolation_filter: specifies the filter selection used for performing
- *   inter prediction
+ *   inter prediction.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @refresh_frame_context: equal to 1 indicates that the probabilities computed
- *   for this frame
+ *   for this frame.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @frame_parallel_decoding_mode: equal to 1 indicates that parallel decoding
- *   mode is enabled
+ *   mode is enabled.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @frame_context_idx: indicates the frame context to use
- * @loop_filter_params: a #GstVp9LoopFilterParams
- * @quantization_params: a #GstVp9QuantizationParams
- * @segmentation_params: a #GstVp9SegmentationParams
- * @tile_cols_log2: specifies the base 2 logarithm of the width of each tile
- * @tile_rows_log2: specifies the base 2 logarithm of the height of each tile
- * @tx_mode: specifies how the transform size is determined
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @loop_filter_params: a #GstVp9LoopFilterParams.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @quantization_params: a #GstVp9QuantizationParams.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @segmentation_params: a #GstVp9SegmentationParams.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @tile_cols_log2: specifies the base 2 logarithm of the width of each tile.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @tile_rows_log2: specifies the base 2 logarithm of the height of each tile.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @tx_mode: specifies how the transform size is determined.
+ *   Filled by gst_vp9_parser_parse_compressed_frame_header().
  * @reference_mode: is a derived syntax element that specifies the type of
- *   inter prediction to be used
+ *   inter prediction to be used.
+ *   Filled by gst_vp9_parser_parse_compressed_frame_header().
  * @delta_probabilities: modification to the probabilities encoded in the
- *   bitstream
- * @lossless_flag: lossless mode decode
+ *   bitstream.
+ *   Filled by gst_vp9_parser_parse_compressed_frame_header().
+ * @lossless_flag: lossless mode decode.
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
  * @frame_header_length_in_bytes: length of uncompressed header
+ *   Filled by gst_vp9_parser_parse_uncompressed_frame_header().
+ * @compressed_header_size: length of compressed header in bytes.
+ *   Filled by gst_vp9_parser_parse_compressed_frame_header() (Since: 1.30)
+ * @tile_offset: tiles offset.
+ *   Filled by gst_vp9_parser_parse_tile_info() (Since: 1.30)
+ * @tile_size: tiles size.
+ *   Filled by gst_vp9_parser_parse_tile_info() (Since: 1.30)
+ *
+ * #GstVp9FrameHeader structure can be completely filled by calling
+ * the three following functions in this order:
+ * - gst_vp9_parser_parse_uncompressed_frame_header()
+ * - gst_vp9_parser_parse_compressed_frame_header()
+ * - gst_vp9_parser_parse_tile_info()
  *
  * Since: 1.30
  */
 struct _GstVp9FrameHeader
 {
+  /* uncompressed header */
   guint8 profile;
   guint8 bit_depth;
   guint8 subsampling_x;
@@ -776,18 +841,14 @@ struct _GstVp9FrameHeader
   guint8 ref_frame_sign_bias[4];
   guint8 allow_high_precision_mv;
   guint8 interpolation_filter;
-
   guint8 refresh_frame_context;
   guint8 frame_parallel_decoding_mode;
   guint8 frame_context_idx;
-
   GstVp9LoopFilterParams loop_filter_params;
   GstVp9QuantizationParams quantization_params;
   GstVp9SegmentationParams segmentation_params;
-
   guint8 tile_cols_log2;
   guint8 tile_rows_log2;
-
   guint16 header_size_in_bytes;
 
   /* compressed header */
@@ -798,6 +859,33 @@ struct _GstVp9FrameHeader
   /* calculated values */
   guint8 lossless_flag;
   guint32 frame_header_length_in_bytes;
+  /**
+   * GstVp9FrameHeader.compressed_header_size:
+   *
+   * Length of the compressed header in bytes, filled by
+   * gst_vp9_parser_parse_compressed_frame_header().
+   *
+   * Since: 1.30
+   */
+  guint32 compressed_header_size;
+
+  /* tile starting offset and size */
+  /**
+   * GstVp9FrameHeader.tile_offset:
+   *
+   * Tiles starting offsets, filled by gst_vp9_parser_parse_tile_info().
+   *
+   * Since: 1.30
+   */
+  guint32 tile_offset[GST_VP9_MAX_TILE_ROW][GST_VP9_MAX_TILE_COLS];
+  /**
+   * GstVp9FrameHeader.tile_size:
+   *
+   * Tiles sizes, filled by gst_vp9_parser_parse_tile_info().
+   *
+   * Since: 1.30
+   */
+  guint32 tile_size[GST_VP9_MAX_TILE_ROW][GST_VP9_MAX_TILE_COLS];
 };
 
 /**
@@ -868,6 +956,12 @@ GstVp9ParserResult      gst_vp9_parser_parse_uncompressed_frame_header (GstVp9Pa
                                                                         GstVp9FrameHeader * header,
 									const guint8 * data,
 									gsize size);
+
+GST_CODEC_PARSERS_API
+GstVp9ParserResult      gst_vp9_parser_parse_tile_info (GstVp9Parser * parser,
+                                                        GstVp9FrameHeader * header,
+							const guint8 * data,
+							gsize size);
 
 /* Util methods */
 GST_CODEC_PARSERS_API

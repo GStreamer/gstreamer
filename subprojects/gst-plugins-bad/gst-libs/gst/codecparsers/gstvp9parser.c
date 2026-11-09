@@ -693,6 +693,41 @@ parse_compressed_header (GstVp9Parser * self, GstVp9FrameHeader * hdr,
   return GST_VP9_PARSER_OK;
 }
 
+static GstVp9ParserResult
+parse_decode_tiles (GstVp9Parser * self, GstVp9FrameHeader * header,
+    GstBitReader * br, gsize size)
+{
+  guint8 tileCols = 1 << header->tile_cols_log2;
+  guint8 tileRows = 1 << header->tile_rows_log2;
+  guint8 tileRow, tileCol;
+  guint32 tile_size, tile_offset;
+  guint32 start_offset = gst_bit_reader_get_pos (br);
+
+  for (tileRow = 0; tileRow < tileRows && tileRow < GST_VP9_MAX_TILE_ROW;
+      tileRow++) {
+    for (tileCol = 0; tileCol < tileCols && tileCol < GST_VP9_MAX_TILE_COLS;
+        tileCol++) {
+      tile_offset = (gst_bit_reader_get_pos (br) - start_offset) / 8;
+      if ((tileRow == (tileRows - 1)) && (tileCol == (tileCols - 1))) {
+        tile_size = size;
+      } else {
+        VP9_READ_UINT32 (tile_size, 32);
+        size -= tile_size + 4;
+      }
+
+      // store tile starting offset and size
+      header->tile_offset[tileRow][tileCol] = tile_offset;
+      header->tile_size[tileRow][tileCol] = tile_size;
+
+      // skip tile remaining data
+      if (!gst_bit_reader_skip (br, tile_size * 8))
+        return GST_VP9_PARSER_ERROR;
+    }
+  }
+
+  return GST_VP9_PARSER_OK;
+}
+
 static const gint16 dc_qlookup[256] = {
   4, 8, 8, 9, 10, 11, 12, 12,
   13, 14, 15, 16, 17, 18, 19, 19,
@@ -1428,7 +1463,8 @@ gst_vp9_parser_free (GstVp9Parser * parser)
  *
  * Parses the compressed information in the VP9 bitstream contained in @data,
  * and fills in @header with the parsed values.
- * The @size argument represent the whole frame size.
+ * @data starts at the compressed header and @size is the size of the frame
+ * data from there to the end of the frame.
  *
  * Returns: a #GstVp9ParserResult
  *
@@ -1450,6 +1486,8 @@ gst_vp9_parser_parse_compressed_frame_header (GstVp9Parser *
     GST_ERROR ("Failed to parse the compressed header");
     return GST_VP9_PARSER_ERROR;
   }
+
+  header->compressed_header_size = (gst_bit_reader_get_pos (br) + 7) / 8;
 
   return rst;
 }
@@ -1667,6 +1705,41 @@ gst_vp9_parser_parse_uncompressed_frame_header (GstVp9Parser *
   header->frame_header_length_in_bytes = (gst_bit_reader_get_pos (br) + 7) / 8;
 
   return GST_VP9_PARSER_OK;
+}
+
+/**
+ * gst_vp9_parser_parse_tile_info:
+ * @parser: The #GstVp9Parser
+ * @header: The #GstVp9FrameHeader to fill
+ * @data: The data to parse
+ * @size: The size of the @data to parse
+ *
+ * Parses the tile data in the VP9 bitstream contained in @data, and fills
+ * in @header with the tile starting offsets and sizes.
+ * @data starts at the tile data and @size is the size of the frame data
+ * from there to the end of the frame.
+ *
+ * Returns: a #GstVp9ParserResult
+ *
+ * Since: 1.30
+ */
+GstVp9ParserResult
+gst_vp9_parser_parse_tile_info (GstVp9Parser * parser,
+    GstVp9FrameHeader * header, const guint8 * data, gsize size)
+{
+  GstVp9ParserResult rst = GST_VP9_PARSER_OK;
+  GstBitReader bit_reader;
+  GstBitReader *br = &bit_reader;
+
+  gst_bit_reader_init (br, data, size);
+
+  rst = parse_decode_tiles (parser, header, br, size);
+  if (rst != GST_VP9_PARSER_OK) {
+    GST_ERROR ("Failed to decode tiles");
+    return GST_VP9_PARSER_ERROR;
+  }
+
+  return rst;
 }
 
 /**

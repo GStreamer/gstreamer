@@ -381,6 +381,7 @@ gst_vp9_decoder_handle_frame (GstVideoDecoder * decoder,
   gboolean intra_only = FALSE;
   gboolean check_codec_change = FALSE;
   GstVp9DecoderOutputFrame output_frame;
+  guint32 parsing_offet = 0;
 
   GST_LOG_OBJECT (self, "handle frame %" GST_PTR_FORMAT, in_buf);
 
@@ -401,13 +402,22 @@ gst_vp9_decoder_handle_frame (GstVideoDecoder * decoder,
   }
 
   if (self->parse_compressed_headers && !frame_hdr.show_existing_frame) {
+    parsing_offet = frame_hdr.frame_header_length_in_bytes;
     pres =
         gst_vp9_parser_parse_compressed_frame_header (priv->parser,
-        &frame_hdr, map.data + frame_hdr.frame_header_length_in_bytes,
-        map.size);
+        &frame_hdr, map.data + parsing_offet, map.size - parsing_offet);
 
     if (pres != GST_VP9_PARSER_OK) {
       GST_ERROR_OBJECT (self, "Failed to parse the compressed frame header");
+      goto unmap_and_error;
+    }
+
+    parsing_offet += frame_hdr.compressed_header_size;
+    pres = gst_vp9_parser_parse_tile_info (priv->parser,
+        &frame_hdr, map.data + parsing_offet, map.size - parsing_offet);
+
+    if (pres != GST_VP9_PARSER_OK) {
+      GST_ERROR_OBJECT (self, "Failed to parse tile info");
       goto unmap_and_error;
     }
   }
