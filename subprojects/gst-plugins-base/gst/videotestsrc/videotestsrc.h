@@ -55,6 +55,9 @@ struct paintinfo_struct
   gint offset;
   gpointer *lines;
 
+  gfloat float_scale[4];
+  gfloat float_offset[4];
+
   struct vts_color_struct foreground_color;
   struct vts_color_struct background_color;
 };

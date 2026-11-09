@@ -229,6 +229,31 @@ videotestsrc_setup_paintinfo (GstVideoTestSrc * v, paintinfo * p, int w, int h)
       p->paint_tmpline = paint_tmpline_AYUV;
     }
   }
+
+  if (GST_VIDEO_FORMAT_INFO_IS_FLOAT (info->finfo)) {
+    gboolean rgb = GST_VIDEO_INFO_IS_RGB (info);
+    const GstVideoFormatInfo *input = gst_video_format_get_info (rgb ?
+        GST_VIDEO_FORMAT_ARGB : GST_VIDEO_FORMAT_AYUV);
+    const GstVideoFormatInfo *output =
+        gst_video_format_get_info (info->finfo->unpack_format);
+    gdouble input_offset[4], input_scale[4], output_offset[4], output_scale[4];
+
+    /* The temporary line contains full-range ARGB or studio-range AYUV,
+     * independently of the negotiated output range. */
+    gst_video_color_range_offsets_full (rgb ? GST_VIDEO_COLOR_RANGE_0_255 :
+        GST_VIDEO_COLOR_RANGE_16_235, input, input_offset, input_scale, NULL);
+    gst_video_color_range_offsets_full (GST_VIDEO_COLOR_RANGE_0_1,
+        output, output_offset, output_scale, NULL);
+    for (guint i = 0; i < 4; i++) {
+      /* Range helpers order components as RGB/YUV followed by alpha;
+       * the temporary line has alpha first. */
+      guint c = (i + 3) % 4;
+
+      p->float_scale[i] = output_scale[c] / input_scale[c];
+      p->float_offset[i] =
+          output_offset[c] - input_offset[c] * p->float_scale[i];
+    }
+  }
   p->tmpline = v->tmpline;
   p->tmpline2 = v->tmpline2;
   p->tmpline_u8 = v->tmpline_u8;
@@ -1646,12 +1671,17 @@ convert_hline_generic (paintinfo * p, GstVideoFrame * frame, int y)
 
   if (GST_VIDEO_FORMAT_INFO_IS_FLOAT (uinfo)) {
     gfloat *d = dest;
+    const guint8 *s = p->tmpline;
+    const gfloat scale0 = p->float_scale[0], scale1 = p->float_scale[1];
+    const gfloat scale2 = p->float_scale[2], scale3 = p->float_scale[3];
+    const gfloat offset0 = p->float_offset[0], offset1 = p->float_offset[1];
+    const gfloat offset2 = p->float_offset[2], offset3 = p->float_offset[3];
 
     for (i = 0; i < width; i++) {
-      d[i * 4 + 0] = p->tmpline[i * 4 + 0] / 255.0f;
-      d[i * 4 + 1] = p->tmpline[i * 4 + 1] / 255.0f;
-      d[i * 4 + 2] = p->tmpline[i * 4 + 2] / 255.0f;
-      d[i * 4 + 3] = p->tmpline[i * 4 + 3] / 255.0f;
+      d[i * 4 + 0] = s[i * 4 + 0] * scale0 + offset0;
+      d[i * 4 + 1] = s[i * 4 + 1] * scale1 + offset1;
+      d[i * 4 + 2] = s[i * 4 + 2] * scale2 + offset2;
+      d[i * 4 + 3] = s[i * 4 + 3] * scale3 + offset3;
     }
   } else if (bits == 16) {
     /* 16 bits */

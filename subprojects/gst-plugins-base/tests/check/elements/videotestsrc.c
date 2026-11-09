@@ -31,6 +31,7 @@
 
 #include <gst/check/gstcheck.h>
 #include <gst/check/gstharness.h>
+#include <gst/video/video.h>
 
 /* For ease of programming we use globals to keep refs for our floating
  * src and sink pads we create; otherwise we always have to do get_pad,
@@ -655,7 +656,145 @@ GST_END_TEST;
 
 
 
-/* FIXME: add tests for YUV formats */
+/* Width 17 includes gamut's nominal-black block starting at x=16 and leaves
+ * a remainder for SIMD loops processing 8 or 16 pixels at a time. Height 4
+ * samples each of gamut's four horizontal bands. */
+#define FLOAT_PATTERN_WIDTH 17
+#define FLOAT_PATTERN_HEIGHT 4
+
+/* Return FLOAT_PATTERN_WIDTH * FLOAT_PATTERN_HEIGHT pixels, with four gfloat
+ * components per pixel in the native unpack layout: AYUV for YUV formats and
+ * ARGB for RGB formats. */
+static gfloat *
+get_float_pattern (const gchar * format, const gchar * pattern,
+    const gchar * colorimetry)
+{
+  GstHarness *h = gst_harness_new ("videotestsrc");
+  GstVideoColorimetry color;
+  gchar *color_string;
+  gchar *caps_string;
+  GstCaps *caps;
+  GstVideoInfo info;
+  GstVideoFrame frame;
+  GstBuffer *buffer;
+  gfloat *pixels = g_new (gfloat,
+      FLOAT_PATTERN_WIDTH * FLOAT_PATTERN_HEIGHT * 4);
+
+  fail_unless (gst_video_colorimetry_from_string (&color, colorimetry));
+  color.range = GST_VIDEO_COLOR_RANGE_0_1;
+  color_string = gst_video_colorimetry_to_string (&color);
+  caps_string = g_strdup_printf ("video/x-raw,format=%s,width=%d,"
+      "height=%d,framerate=30/1,colorimetry=%s", format,
+      FLOAT_PATTERN_WIDTH, FLOAT_PATTERN_HEIGHT, color_string);
+  gst_util_set_object_arg (G_OBJECT (h->element), "pattern", pattern);
+  /* White and solid-color use a translucent foreground to check alpha
+   * independently of the colour range. Other solid patterns use their table. */
+  g_object_set (h->element, "foreground-color",
+      g_str_equal (pattern, "solid-color") ? 0x804080c0 : 0x80ffffff, NULL);
+  gst_harness_set_sink_caps_str (h, caps_string);
+  g_free (caps_string);
+  g_free (color_string);
+  gst_harness_set_blocking_push_mode (h);
+  gst_harness_play (h);
+  buffer = gst_harness_pull (h);
+  caps = gst_pad_get_current_caps (h->sinkpad);
+  fail_unless (gst_video_info_from_caps (&info, caps));
+  gst_caps_unref (caps);
+  fail_unless_equals_int (info.width, FLOAT_PATTERN_WIDTH);
+  fail_unless_equals_int (info.height, FLOAT_PATTERN_HEIGHT);
+  fail_unless (info.finfo->unpack_format == GST_VIDEO_FORMAT_AYUV_F32 ||
+      info.finfo->unpack_format == GST_VIDEO_FORMAT_ARGB_F32);
+  fail_unless (gst_video_frame_map (&frame, &info, buffer, GST_MAP_READ));
+  for (gint y = 0; y < FLOAT_PATTERN_HEIGHT; y++)
+    info.finfo->unpack_func (info.finfo, GST_VIDEO_PACK_FLAG_NONE,
+        pixels + y * FLOAT_PATTERN_WIDTH * 4, (const gpointer *) frame.data,
+        frame.info.stride, 0, y, FLOAT_PATTERN_WIDTH);
+  gst_video_frame_unmap (&frame);
+  gst_buffer_unref (buffer);
+  gst_harness_teardown (h);
+
+  return pixels;
+}
+
+GST_START_TEST (test_float_yuv_patterns)
+{
+  const struct
+  {
+    const gchar *pattern;
+    const gchar *colorimetry;
+    gfloat expected[4];
+  } cases[] = {
+    {"black", "bt601", {1.0f, 0.0f, 0.5f, 0.5f}},
+    {"white", "bt601", {128.0f / 255, 1.0f, 0.5f, 0.5f}},
+    {"green", "bt601",
+        {1.0f, 129.0f / 219, 0.5f - 74.0f / 224, 0.5f - 94.0f / 224}},
+    {"blue", "bt601",
+        {1.0f, 25.0f / 219, 1.0f, 0.5f - 18.0f / 224}},
+    {"green", "bt709",
+        {1.0f, 157.0f / 219, 0.5f - 86.0f / 224, 0.5f - 102.0f / 224}},
+  };
+
+  for (guint i = 0; i < G_N_ELEMENTS (cases); i++) {
+    gfloat *pixels = get_float_pattern ("AYUV_F32", cases[i].pattern,
+        cases[i].colorimetry);
+
+    for (guint p = 0; p < FLOAT_PATTERN_WIDTH * FLOAT_PATTERN_HEIGHT; p++) {
+      for (guint c = 0; c < 4; c++)
+        fail_unless (ABS (pixels[p * 4 + c] - cases[i].expected[c]) < 0.00001f,
+            "%s pixel %u component %u: got %g, expected %g",
+            cases[i].pattern, p, c, pixels[p * 4 + c], cases[i].expected[c]);
+    }
+    g_free (pixels);
+  }
+}
+
+GST_END_TEST;
+
+GST_START_TEST (test_float_rgb_alpha)
+{
+  const gchar *formats[] = { "ARGB_F32", "RGBA_F32LE", "RGBA_F32BE",
+    "RGBA_F16LE", "RGBA_F16BE"
+  };
+  /* The helper sets foreground-color to ARGB 0x804080c0. */
+  const gfloat expected[] = {
+    128.0f / 255,               /* Alpha: 0x80, normalized from full range. */
+    64.0f / 255,                /* Red: 0x40, normalized from full range. */
+    128.0f / 255,               /* Green: 0x80, normalized from full range. */
+    192.0f / 255                /* Blue: 0xc0, normalized from full range. */
+  };
+
+  for (guint i = 0; i < G_N_ELEMENTS (formats); i++) {
+    gfloat *pixels = get_float_pattern (formats[i], "solid-color", "sRGB");
+
+    for (guint p = 0; p < FLOAT_PATTERN_WIDTH * FLOAT_PATTERN_HEIGHT; p++) {
+      for (guint c = 0; c < 4; c++)
+        fail_unless (ABS (pixels[p * 4 + c] - expected[c]) < 0.001f,
+            "%s pixel %u component %u: got %g, expected %g",
+            formats[i], p, c, pixels[p * 4 + c], expected[c]);
+    }
+    g_free (pixels);
+  }
+}
+
+GST_END_TEST;
+
+GST_START_TEST (test_float_yuv_out_of_range)
+{
+  const guint white_pixel = (FLOAT_PATTERN_HEIGHT / 4) * FLOAT_PATTERN_WIDTH;
+  gfloat *pixels = get_float_pattern ("AYUV_F32", "gamut", "bt601");
+
+  /* At (0, 0), super-black Y=0 maps to (0-16)/219, below zero. */
+  fail_unless (ABS (pixels[1] - (-16.0f / 219)) < 0.00001f);
+  /* At (0, height/4), super-white Y=255 maps to (255-16)/219, above one. */
+  fail_unless (ABS (pixels[white_pixel * 4 + 1] - (239.0f / 219)) < 0.00001f);
+  /* At (16, 0), nominal black Y=16 maps to zero: an in-range control. */
+  fail_unless (ABS (pixels[16 * 4 + 1]) < 0.00001f);
+  g_free (pixels);
+}
+
+GST_END_TEST;
+
+/* FIXME: add tests for integer YUV formats */
 
 static Suite *
 videotestsrc_suite (void)
@@ -678,6 +817,9 @@ videotestsrc_suite (void)
   tcase_add_test (tc_chain, test_duration_query);
   tcase_add_test (tc_chain, test_patterns_are_deterministic);
   tcase_add_test (tc_chain, test_reject_caps_outside_template);
+  tcase_add_test (tc_chain, test_float_yuv_patterns);
+  tcase_add_test (tc_chain, test_float_rgb_alpha);
+  tcase_add_test (tc_chain, test_float_yuv_out_of_range);
 
   return s;
 }
