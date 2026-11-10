@@ -488,6 +488,7 @@ gst_face_detector_tensor_decoder_get_tensor_meta (GstFaceDetectorTensorDecoder
     if (*scores_tensor == NULL)
       continue;
 
+    break;
   }
 
   if (*boxes_tensor == NULL) {
