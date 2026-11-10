@@ -1638,8 +1638,12 @@ mpegts_base_chain (GstPad * pad, GstObject * parent, GstBuffer * buf)
       GstMpegtsSection *section;
 
       section = mpegts_packetizer_push_section (packetizer, &packet, &others);
-      if (section)
+      if (section) {
+        /* mpegts_base_handle_psi() takes ownership and unrefs the section, but
+         * we still need it for the push below, so keep our own reference */
+        gst_mpegts_section_ref (section);
         mpegts_base_handle_psi (base, section);
+      }
       if (G_UNLIKELY (others)) {
         for (tmp = others; tmp; tmp = tmp->next)
           mpegts_base_handle_psi (base, (GstMpegtsSection *) tmp->data);
@@ -1649,6 +1653,8 @@ mpegts_base_chain (GstPad * pad, GstObject * parent, GstBuffer * buf)
       /* we need to push section packet downstream */
       if (base->push_section)
         res = klass->push (base, &packet, section);
+      if (section)
+        gst_mpegts_section_unref (section);
 
     } else if (base->push_unknown) {
       res = klass->push (base, &packet, NULL);
