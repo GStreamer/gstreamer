@@ -2583,6 +2583,49 @@ gst_qtdemux_stream_flush_samples_data (QtDemuxStream * stream)
   stream->duration_last_moof = 0;
 }
 
+/* protection_scheme_info's actual type is decided by protection_scheme_type.
+ * free its contents only for the type it was allocated for. */
+static void
+gst_qtdemux_stream_free_protection_scheme_info (QtDemuxStream * stream)
+{
+  if (stream->protection_scheme_info) {
+    switch (stream->protection_scheme_type) {
+      case FOURCC_cenc:
+      case FOURCC_cbcs:
+        /* piff uses the same struct and is converted to cenc once fully
+         * parsed, but may be left over if parsing failed halfway */
+      case FOURCC_piff:{
+        QtDemuxCencSampleSetInfo *info =
+            (QtDemuxCencSampleSetInfo *) stream->protection_scheme_info;
+        if (info->default_properties)
+          gst_structure_free (info->default_properties);
+        if (info->crypto_info)
+          g_ptr_array_free (info->crypto_info, TRUE);
+        if (info->fragment_group_properties)
+          g_ptr_array_free (info->fragment_group_properties, TRUE);
+        if (info->track_group_properties)
+          g_ptr_array_free (info->track_group_properties, TRUE);
+        if (info->sample_to_group_map)
+          g_ptr_array_free (info->sample_to_group_map, FALSE);
+        break;
+      }
+      case FOURCC_aavd:{
+        QtDemuxAavdEncryptionInfo *info =
+            (QtDemuxAavdEncryptionInfo *) stream->protection_scheme_info;
+        if (info->default_properties)
+          gst_structure_free (info->default_properties);
+        break;
+      }
+      default:
+        break;
+    }
+    g_free (stream->protection_scheme_info);
+    stream->protection_scheme_info = NULL;
+  }
+  stream->protection_scheme_type = 0;
+  stream->protection_scheme_version = 0;
+}
+
 static void
 gst_qtdemux_stream_clear (QtDemuxStream * stream)
 {
@@ -2613,33 +2656,7 @@ gst_qtdemux_stream_clear (QtDemuxStream * stream)
   stream->redirect_uri = NULL;
   stream->sent_eos = FALSE;
   stream->protected = FALSE;
-  if (stream->protection_scheme_info) {
-    if (stream->protection_scheme_type == FOURCC_cenc
-        || stream->protection_scheme_type == FOURCC_cbcs) {
-      QtDemuxCencSampleSetInfo *info =
-          (QtDemuxCencSampleSetInfo *) stream->protection_scheme_info;
-      if (info->default_properties)
-        gst_structure_free (info->default_properties);
-      if (info->crypto_info)
-        g_ptr_array_free (info->crypto_info, TRUE);
-      if (info->fragment_group_properties)
-        g_ptr_array_free (info->fragment_group_properties, TRUE);
-      if (info->track_group_properties)
-        g_ptr_array_free (info->track_group_properties, TRUE);
-      if (info->sample_to_group_map)
-        g_ptr_array_free (info->sample_to_group_map, FALSE);
-    }
-    if (stream->protection_scheme_type == FOURCC_aavd) {
-      QtDemuxAavdEncryptionInfo *info =
-          (QtDemuxAavdEncryptionInfo *) stream->protection_scheme_info;
-      if (info->default_properties)
-        gst_structure_free (info->default_properties);
-    }
-    g_free (stream->protection_scheme_info);
-    stream->protection_scheme_info = NULL;
-  }
-  stream->protection_scheme_type = 0;
-  stream->protection_scheme_version = 0;
+  gst_qtdemux_stream_free_protection_scheme_info (stream);
   g_queue_clear_full (&stream->protection_scheme_event_queue,
       (GDestroyNotify) gst_event_unref);
   gst_qtdemux_stream_flush_segments_data (stream);
@@ -2916,6 +2933,11 @@ qtdemux_parse_piff (GstQTDemux * qtdemux, const guint8 * buffer, gint length,
   }
 
   gst_qtdemux_append_protection_system_id (qtdemux, system_id);
+
+  /* an existing info object may be for aavd */
+  if (G_UNLIKELY (stream->protection_scheme_info
+          && stream->protection_scheme_type == FOURCC_aavd))
+    gst_qtdemux_stream_free_protection_scheme_info (stream);
 
   stream->protected = TRUE;
   stream->protection_scheme_type = FOURCC_cenc;
@@ -4263,8 +4285,14 @@ qtdemux_parse_cenc_aux_info (GstQTDemux * qtdemux, QtDemuxStream * stream,
   g_return_val_if_fail (qtdemux != NULL, FALSE);
   g_return_val_if_fail (stream != NULL, FALSE);
   g_return_val_if_fail (br != NULL, FALSE);
-  g_return_val_if_fail (stream->protected, FALSE);
-  g_return_val_if_fail (stream->protection_scheme_info != NULL, FALSE);
+
+  if (G_UNLIKELY (!stream->protected || !stream->protection_scheme_info
+          || (stream->protection_scheme_type != FOURCC_cenc
+              && stream->protection_scheme_type != FOURCC_cbcs))) {
+    GST_ERROR_OBJECT (qtdemux,
+        "Got auxiliary information for a non-CENC stream");
+    return FALSE;
+  }
 
   ss_info = (QtDemuxCencSampleSetInfo *) stream->protection_scheme_info;
 
@@ -4562,7 +4590,10 @@ qtdemux_parse_moof (GstQTDemux * qtdemux, const guint8 * buffer, guint length,
     saiz_node =
         qtdemux_tree_get_child_by_type_full (traf_node, FOURCC_saiz,
         &saiz_data);
-    if (saiz_node) {
+    /* auxiliary info can only be parsed for CENC streams */
+    if (saiz_node && stream != NULL && stream->protected
+        && (stream->protection_scheme_type == FOURCC_cenc
+            || stream->protection_scheme_type == FOURCC_cbcs)) {
       guint32 info_type = 0;
       guint64 offset = 0;
       guint32 info_type_parameter = 0;
@@ -12035,6 +12066,11 @@ qtdemux_parse_protection_aavd (GstQTDemux * qtdemux,
   adrm_size = QT_UINT32 (adrm->data);
   adrm_buf = gst_buffer_new_memdup (adrm->data, adrm_size);
 
+  /* an existing info object may be for another protection scheme */
+  if (G_UNLIKELY (stream->protection_scheme_info
+          && stream->protection_scheme_type != FOURCC_aavd))
+    gst_qtdemux_stream_free_protection_scheme_info (stream);
+
   stream->protection_scheme_type = FOURCC_aavd;
 
   if (!stream->protection_scheme_info)
@@ -12103,6 +12139,11 @@ qtdemux_parse_protection_scheme_info (GstQTDemux * qtdemux,
     GST_DEBUG_OBJECT (qtdemux, "sinf box does not contain schm box");
     return FALSE;
   }
+  /* an existing info object may be for aavd */
+  if (G_UNLIKELY (stream->protection_scheme_info
+          && stream->protection_scheme_type == FOURCC_aavd))
+    gst_qtdemux_stream_free_protection_scheme_info (stream);
+
   stream->protection_scheme_type = QT_FOURCC ((const guint8 *) schm->data + 12);
   stream->protection_scheme_version =
       QT_UINT32 ((const guint8 *) schm->data + 16);
