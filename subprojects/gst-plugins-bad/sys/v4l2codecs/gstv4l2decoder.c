@@ -599,6 +599,8 @@ gst_v4l2_decoder_enum_src_formats_full (GstV4l2Decoder * self,
   gst_caps_unref (tmp);
   gst_caps_unref (filter);
 
+  /* An empty intersection is the shared GST_CAPS_NONE */
+  caps = gst_caps_make_writable (caps);
   tmp = gst_caps_copy (caps);
   gst_caps_filter_and_map_in_place (caps, filter_only_dmabuf_caps, NULL);
   gst_caps_filter_and_map_in_place (tmp, filter_non_dmabuf_caps, NULL);
