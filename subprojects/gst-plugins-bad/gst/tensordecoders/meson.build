@@ -1,12 +1,10 @@
 tensordecoders_sources = [
   'gsttensordecoders.c',
-  'gstssdtensordec.c',
   'gstfacedetectortensordecoder.c',
   'gstioutracker.c',
 ]
 
 tensordecoders_headers = [
-  'gstssdtensordec.h',
   'gstfacedetectortensordecoder.h',
   'gstioutracker.h',
 ]

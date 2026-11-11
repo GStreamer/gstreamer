@@ -35,10 +35,10 @@
  * https://gitlab.collabora.com/gstreamer/onnx-models
  *
  * |[
- * GST_DEBUG=ssdobjectdetector:5 \
+ * GST_DEBUG=ssdmobilenettensordec:5 \
  * gst-launch-1.0 filesrc location=onnx-models/images/bus.jpg ! \
  * jpegdec ! videoconvert ! onnxinference execution-provider=cpu model-file=onnx-models/models/ssd_mobilenet_v1_coco.onnx ! \
- * ssdobjectdetector label-file=onnx-models/labels/COCO_classes.txt ! videoconvert ! imagefreeze ! autovideosink
+ * ssdmobilenettensordec label-file=onnx-models/labels/COCO_classes.txt ! videoconvert ! imagefreeze ! autovideosink
  * ]|
  *
  * Note: in order for downstream tensor decoders to correctly parse the tensor

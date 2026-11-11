@@ -34,10 +34,10 @@
  *
  * ## Example launch command:
  * |[
- * GST_DEBUG=ssdtensordec:5 \
+ * GST_DEBUG=ssdmobilenettensordec:5 \
  * gst-launch-1.0 filesrc location=tflite-models/images/bus.jpg ! \
  *   jpegdec ! videoconvert ! tfliteedgetpuinference model-file=tflite-models/models/ssd_mobilenet_v1_coco.tflite !  \
- *   ssdtensordec label-file=tflite-models/labels/COCO_classes.txt  ! videoconvert ! imagefreeze ! autovideosink
+ *   ssdmobilenettensordec label-file=tflite-models/labels/COCO_classes.txt  ! videoconvert ! imagefreeze ! autovideosink
  * ]|
  *
  */
