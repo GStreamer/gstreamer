@@ -38,7 +38,7 @@ static const VtdecElement vtdec_elements[] = {
         "width=(int)[16, MAX], height=(int)[16, MAX]"},
   {"vtmpeg2dec",
       "video/mpeg, mpegversion=2, systemstream=false, parsed=true"},
-  {"vtjpegdec", "image/jpeg"},
+  {"vtjpegdec", "image/jpeg, sof-marker=(int){ 0, 1, 2 }"},
   {"vtproresdec",
       "video/x-prores, variant = { (string)standard, (string)hq, "
         "(string)lt, (string)proxy, (string)4444, (string)4444xq }"},
@@ -176,6 +176,109 @@ assert_factory_sink_caps_if_registered (const gchar * name,
   gst_object_unref (factory);
 }
 
+static void
+assert_factory_accepts_caps_if_registered (const gchar * name,
+    const gchar * caps_string, gboolean expected)
+{
+  GstElementFactory *factory = gst_element_factory_find (name);
+  GstElement *decoder;
+  GstPad *sink;
+  GstCaps *caps;
+
+  if (factory == NULL)
+    return;
+
+  decoder = gst_element_factory_create (factory, NULL);
+  fail_unless (decoder != NULL, "Could not create %s", name);
+  sink = gst_element_get_static_pad (decoder, "sink");
+  caps = gst_caps_from_string (caps_string);
+  fail_unless (caps != NULL);
+  fail_unless (gst_pad_query_accept_caps (sink, caps) == expected,
+      "%s should %s caps %s", name, expected ? "accept" : "reject",
+      caps_string);
+
+  gst_caps_unref (caps);
+  gst_object_unref (sink);
+  gst_object_unref (decoder);
+  gst_object_unref (factory);
+}
+
+GST_START_TEST (test_jpeg_caps_acceptance)
+{
+  const gchar *names[] = { "vtjpegdec", "vtjpegdec_hw", "vtdec", "vtdec_hw" };
+  const struct
+  {
+    const gchar *caps;
+    gboolean software;
+    gboolean hardware;
+  } cases[] = {
+    {"image/jpeg, width=320, height=240", TRUE, TRUE},
+    {"image/jpeg, parsed=true, width=320, height=240, framerate=30/1", TRUE,
+        TRUE},
+    {"image/jpeg, sof-marker=0", TRUE, TRUE},
+    {"image/jpeg, sof-marker=1", TRUE, FALSE},
+    {"image/jpeg, sof-marker=2", TRUE, FALSE},
+    {"image/jpeg, sof-marker=3", FALSE, FALSE},
+    {"image/jpeg, sof-marker=15", FALSE, FALSE},
+    {"image/jpeg, sof-marker=-1", FALSE, FALSE},
+  };
+
+  /* Framed JPEG sources need not identify the SOF marker. Accept their caps
+   * without weakening rejection of explicitly unsupported coding processes. */
+  if (!require_factory_or_skip ("vtdec"))
+    return;
+
+  for (guint i = 0; i < G_N_ELEMENTS (names); i++) {
+    gboolean hardware = g_str_has_suffix (names[i], "_hw");
+
+    for (guint j = 0; j < G_N_ELEMENTS (cases); j++)
+      assert_factory_accepts_caps_if_registered (names[i], cases[j].caps,
+          hardware ? cases[j].hardware : cases[j].software);
+  }
+}
+
+GST_END_TEST;
+
+GST_START_TEST (test_non_jpeg_caps_acceptance)
+{
+  const struct
+  {
+    const gchar *name;
+    const gchar *caps;
+    gboolean expected;
+  } cases[] = {
+    {"vth264dec", "video/x-h264, stream-format=avc, alignment=au, "
+          "width=320, height=240", TRUE},
+    {"vth264dec", "video/x-h264, width=320, height=240", FALSE},
+    {"vth264dec", "video/x-h264, stream-format=byte-stream, alignment=au, "
+          "width=320, height=240", FALSE},
+    {"vth265dec", "video/x-h265, width=320, height=240", FALSE},
+    {"vtmpeg2dec", "video/mpeg, mpegversion=2", FALSE},
+    {"vtproresdec", "video/x-prores", FALSE},
+  };
+
+  /* The legacy factories also handle non-JPEG codecs. Missing required caps
+   * fields must still fail the parent's subset check, rather than intersect. */
+  if (!require_factory_or_skip ("vtdec"))
+    return;
+
+  for (guint i = 0; i < G_N_ELEMENTS (cases); i++) {
+    gchar *hardware = g_strconcat (cases[i].name, "_hw", NULL);
+
+    assert_factory_accepts_caps_if_registered (cases[i].name, cases[i].caps,
+        cases[i].expected);
+    assert_factory_accepts_caps_if_registered (hardware, cases[i].caps,
+        cases[i].expected);
+    assert_factory_accepts_caps_if_registered ("vtdec", cases[i].caps,
+        cases[i].expected);
+    assert_factory_accepts_caps_if_registered ("vtdec_hw", cases[i].caps,
+        cases[i].expected);
+    g_free (hardware);
+  }
+}
+
+GST_END_TEST;
+
 GST_START_TEST (test_legacy_factories_have_no_rank)
 {
   if (!require_factory_or_skip ("vtdec"))
@@ -240,7 +343,7 @@ GST_START_TEST (test_codec_factories_are_ranked)
 
 GST_END_TEST;
 
-GST_START_TEST (test_hw_factories_match_codec_sink_caps)
+GST_START_TEST (test_hw_factories_have_codec_specific_sink_caps)
 {
   guint i;
 
@@ -249,8 +352,10 @@ GST_START_TEST (test_hw_factories_match_codec_sink_caps)
 
   for (i = 0; i < G_N_ELEMENTS (vtdec_elements); i++) {
     gchar *name = g_strconcat (vtdec_elements[i].name, "_hw", NULL);
+    const gchar *caps = g_str_equal (vtdec_elements[i].name, "vtjpegdec") ?
+        "image/jpeg, sof-marker=(int)0" : vtdec_elements[i].caps;
 
-    assert_factory_sink_caps_if_registered (name, vtdec_elements[i].caps);
+    assert_factory_sink_caps_if_registered (name, caps);
     g_free (name);
   }
 
@@ -305,8 +410,10 @@ vtdec_suite (void)
   tcase_add_test (tc_chain, test_legacy_factories_have_no_rank);
   tcase_add_test (tc_chain, test_codec_factories_have_codec_specific_sink_caps);
   tcase_add_test (tc_chain, test_codec_factories_are_ranked);
-  tcase_add_test (tc_chain, test_hw_factories_match_codec_sink_caps);
+  tcase_add_test (tc_chain, test_hw_factories_have_codec_specific_sink_caps);
   tcase_add_test (tc_chain, test_src_caps_match_gl_support);
+  tcase_add_test (tc_chain, test_jpeg_caps_acceptance);
+  tcase_add_test (tc_chain, test_non_jpeg_caps_acceptance);
 
   return s;
 }

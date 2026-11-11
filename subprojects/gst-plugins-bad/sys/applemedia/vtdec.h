@@ -87,6 +87,7 @@ struct _GstVtdec
 
   GstBuffer *vp9_vpcc;
 
+  gboolean jpeg_software;
   CMVideoCodecType cm_format;
 };
 

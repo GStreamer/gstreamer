@@ -451,6 +451,8 @@ static gboolean gst_vtdec_av1_config_record_has_seq_hdr_obu
 static void gst_vtdec_set_latency (GstVtdec * vtdec);
 static void gst_vtdec_set_context (GstElement * element, GstContext * context);
 static GstCaps *gst_vtdec_getcaps (GstVideoDecoder * decoder, GstCaps * filter);
+static gboolean gst_vtdec_sink_query (GstVideoDecoder * decoder,
+    GstQuery * query);
 
 #define VTDEC_CM_FORMAT_NONE ((CMVideoCodecType) 0)
 
@@ -465,19 +467,20 @@ static GstCaps *gst_vtdec_getcaps (GstVideoDecoder * decoder, GstCaps * filter);
     "width=(int)[64, MAX], height=(int)[64, MAX]"
 #define VTDEC_MPEG2_SINK_CAPS \
     "video/mpeg, mpegversion=2, systemstream=false, parsed=true"
-#define VTDEC_JPEG_SINK_CAPS "image/jpeg"
+#define VTDEC_JPEG_SINK_CAPS "image/jpeg, sof-marker=(int){ 0, 1, 2 }"
+#define VTDEC_JPEG_HW_SINK_CAPS "image/jpeg, sof-marker=(int)0"
 #define VTDEC_PRORES_SINK_CAPS \
     "video/x-prores, variant = { (string)standard, (string)hq, (string)lt," \
     " (string)proxy, (string)4444, (string)4444xq }"
 #define VTDEC_VP9_SINK_CAPS \
     "video/x-vp9, profile=(string){ 0, 2 }, " \
     " width=(int)[64, MAX], height=(int)[64, MAX]"
-#define VTDEC_LEGACY_SINK_CAPS \
+#define VTDEC_LEGACY_SINK_CAPS(jpeg_caps) \
     VTDEC_H264_SINK_CAPS ";" \
     VTDEC_H265_SINK_CAPS ";" \
     VTDEC_AV1_SINK_CAPS ";" \
     VTDEC_MPEG2_SINK_CAPS ";" \
-    VTDEC_JPEG_SINK_CAPS ";" \
+    jpeg_caps ";" \
     VTDEC_PRORES_SINK_CAPS ";" \
     VTDEC_VP9_SINK_CAPS
 
@@ -492,9 +495,12 @@ VTDEC_SINK_TEMPLATE (h265, VTDEC_H265_SINK_CAPS);
 VTDEC_SINK_TEMPLATE (av1, VTDEC_AV1_SINK_CAPS);
 VTDEC_SINK_TEMPLATE (mpeg2, VTDEC_MPEG2_SINK_CAPS);
 VTDEC_SINK_TEMPLATE (jpeg, VTDEC_JPEG_SINK_CAPS);
+VTDEC_SINK_TEMPLATE (jpeg_hw, VTDEC_JPEG_HW_SINK_CAPS);
 VTDEC_SINK_TEMPLATE (prores, VTDEC_PRORES_SINK_CAPS);
 VTDEC_SINK_TEMPLATE (vp9, VTDEC_VP9_SINK_CAPS);
-VTDEC_SINK_TEMPLATE (legacy, VTDEC_LEGACY_SINK_CAPS);
+VTDEC_SINK_TEMPLATE (legacy, VTDEC_LEGACY_SINK_CAPS (VTDEC_JPEG_SINK_CAPS));
+VTDEC_SINK_TEMPLATE (legacy_hw,
+    VTDEC_LEGACY_SINK_CAPS (VTDEC_JPEG_HW_SINK_CAPS));
 
 static SupplementalSupport gst_vtdec_codec_support = NoneSupported;
 
@@ -557,6 +563,13 @@ gst_vtdec_configure_inherited_subclass (GstVtdecClass * klass,
 {
   GstElementClass *element_class = GST_ELEMENT_CLASS (klass);
 
+  if (cm_format == kCMVideoCodecType_JPEG)
+    gst_element_class_add_static_pad_template (element_class,
+        &gst_vtdec_jpeg_hw_sink_template);
+  else if (cm_format == VTDEC_CM_FORMAT_NONE)
+    gst_element_class_add_static_pad_template (element_class,
+        &gst_vtdec_legacy_hw_sink_template);
+
   gst_element_class_set_static_metadata (element_class, longname,
       "Codec/Decoder/Video/Hardware", "Apple VideoToolbox Decoder",
       "Ole André Vadla Ravnås <oleavr@soundrop.com>; "
@@ -600,6 +613,7 @@ gst_vtdec_class_init (GstVtdecClass * klass)
   video_decoder_class->handle_frame =
       GST_DEBUG_FUNCPTR (gst_vtdec_handle_frame);
   video_decoder_class->sink_event = GST_DEBUG_FUNCPTR (gst_vtdec_sink_event);
+  video_decoder_class->sink_query = GST_DEBUG_FUNCPTR (gst_vtdec_sink_query);
   video_decoder_class->getcaps = GST_DEBUG_FUNCPTR (gst_vtdec_getcaps);
 }
 
@@ -609,6 +623,7 @@ gst_vtdec_init (GstVtdec * vtdec)
   g_mutex_init (&vtdec->queue_mutex);
   g_cond_init (&vtdec->queue_cond);
   vtdec->cm_format = GST_VTDEC_GET_CLASS (vtdec)->cm_format;
+  GST_PAD_SET_ACCEPT_INTERSECT (GST_VIDEO_DECODER_SINK_PAD (vtdec));
 }
 
 void
@@ -1055,22 +1070,25 @@ gst_vtdec_negotiate (GstVideoDecoder * decoder)
   }
   gst_caps_unref (caps);
 
-  if (!prevcaps || !gst_caps_is_equal (prevcaps, output_state->caps)) {
-    gboolean renegotiating = vtdec->session != NULL;
+  if (!vtdec->session || !prevcaps ||
+      !gst_caps_is_equal (prevcaps, output_state->caps)) {
+    /* A backend change may already have invalidated the previous session. */
+    gboolean renegotiating = prevcaps != NULL;
 
     GST_INFO_OBJECT (vtdec,
         "negotiated output format %" GST_PTR_FORMAT " previous %"
         GST_PTR_FORMAT, output_state->caps, prevcaps);
 
-    /* Only recreate session if something other than framerate changed */
-    if (gst_vtdec_needs_new_session (prevcaps, output_state->caps)) {
+    /* Recreate a missing session or if something other than framerate changed. */
+    if (!vtdec->session ||
+        gst_vtdec_needs_new_session (prevcaps, output_state->caps)) {
       if (vtdec->session)
         gst_vtdec_invalidate_session (vtdec);
 
       err = gst_vtdec_create_session (vtdec, format, TRUE);
 
       if (err == noErr) {
-        GST_INFO_OBJECT (vtdec, "using hardware decoder");
+        GST_INFO_OBJECT (vtdec, "created decoder session");
       } else if (err == kVTVideoDecoderNotAvailableNowErr && renegotiating) {
         GST_WARNING_OBJECT (vtdec, "hw decoder not available anymore");
         err = gst_vtdec_create_session (vtdec, format, FALSE);
@@ -1291,6 +1309,7 @@ static gboolean
 gst_vtdec_set_format (GstVideoDecoder * decoder, GstVideoCodecState * state)
 {
   gboolean negotiate_now = TRUE;
+  gboolean jpeg_software = FALSE;
   gboolean ret;
   int reorder_queue_size = 0;
   GstStructure *structure;
@@ -1354,6 +1373,22 @@ gst_vtdec_set_format (GstVideoDecoder * decoder, GstVideoCodecState * state)
     return FALSE;
   }
 
+  if (cm_format == kCMVideoCodecType_JPEG) {
+    gint sof = 0;
+
+    /* Hardware JPEG decoding has been observed to reject SOF 1/2 even though
+     * session creation succeeds. VideoToolbox has no public per-SOF
+     * capability query, and the asynchronous decode error does not trigger a
+     * software retry here. Select software up front for non-baseline JPEG.
+     * When upstream omits sof-marker, retain the existing hardware preference. */
+    gst_structure_get_int (structure, "sof-marker", &sof);
+    if (sof < 0 || sof > 2 || (klass->require_hardware && sof != 0)) {
+      GST_ERROR_OBJECT (vtdec, "Unsupported JPEG SOF %d", sof);
+      return FALSE;
+    }
+    jpeg_software = sof != 0;
+  }
+
   if ((cm_format == kCMVideoCodecType_H264
           || cm_format == kCMVideoCodecType_HEVC
           || cm_format == kCMVideoCodecType_HEVCWithAlpha)
@@ -1380,6 +1415,12 @@ gst_vtdec_set_format (GstVideoDecoder * decoder, GstVideoCodecState * state)
       "recognized %s as VideoToolbox codec %" GST_FOURCC_FORMAT, caps_name,
       GST_FOURCC_ARGS (GUINT32_FROM_BE (cm_format)));
 
+  /* Backend selection can change without changing the output caps. */
+  if (vtdec->session && vtdec->jpeg_software != jpeg_software) {
+    gst_vtdec_drain_decoder (decoder, FALSE);
+    gst_vtdec_invalidate_session (vtdec);
+  }
+  vtdec->jpeg_software = jpeg_software;
   vtdec->cm_format = cm_format;
 
   gst_video_info_from_caps (&vtdec->video_info, state->caps);
@@ -1526,7 +1567,7 @@ gst_vtdec_reset_session (GstVtdec * vtdec)
 
   status = gst_vtdec_create_session (vtdec, format, TRUE);
   if (status == noErr) {
-    GST_INFO_OBJECT (vtdec, "reset session using hardware decoder");
+    GST_INFO_OBJECT (vtdec, "reset decoder session");
   } else if (status == kVTVideoDecoderNotAvailableNowErr) {
     GST_WARNING_OBJECT (vtdec, "hw decoder not available after reset");
     status = gst_vtdec_create_session (vtdec, format, FALSE);
@@ -1783,6 +1824,10 @@ gst_vtdec_create_session (GstVtdec * vtdec, GstVideoFormat format,
   if (vtdec->cm_format == kCMVideoCodecType_JPEG &&
       format == GST_VIDEO_FORMAT_NV12)
     cv_format = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+
+  enable_hardware = enable_hardware && !vtdec->jpeg_software;
+  GST_INFO_OBJECT (vtdec, "creating session with hardware decoding %s",
+      enable_hardware ? "enabled" : "disabled");
 
   videoDecoderSpecification =
       CFDictionaryCreateMutable (NULL, 0, &kCFTypeDictionaryKeyCallBacks,
@@ -2691,6 +2736,26 @@ gst_vtdec_check_av1_support (GstVtdec * vtdec)
   }
 
   return av1_supported;
+}
+
+static gboolean
+gst_vtdec_sink_query (GstVideoDecoder * decoder, GstQuery * query)
+{
+  if (GST_QUERY_TYPE (query) == GST_QUERY_ACCEPT_CAPS) {
+    GstCaps *caps;
+
+    gst_query_parse_accept_caps (query, &caps);
+    if (gst_structure_has_name (gst_caps_get_structure (caps, 0), "image/jpeg")) {
+      /* Framed JPEG sources may omit sof-marker. Intersection accepts these
+       * caps while still rejecting explicitly unsupported SOF markers. Other
+       * codecs retain the parent's strict template subset check. */
+      return gst_pad_query_default (GST_VIDEO_DECODER_SINK_PAD (decoder),
+          GST_OBJECT (decoder), query);
+    }
+  }
+
+  return GST_VIDEO_DECODER_CLASS (gst_vtdec_parent_class)->sink_query (decoder,
+      query);
 }
 
 static GstCaps *
