@@ -282,12 +282,11 @@ gst_v4l2_codec_av1_dec_stop (GstVideoDecoder * decoder)
 {
   GstV4l2CodecAV1Dec *self = GST_V4L2_CODEC_AV1_DEC (decoder);
 
-  gst_v4l2_decoder_streamoff (self->decoder, GST_PAD_SINK);
-  gst_v4l2_decoder_streamoff (self->decoder, GST_PAD_SRC);
-
+  gst_v4l2_codec_av1_dec_streamoff (self);
   gst_v4l2_codec_av1_dec_reset_allocation (self);
 
   self->min_pool_size = 0;
+  gst_video_info_dma_drm_init (&self->vinfo_drm);
 
   if (self->output_state)
     gst_video_codec_state_unref (self->output_state);

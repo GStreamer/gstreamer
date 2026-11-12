@@ -299,6 +299,8 @@ gst_v4l2_codec_h264_dec_stop (GstVideoDecoder * decoder)
   gst_v4l2_codec_h264_dec_streamoff (self);
   gst_v4l2_codec_h264_dec_reset_allocation (self);
 
+  gst_video_info_dma_drm_init (&self->vinfo_drm);
+
   if (self->output_state)
     gst_video_codec_state_unref (self->output_state);
   self->output_state = NULL;

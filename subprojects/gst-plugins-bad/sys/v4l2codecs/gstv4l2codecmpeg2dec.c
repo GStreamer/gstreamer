@@ -215,6 +215,7 @@ gst_v4l2_codec_mpeg2_dec_stop (GstVideoDecoder * decoder)
   gst_v4l2_codec_mpeg2_dec_reset_allocation (self);
 
   self->min_pool_size = 0;
+  gst_video_info_dma_drm_init (&self->vinfo_drm);
 
   if (self->output_state)
     gst_video_codec_state_unref (self->output_state);
