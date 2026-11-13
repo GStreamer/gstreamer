@@ -13,6 +13,7 @@ event flush-start: (no structure)
 event flush-stop: GstEventFlushStop, reset-time=(boolean)true;
 event segment: format=TIME, start=0:00:03.000000000, offset=0:00:00.000000000, stop=0:00:04.000000000, flags=0x01, time=0:00:03.000000000, base=0:00:00.000000000
 buffer: pts=0:00:03.000000000, dur=0:00:01.000000000
+event caps: video/x-raw, framerate=(fraction)1/1, height=(int)720, width=(int)1080;
 event segment: format=TIME, start=0:00:04.000000000, offset=0:00:00.000000000, stop=0:00:04.000000001, flags=0x01, time=0:00:04.000000000, base=0:00:01.000000000
 buffer: pts=0:00:04.000000000, dur=0:00:00.000000001
 event eos: (no structure)
