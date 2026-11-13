@@ -10,10 +10,10 @@ meta,
         "$(videosink) name=videosink",
     }
 
-set-vars, frame0=68
-cc0c0b6d6863a135f40297a54aec9f1593f34c, frame1=9
-b42849e45e15981115cff9da00ecbf7afafd462, frame1_rotated=8
-a2966951d269e9aa4dccf38fe93fce8093d3847
+set-vars,
+    frame0="68cc0c0b6d6863a135f40297a54aec9f1593f34c",
+    frame1="9b42849e45e15981115cff9da00ecbf7afafd462",
+    frame1_rotated="8a2966951d269e9aa4dccf38fe93fce8093d3847"
 
 pause
 
