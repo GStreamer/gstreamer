@@ -1141,7 +1141,8 @@ nle_composition_handle_message (GstBin * bin, GstMessage * message)
 
       g_mutex_lock (&q->lock);
       if (q->needs_initialization_seek) {
-        q->needs_initialization_seek = priv->stack_initialization_seek == NULL;
+        q->needs_initialization_seek = priv->stack_initialization_seek == NULL
+            || g_atomic_int_get (&priv->stack_initialization_seek_sent);
       }
       g_mutex_unlock (&q->lock);
 
