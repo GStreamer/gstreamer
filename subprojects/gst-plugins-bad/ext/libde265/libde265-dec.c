@@ -237,6 +237,30 @@ gst_libde265_dec_release_frame_ref (struct GstLibde265FrameRef *ref)
   g_free (ref);
 }
 
+/* libde265 also decodes formats that don't fit into our 8 bit 4:2:0 buffers */
+static gboolean
+_gst_libde265_image_is_supported (GstLibde265Dec * dec,
+    const struct de265_image *img)
+{
+  int plane;
+
+  if (G_UNLIKELY (de265_get_chroma_format (img) != de265_chroma_420)) {
+    GST_ERROR_OBJECT (dec, "Unsupported chroma format %d",
+        de265_get_chroma_format (img));
+    return FALSE;
+  }
+
+  for (plane = 0; plane < 3; plane++) {
+    if (G_UNLIKELY (de265_get_bits_per_pixel (img, plane) != 8)) {
+      GST_ERROR_OBJECT (dec, "Unsupported bit depth %d in plane %d",
+          de265_get_bits_per_pixel (img, plane), plane);
+      return FALSE;
+    }
+  }
+
+  return TRUE;
+}
+
 static int
 gst_libde265_dec_get_buffer (de265_decoder_context * ctx,
     struct de265_image_spec *spec, struct de265_image *img, void *userdata)
@@ -251,6 +275,11 @@ gst_libde265_dec_get_buffer (de265_decoder_context * ctx,
   struct GstLibde265FrameRef *ref;
   GstVideoInfo *info;
   int frame_number;
+
+  if (G_UNLIKELY (!_gst_libde265_image_is_supported (dec, img))) {
+    /* libde265 allocates its own buffers, the image is rejected later */
+    goto fallback;
+  }
 
   frame_number = (uintptr_t) de265_get_image_user_data (img) - 1;
   if (G_UNLIKELY (frame_number == -1)) {
@@ -738,6 +767,13 @@ _gst_libde265_return_image (GstVideoDecoder * decoder,
 
   if (out_frame == NULL) {
     GST_ERROR_OBJECT (dec, "No frame available to return");
+    return GST_FLOW_ERROR;
+  }
+
+  if (G_UNLIKELY (!_gst_libde265_image_is_supported (dec, img))) {
+    GST_ELEMENT_ERROR (decoder, STREAM, FORMAT,
+        ("Can't handle videos that are not 8 bit 4:2:0"), (NULL));
+    gst_video_decoder_drop_frame (decoder, out_frame);
     return GST_FLOW_ERROR;
   }
 

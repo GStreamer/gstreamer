@@ -16,7 +16,7 @@ plugin_sources += {
   'de265': pathsep.join(doc_sources)
 }
 
-de265_dep = dependency('libde265', version : '>= 0.9', required : get_option('libde265'))
+de265_dep = dependency('libde265', version : '>= 1.0', required : get_option('libde265'))
 
 if de265_dep.found()
   gstde265 = library('gstde265',
