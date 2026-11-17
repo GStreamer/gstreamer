@@ -31,9 +31,8 @@ import weakref
 import typing
 import gi
 
-gi.require_version('GLib', '2.0')
 gi.require_version('GObject', '2.0')
-from gi.repository import GLib, GObject
+from gi.repository import GObject
 from gi.overrides import override
 
 # Typing relies on https://github.com/pygobject/pygobject-stubs.
@@ -440,7 +439,6 @@ class GhostPad(Gst.GhostPad):
             direction = target.props.direction
 
         Gst.GhostPad.__init__(self, name=name, direction=direction)
-        self.construct()
         if target is not None:
             self.set_target(target)
 
@@ -595,21 +593,21 @@ class Structure(Gst.Structure):
     def items(self) -> typing.Iterator[typing.Tuple[str, typing.Any]]:
         pairs: typing.List[typing.Tuple[str, typing.Any]] = []
 
-        def foreach(fid, value):
-            pairs.append((GLib.quark_to_string(fid), value))
+        def foreach(fieldname: Gst.IdStr, value: typing.Any) -> bool:
+            pairs.append((fieldname.as_str(), value))
             return True
 
-        self.foreach(foreach)
+        self.foreach_id_str(foreach)
         return iter(pairs)
 
     def keys(self) -> typing.Iterator[str]:
         keys: list[str] = []
 
-        def foreach(fid, value):
-            keys.append(GLib.quark_to_string(fid))
+        def foreach(fieldname: Gst.IdStr, value: typing.Any) -> bool:
+            keys.append(fieldname.as_str())
             return True
 
-        self.foreach(foreach)
+        self.foreach_id_str(foreach)
         return iter(keys)
 
     def set_value(self, key: str, value: typing.Any) -> bool:
