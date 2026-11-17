@@ -331,23 +331,25 @@ gst_libde265_dec_get_buffer (de265_decoder_context * ctx,
   }
 
   ref->mapped = TRUE;
-  if (GST_VIDEO_FRAME_PLANE_STRIDE (&ref->vframe,
-          0) < width * GST_VIDEO_FRAME_COMP_PSTRIDE (&ref->vframe, 0)) {
-    GST_DEBUG_OBJECT (dec, "plane 0: pitch too small (%d/%d*%d)",
-        GST_VIDEO_FRAME_PLANE_STRIDE (&ref->vframe, 0), width,
-        GST_VIDEO_FRAME_COMP_PSTRIDE (&ref->vframe, 0));
-    goto error;
-  }
-
-  if (GST_VIDEO_FRAME_COMP_HEIGHT (&ref->vframe, 0) < height) {
-    GST_DEBUG_OBJECT (dec, "plane 0: lines too few (%d/%d)",
-        GST_VIDEO_FRAME_COMP_HEIGHT (&ref->vframe, 0), height);
-    goto error;
-  }
-
   for (i = 0; i < 3; i++) {
     uint8_t *data;
     int stride = GST_VIDEO_FRAME_PLANE_STRIDE (&ref->vframe, i);
+    /* Only 4:2:0 reaches this point, chroma is half the luma size */
+    int plane_width = i == 0 ? width : (width + 1) / 2;
+    int plane_height = i == 0 ? height : (height + 1) / 2;
+
+    if (stride < plane_width * GST_VIDEO_FRAME_COMP_PSTRIDE (&ref->vframe, i)) {
+      GST_DEBUG_OBJECT (dec, "plane %d: pitch too small (%d/%d*%d)", i, stride,
+          plane_width, GST_VIDEO_FRAME_COMP_PSTRIDE (&ref->vframe, i));
+      goto error;
+    }
+
+    if (GST_VIDEO_FRAME_COMP_HEIGHT (&ref->vframe, i) < plane_height) {
+      GST_DEBUG_OBJECT (dec, "plane %d: lines too few (%d/%d)", i,
+          GST_VIDEO_FRAME_COMP_HEIGHT (&ref->vframe, i), plane_height);
+      goto error;
+    }
+
     if (stride % spec->alignment) {
       GST_DEBUG_OBJECT (dec, "plane %d: pitch not aligned (%d%%%d)",
           i, stride, spec->alignment);
