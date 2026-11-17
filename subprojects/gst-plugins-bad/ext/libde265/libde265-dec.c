@@ -861,19 +861,22 @@ gst_libde265_dec_handle_frame (GstVideoDecoder * decoder,
       /* stream contains length fields and NALs */
       uint8_t *start_data = frame_data;
       while (start_data + dec->length_size <= end_data) {
-        int nal_size = 0;
+        guint32 nal_size = 0;
+        gsize remaining;
         int i;
         for (i = 0; i < dec->length_size; i++) {
           nal_size = (nal_size << 8) | start_data[i];
         }
-        if (start_data + dec->length_size + nal_size > end_data) {
+        remaining = (gsize) (end_data - start_data - dec->length_size);
+        /* de265_push_NAL() takes a signed length */
+        if (G_UNLIKELY (nal_size > G_MAXINT || nal_size > remaining)) {
           GST_ELEMENT_ERROR (decoder, STREAM, DECODE,
               ("Overflow in input data, check stream format"), (NULL));
           goto error_input;
         }
         ret =
-            de265_push_NAL (dec->ctx, start_data + dec->length_size, nal_size,
-            (de265_PTS) pts,
+            de265_push_NAL (dec->ctx, start_data + dec->length_size,
+            (int) nal_size, (de265_PTS) pts,
             (void *) (uintptr_t) (frame->system_frame_number + 1));
         if (ret != DE265_OK) {
           GST_ELEMENT_ERROR (decoder, STREAM, DECODE,
