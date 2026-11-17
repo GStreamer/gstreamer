@@ -419,6 +419,10 @@ gst_rist_src_on_new_ssrc (GstRistSrc * src, guint session_id, guint ssrc,
         "(SSRC %u on session %u)", ssrc, session_id);
     g_object_set (source, "disable-rtcp", TRUE, "probation", 0, NULL);
   } else {
+    /* Remember the media SSRC as early as possible (RTCP SR may come first)
+     * so our RTCP uses it */
+    if (src->rtp_ssrc == 0)
+      src->rtp_ssrc = ssrc;
     g_signal_connect (session, "on-sending-nacks",
         (GCallback) gst_rist_src_on_sending_nacks, NULL);
   }
@@ -605,6 +609,53 @@ gst_rist_src_attach_net_address_meta (RistReceiverBond * bond,
     gst_buffer_add_net_address_meta (buffer, bond->rtcp_send_addr);
 }
 
+/* RIST TR-06-1 sections 5.2.3 to 5.2.5 and librist use the media stream SSRC
+ * as SSRC of the RR and SDES packets sent by the receiver. Rewrite the
+ * RTPSession internal SSRC with the media SSRC. Called with bonds lock. */
+static void
+gst_rist_src_fix_rtcp_ssrc (GstRistSrc * src, GstBuffer ** buffer)
+{
+  GstRTCPBuffer rtcp = GST_RTCP_BUFFER_INIT;
+  GstRTCPPacket packet;
+  guint32 rtp_ssrc = src->rtp_ssrc;
+  guint32 our_ssrc = 0;
+  gboolean more;
+
+  if (rtp_ssrc == 0)
+    return;
+
+  *buffer = gst_buffer_make_writable (*buffer);
+  if (!gst_rtcp_buffer_map (*buffer, GST_MAP_READWRITE, &rtcp))
+    return;
+
+  for (more = gst_rtcp_buffer_get_first_packet (&rtcp, &packet); more;
+      more = gst_rtcp_packet_move_to_next (&packet)) {
+    switch (gst_rtcp_packet_get_type (&packet)) {
+      case GST_RTCP_TYPE_RR:
+        our_ssrc = gst_rtcp_packet_rr_get_ssrc (&packet);
+        gst_rtcp_packet_rr_set_ssrc (&packet, rtp_ssrc);
+        break;
+      case GST_RTCP_TYPE_SDES:{
+        gboolean item;
+
+        for (item = gst_rtcp_packet_sdes_first_item (&packet); item;
+            item = gst_rtcp_packet_sdes_next_item (&packet)) {
+          if (our_ssrc == 0 || gst_rtcp_packet_sdes_get_ssrc (&packet) !=
+              our_ssrc)
+            continue;
+          /* No setter exists, the SSRC is the first word of the chunk */
+          GST_WRITE_UINT32_BE (rtcp.map.data + packet.offset +
+              packet.item_offset, rtp_ssrc);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  gst_rtcp_buffer_unmap (&rtcp);
+}
+
 static GstPadProbeReturn
 gst_rist_src_on_send_rtcp (GstPad * pad, GstPadProbeInfo * info,
     gpointer user_data)
@@ -640,12 +691,15 @@ gst_rist_src_on_send_rtcp (GstPad * pad, GstPadProbeInfo * info,
 
     info->data = buffer_list = gst_buffer_list_make_writable (buffer_list);
     for (i = 0; i < gst_buffer_list_length (buffer_list); i++) {
-      buffer = gst_buffer_list_get (buffer_list, i);
+      buffer = gst_buffer_list_get_writable (buffer_list, i);
+      gst_rist_src_fix_rtcp_ssrc (src, &buffer);
       gst_rist_src_attach_net_address_meta (bond, buffer);
     }
   } else {
     GstBuffer *buffer = info->data;
     info->data = buffer = gst_buffer_make_writable (buffer);
+    gst_rist_src_fix_rtcp_ssrc (src, &buffer);
+    info->data = buffer;
     gst_rist_src_attach_net_address_meta (bond, buffer);
   }
 

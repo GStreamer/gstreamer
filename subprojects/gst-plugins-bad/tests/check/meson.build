@@ -81,6 +81,7 @@ base_tests = [
   [['elements/qroverlay.c'], not qrencode_dep.found() or not json_dep.found()],
   [['elements/ristrtpext.c']],
   [['elements/ristsink.c'], false, [gio_dep]],
+  [['elements/ristsrc.c'], false, [gio_dep]],
   [['elements/rtponvifparse.c'], get_option('onvif').disabled()],
   [['elements/rtponviftimestamp.c'], get_option('onvif').disabled()],
   [['elements/rtpsrc.c'], get_option('rtp').disabled()],
