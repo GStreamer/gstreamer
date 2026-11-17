@@ -127,6 +127,8 @@ typedef struct
   GstElement *rtx_send;
   GstElement *rtx_queue;
   guint32 rtcp_ssrc;
+  /* SSRC used to replace the RTP SSRC in RIST empty RR */
+  guint32 rr_fake_ssrc;
 } RistSenderBond;
 
 struct _GstRistSink
@@ -192,6 +194,120 @@ GST_ELEMENT_REGISTER_DEFINE (ristsink, "ristsink", GST_RANK_PRIMARY,
     GST_TYPE_RIST_SINK);
 
 GQuark session_id_quark = 0;
+
+/* RIST TR-06-1 section 5.2.3 defines the empty RR with an "SSRC of sender"
+ * field, which some receivers (e.g. librist) fill with the SSRC of the media
+ * stream (our own RTP SSRC). librist also does so for regular RR and SDES.
+ * RTPSession would consider this an SSRC collision with our internal source
+ * and change our SSRC, which the peer may follow, looping forever. Rewrite
+ * these SSRC to a fake local SSRC representing the remote receiver. */
+static gboolean
+gst_rist_sink_fix_rtcp_ssrc (GstRistSink * sink, RistSenderBond * bond,
+    GstBuffer ** buffer)
+{
+  GstRTCPBuffer rtcp = GST_RTCP_BUFFER_INIT;
+  GstRTCPPacket packet;
+  guint32 rtp_ssrc = sink->rtp_ssrc & ~1;
+  gboolean more, needs_fix = FALSE, writable = FALSE;
+
+again:
+  if (!gst_rtcp_buffer_map (*buffer,
+          writable ? GST_MAP_READWRITE : GST_MAP_READ, &rtcp))
+    return FALSE;
+
+  for (more = gst_rtcp_buffer_get_first_packet (&rtcp, &packet); more;
+      more = gst_rtcp_packet_move_to_next (&packet)) {
+    switch (gst_rtcp_packet_get_type (&packet)) {
+      case GST_RTCP_TYPE_RR:
+        if ((gst_rtcp_packet_rr_get_ssrc (&packet) & ~1) != rtp_ssrc)
+          break;
+        needs_fix = TRUE;
+        if (writable)
+          gst_rtcp_packet_rr_set_ssrc (&packet, bond->rr_fake_ssrc);
+        break;
+      case GST_RTCP_TYPE_SDES:{
+        gboolean item;
+
+        for (item = gst_rtcp_packet_sdes_first_item (&packet); item;
+            item = gst_rtcp_packet_sdes_next_item (&packet)) {
+          if ((gst_rtcp_packet_sdes_get_ssrc (&packet) & ~1) != rtp_ssrc)
+            continue;
+          needs_fix = TRUE;
+          /* No setter exists, the SSRC is the first word of the chunk */
+          if (writable)
+            GST_WRITE_UINT32_BE (rtcp.map.data + packet.offset +
+                packet.item_offset, bond->rr_fake_ssrc);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  gst_rtcp_buffer_unmap (&rtcp);
+
+  if (!needs_fix || writable)
+    return needs_fix;
+
+  if (bond->rr_fake_ssrc == 0) {
+    do {
+      bond->rr_fake_ssrc = g_random_int () & ~1;
+    } while (bond->rr_fake_ssrc == 0 || bond->rr_fake_ssrc == rtp_ssrc);
+  }
+
+  GST_LOG_OBJECT (sink, "Rewriting receiver RTCP SSRC %08x to %08x",
+      rtp_ssrc, bond->rr_fake_ssrc);
+
+  *buffer = gst_buffer_make_writable (*buffer);
+  writable = TRUE;
+  goto again;
+}
+
+static GstPadProbeReturn
+gst_rist_sink_on_recv_rtcp (GstPad * pad, GstPadProbeInfo * info,
+    gpointer user_data)
+{
+  GstRistSink *sink = GST_RIST_SINK (user_data);
+  RistSenderBond *bond = NULL;
+  GstElement *rtcp_src;
+  gint i;
+
+  rtcp_src = GST_ELEMENT (gst_pad_get_parent (pad));
+  g_mutex_lock (&sink->bonds_lock);
+  for (i = 0; i < sink->bonds->len; i++) {
+    RistSenderBond *b = g_ptr_array_index (sink->bonds, i);
+    if (b->rtcp_src == rtcp_src) {
+      bond = b;
+      break;
+    }
+  }
+  gst_object_unref (rtcp_src);
+
+  if (!bond)
+    goto done;
+
+  if (info->type & GST_PAD_PROBE_TYPE_BUFFER_LIST) {
+    GstBufferList *list = info->data;
+
+    info->data = list = gst_buffer_list_make_writable (list);
+    for (i = 0; i < gst_buffer_list_length (list); i++) {
+      GstBuffer *buffer = gst_buffer_ref (gst_buffer_list_get (list, i));
+      if (gst_rist_sink_fix_rtcp_ssrc (sink, bond, &buffer)) {
+        gst_buffer_list_remove (list, i, 1);
+        gst_buffer_list_insert (list, i, buffer);
+      } else
+        gst_buffer_unref (buffer);
+    }
+  } else {
+    GstBuffer *buffer = info->data;
+    if (gst_rist_sink_fix_rtcp_ssrc (sink, bond, &buffer))
+      info->data = buffer;
+  }
+
+done:
+  g_mutex_unlock (&sink->bonds_lock);
+  return GST_PAD_PROBE_OK;
+}
 
 static RistSenderBond *
 gst_rist_sink_add_bond (GstRistSink * sink)
@@ -268,6 +384,12 @@ gst_rist_sink_add_bond (GstRistSink * sink)
 
   g_snprintf (name, 32, "recv_rtcp_sink_%u", bond->session);
   gst_element_link_pads (bond->rtcp_src, "src", sink->rtpbin, name);
+
+  pad = gst_element_get_static_pad (bond->rtcp_src, "src");
+  gst_pad_add_probe (pad,
+      GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST,
+      gst_rist_sink_on_recv_rtcp, sink, NULL);
+  gst_object_unref (pad);
 
   g_snprintf (name, 32, "send_rtcp_src_%u", bond->session);
   gst_element_link_pads (sink->rtpbin, name, bond->rtcp_sink, "sink");
