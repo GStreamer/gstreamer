@@ -799,6 +799,19 @@ _gst_libde265_return_image (GstVideoDecoder * decoder,
     int dststride = GST_VIDEO_FRAME_COMP_STRIDE (&outframe, plane);
     const uint8_t *src = de265_get_image_plane (img, plane, &srcstride);
     uint8_t *dest = GST_VIDEO_FRAME_COMP_DATA (&outframe, plane);
+
+    if (G_UNLIKELY (src == NULL || dest == NULL || width <= 0 || height <= 0 ||
+            srcstride < width || dststride < width ||
+            width > GST_VIDEO_FRAME_COMP_WIDTH (&outframe, plane) ||
+            height > GST_VIDEO_FRAME_COMP_HEIGHT (&outframe, plane))) {
+      GST_ERROR_OBJECT (dec,
+          "Plane %d (%dx%d, stride %d) does not fit into the output frame",
+          plane, width, height, srcstride);
+      gst_video_frame_unmap (&outframe);
+      gst_video_decoder_drop_frame (decoder, out_frame);
+      return GST_FLOW_ERROR;
+    }
+
     if (srcstride == width && dststride == width) {
       memcpy (dest, src, height * width);
     } else {
