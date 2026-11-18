@@ -1885,6 +1885,8 @@ gst_msdkdec_decide_allocation (GstVideoDecoder * decoder, GstQuery * query)
   guint min_buffers = 0;
   guint max_buffers = 0;
   gboolean has_videometa, has_video_alignment;
+  gboolean is_dma = FALSE;
+  gboolean need_hw_mem = FALSE;
 
   GstAllocator *allocator = NULL;
   GstAllocationParams params;
@@ -1901,6 +1903,25 @@ gst_msdkdec_decide_allocation (GstVideoDecoder * decoder, GstQuery * query)
   if (!gst_msdkcaps_video_info_from_caps (pool_caps, &vinfo, NULL))
     goto failed_to_parse_caps;
 
+  need_hw_mem = gst_msdkcaps_has_feature (pool_caps,
+      GST_CAPS_FEATURE_MEMORY_DMABUF)
+#ifndef _WIN32
+      || gst_msdkcaps_has_feature (pool_caps, GST_CAPS_FEATURE_MEMORY_VA);
+#else
+      || gst_msdkcaps_has_feature (pool_caps,
+      GST_CAPS_FEATURE_MEMORY_D3D11_MEMORY);
+#endif
+
+  has_videometa = gst_query_find_allocation_meta
+      (query, GST_VIDEO_META_API_TYPE, NULL);
+
+  is_dma = gst_video_is_dma_drm_caps (pool_caps);
+  if (is_dma && !has_videometa) {
+    GST_ERROR_OBJECT (thiz,
+        "DMABuf caps negotiated without the mandatory support of VideoMeta");
+    return FALSE;
+  }
+
   if (gst_query_get_n_allocation_params (query) > 0) {
     gst_query_parse_nth_allocation_param (query, 0, &allocator, &params);
     update_allocator = TRUE;
@@ -1913,29 +1934,63 @@ gst_msdkdec_decide_allocation (GstVideoDecoder * decoder, GstQuery * query)
         0, &pool, &size, &min_buffers, &max_buffers);
     update_pool = TRUE;
   }
-  if (!pool)
+#ifndef _WIN32
+  if (need_hw_mem && pool && !GST_IS_VA_POOL (pool))
+    gst_clear_object (&pool);
+#else
+  if (need_hw_mem && pool && !GST_IS_D3D11_BUFFER_POOL (pool))
+    gst_clear_object (&pool);
+#endif
+
+  if (!pool && !need_hw_mem) {
     pool = gst_video_buffer_pool_new ();
+#ifndef _WIN32
+    if (GST_IS_VA_ALLOCATOR (allocator) ||
+        GST_IS_VA_DMABUF_ALLOCATOR (allocator)) {
+      gst_clear_object (&allocator);
+      gst_allocation_params_init (&params);
+    }
+#endif
+  }
 
   size = MAX (size, vinfo.size);
-  pool_config = gst_buffer_pool_get_config (pool);
-  gst_buffer_pool_config_set_params (pool_config,
-      pool_caps, size, min_buffers, max_buffers);
-  gst_buffer_pool_config_set_allocator (pool_config, allocator, &params);
-
-  if (!gst_buffer_pool_set_config (pool, pool_config)) {
+  if (pool) {
     pool_config = gst_buffer_pool_get_config (pool);
+    gst_buffer_pool_config_set_params (pool_config,
+        pool_caps, size, min_buffers, max_buffers);
+    gst_buffer_pool_config_set_allocator (pool_config, allocator, &params);
 
-    if (!gst_buffer_pool_config_validate_params (pool_config,
-            pool_caps, size, min_buffers, max_buffers)) {
-      gst_object_unref (pool);
-      pool = gst_video_buffer_pool_new ();
-      gst_buffer_pool_config_set_params (pool_config,
-          pool_caps, size, min_buffers, max_buffers);
-      gst_buffer_pool_config_set_allocator (pool_config, allocator, &params);
+    if (!gst_buffer_pool_set_config (pool, pool_config)) {
+      pool_config = gst_buffer_pool_get_config (pool);
+
+      if (!gst_buffer_pool_config_validate_params (pool_config,
+              pool_caps, size, min_buffers, max_buffers)) {
+        gst_structure_free (pool_config);
+        gst_clear_object (&pool);
+      } else if (!gst_buffer_pool_set_config (pool, pool_config)) {
+        gst_clear_object (&pool);
+      }
+
+      if (!pool && !need_hw_mem) {
+        pool = gst_video_buffer_pool_new ();
+#ifndef _WIN32
+        if (GST_IS_VA_ALLOCATOR (allocator) ||
+            GST_IS_VA_DMABUF_ALLOCATOR (allocator)) {
+          gst_clear_object (&allocator);
+          gst_allocation_params_init (&params);
+        }
+#endif
+        pool_config = gst_buffer_pool_get_config (pool);
+        gst_buffer_pool_config_set_params (pool_config,
+            pool_caps, size, min_buffers, max_buffers);
+        gst_buffer_pool_config_set_allocator (pool_config, allocator, &params);
+
+        if (!gst_buffer_pool_set_config (pool, pool_config)) {
+          gst_clear_object (&allocator);
+          goto error_set_config;
+        }
+      }
     }
-
-    if (!gst_buffer_pool_set_config (pool, pool_config))
-      return FALSE;
   }
 
   if (update_allocator)
@@ -1953,11 +2008,9 @@ gst_msdkdec_decide_allocation (GstVideoDecoder * decoder, GstQuery * query)
      class ensures that there will always be at least a 0th pool in
      the query. */
 
-  pool_config = gst_buffer_pool_get_config (pool);
+  pool_config = pool ? gst_buffer_pool_get_config (pool) : NULL;
 
-  has_videometa = gst_query_find_allocation_meta
-      (query, GST_VIDEO_META_API_TYPE, NULL);
-  has_video_alignment = gst_buffer_pool_has_option
+  has_video_alignment = pool && gst_buffer_pool_has_option
       (pool, GST_BUFFER_POOL_OPTION_VIDEO_ALIGNMENT);
 
   /* Get the caps of pool and increase the min and max buffers by async_depth.
@@ -2003,12 +2056,12 @@ gst_msdkdec_decide_allocation (GstVideoDecoder * decoder, GstQuery * query)
    * doesn't have known allocator (known allocator refers to va allocator
    * or d3d allocator), we replace with our own bufferpool and use it.
    */
-  if ((has_videometa && has_video_alignment)
+  if (!pool || (has_videometa && has_video_alignment)
       || !thiz->ds_has_known_allocator) {
     GstStructure *config;
 
-    gst_structure_free (pool_config);
-    gst_object_unref (pool);
+    g_clear_pointer (&pool_config, gst_structure_free);
+    gst_clear_object (&pool);
 
     pool = gst_object_ref (thiz->pool);
 
@@ -2078,7 +2131,9 @@ failed_to_parse_caps:
 
 failed_to_create_pool:
   GST_ERROR_OBJECT (decoder, "failed to set buffer pool config");
-  gst_object_unref (pool);
+  g_clear_pointer (&pool_config, gst_structure_free);
+  gst_clear_object (&allocator);
+  gst_clear_object (&pool);
   return FALSE;
 
 error_set_config:
