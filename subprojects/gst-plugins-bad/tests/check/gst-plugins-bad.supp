@@ -186,6 +186,20 @@
 }
 
 {
+   <Mesa lavapipe leaks the enqueued BeginRendering command, fixed in Mesa 26.0>
+   Memcheck:Leak
+   match-leak-kinds: definite
+   fun:malloc
+   fun:vk_alloc
+   fun:vk_zalloc
+   fun:vk_enqueue_cmd_begin_rendering
+   fun:vk_cmd_enqueue_CmdBeginRendering
+   ...
+   fun:vk_common_CmdBeginRenderPass
+   ...
+}
+
+{
    <libvmaf svm uninitialised value>
    Memcheck:Cond
    ...

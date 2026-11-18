@@ -24,7 +24,9 @@ def regenerate_media_info(builddir):
     env = os.environ.copy()
     env["XDG_RUNTIME_DIR"] = xdg_dir
     env["LIBGL_ALWAYS_SOFTWARE"] = "true"
-    env["VK_ICD_FILENAMES"] = "/usr/share/vulkan/icd.d/lvp_icd.json"
+    env.pop("VK_ICD_FILENAMES", None)
+    env.pop("VK_DRIVER_FILES", None)
+    env["VK_LOADER_DRIVERS_SELECT"] = "lvp*"
 
     run(
         [

@@ -28,8 +28,9 @@ export OPENSSL_ia32cap=":0"
 # Force Software rendering for GL and Vulkan so the tests run locally
 # like they would do in the CI.
 export LIBGL_ALWAYS_SOFTWARE="true"
-# This the hardcoded value for llvmpipe
-export VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/lvp_icd.json"
+# Select lavapipe by manifest name, its path and suffix differ between distros
+unset VK_ICD_FILENAMES VK_DRIVER_FILES
+export VK_LOADER_DRIVERS_SELECT="lvp*"
 
 if test "x$CI_PROJECT_NAME" = "xgstreamer-security"; then
   check_bugs=""
