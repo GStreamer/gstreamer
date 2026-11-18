@@ -212,6 +212,10 @@ mp3_type_frame_length_from_header (GstElement * mp3parse, guint32 header,
   version = 1 + lsf + mpg25;
 
   layer = 4 - ((header >> 17) & 0x3);
+  if (G_UNLIKELY (layer == 4)) {
+    GST_DEBUG_OBJECT (mp3parse, "invalid layer");
+    return 0;
+  }
 
   crc = (header >> 16) & 0x1;
 
@@ -225,6 +229,10 @@ mp3_type_frame_length_from_header (GstElement * mp3parse, guint32 header,
   }
 
   samplerate = (header >> 10) & 0x3;
+  if (G_UNLIKELY (samplerate == 3)) {
+    GST_DEBUG_OBJECT (mp3parse, "invalid samplerate index");
+    return 0;
+  }
   samplerate = mp3types_freqs[lsf + mpg25][samplerate];
 
   padding = (header >> 9) & 0x1;
