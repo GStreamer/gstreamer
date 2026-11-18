@@ -417,6 +417,14 @@ gst_rtp_mpa_robust_depay_deinterleave (GstRtpMPARobustDepay * rtpmpadepay,
   GstMapInfo map;
   guint val, iindex, icc;
 
+  /* every ADU starts with an 11 bit sync marker */
+  if (G_UNLIKELY (gst_buffer_get_size (buf) < 2)) {
+    GST_WARNING_OBJECT (rtpmpadepay,
+        "ADU too short to contain sync marker, ignoring");
+    gst_buffer_unref (buf);
+    return FALSE;
+  }
+
   gst_buffer_map (buf, &map, GST_MAP_READ);
   val = GST_READ_UINT16_BE (map.data) >> 5;
   gst_buffer_unmap (buf, &map);
@@ -701,6 +709,10 @@ gst_rtp_mpa_robust_depay_process (GstRTPBaseDepayload * depayload,
       dtype = -1;
       size = payload_len;
     }
+
+    /* ADUs carry at least the 11 bit sync marker */
+    if (G_UNLIKELY (size < 2))
+      goto short_read;
 
     GST_LOG_OBJECT (rtpmpadepay, "offset %d has cont: %d, dtype: %d, size: %d",
         offset, cont, dtype, size);
