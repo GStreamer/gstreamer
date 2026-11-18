@@ -367,7 +367,7 @@ gst_rtp_mpa_robust_depay_queue_frame (GstRtpMPARobustDepay * rtpmpadepay,
 
   /* ADU data would then extend past MP3 frame,
    * even using past byte reservoir */
-  if (-frame->backpointer + (gint) (map.size) > frame->size)
+  if (-frame->backpointer + (gint) (map.size) > (gint) frame->size)
     goto corrupt_frame;
 
   gst_buffer_unmap (buf, &map);
