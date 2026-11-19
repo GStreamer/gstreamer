@@ -6050,6 +6050,8 @@ GST_START_TEST (dash_mpdparser_xlink_period)
 
   mpdclient = gst_mpd_client_new ();
   downloader = gst_uri_downloader_new ();
+  /* The xlink targets in this test are local files. */
+  gst_uri_downloader_set_allow_file_uris (downloader, TRUE);
 
   gst_mpd_client_set_uri_downloader (mpdclient, downloader);
 
@@ -6833,7 +6835,6 @@ dash_suite (void)
       dash_mpdparser_unmatched_segmentTimeline_segmentURL);
   tcase_add_test (tc_negativeTests,
       dash_mpdparser_representation_segmentTemplate_no_duration_or_SegmentTimeline);
-
   tcase_add_test (tc_stringTests, dash_mpdparser_whitespace_strings);
   tcase_add_test (tc_stringTests, dash_mpdparser_rfc1738_strings);
 
