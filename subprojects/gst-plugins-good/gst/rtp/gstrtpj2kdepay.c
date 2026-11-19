@@ -45,6 +45,10 @@
 GST_DEBUG_CATEGORY_STATIC (rtpj2kdepay_debug);
 #define GST_CAT_DEFAULT (rtpj2kdepay_debug)
 
+/* Value of last_mh_id when there is no current main header id yet and any
+ * mh_id is accepted. It is not a valid index into the MH array. */
+#define NO_MH_ID ((guint) -1)
+
 static GstStaticPadTemplate gst_rtp_j2k_depay_src_template =
 GST_STATIC_PAD_TEMPLATE ("src",
     GST_PAD_SRC,
@@ -298,6 +302,11 @@ gst_rtp_j2k_depay_flush_pu (GstRTPBaseDepayload * depayload)
       gst_rtp_base_depayload_dropped (depayload);
       gst_adapter_clear (rtpj2kdepay->t_adapter);
     }
+  } else if (mh_id == NO_MH_ID) {
+    /* the frame was flushed since we saw the start of the header, we don't
+     * know which main header this is anymore, drop it */
+    GST_DEBUG_OBJECT (rtpj2kdepay, "no main header id, dropping header");
+    gst_adapter_clear (rtpj2kdepay->pu_adapter);
   } else {
     /* we have a header */
     GST_DEBUG_OBJECT (rtpj2kdepay, "keeping header %u", mh_id);
@@ -343,7 +352,7 @@ gst_rtp_j2k_depay_flush_tile (GstRTPBaseDepayload * depayload)
     GstBuffer *mheader;
 
     /* we need a header now */
-    if ((mheader = rtpj2kdepay->MH[mh_id]) == NULL)
+    if (mh_id == NO_MH_ID || (mheader = rtpj2kdepay->MH[mh_id]) == NULL)
       goto waiting_header;
 
     /* push header in the adapter */
@@ -484,7 +493,7 @@ gst_rtp_j2k_depay_flush_frame (GstRTPBaseDepayload * depayload)
   }
 
   /* we accept any mh_id now */
-  rtpj2kdepay->last_mh_id = -1;
+  rtpj2kdepay->last_mh_id = NO_MH_ID;
 
   /* reset state */
   rtpj2kdepay->next_frag = 0;
@@ -536,7 +545,7 @@ gst_rtp_j2k_depay_process (GstRTPBaseDepayload * depayload, GstRTPBuffer * rtp)
   MHF = (payload[0] & 0x30) >> 4;
   mh_id = (payload[0] & 0xe) >> 1;
 
-  if (rtpj2kdepay->last_mh_id == -1)
+  if (rtpj2kdepay->last_mh_id == NO_MH_ID)
     rtpj2kdepay->last_mh_id = mh_id;
   else if (rtpj2kdepay->last_mh_id != mh_id)
     goto wrong_mh_id;
