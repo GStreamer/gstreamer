@@ -329,7 +329,7 @@ gst_rtp_j2k_depay_flush_tile (GstRTPBaseDepayload * depayload)
   GstRtpJ2KDepay *rtpj2kdepay;
   guint avail, mh_id;
   GList *packets, *walk;
-  guint8 end[2];
+  guint8 end[2] = { 0, 0 };
   GstFlowReturn ret = GST_FLOW_OK;
   GstMapInfo map;
   GstBuffer *buf;
@@ -360,8 +360,11 @@ gst_rtp_j2k_depay_flush_tile (GstRTPBaseDepayload * depayload)
     gst_adapter_push (rtpj2kdepay->f_adapter, gst_buffer_ref (mheader));
   }
 
-  /* check for last bytes */
-  gst_adapter_copy (rtpj2kdepay->t_adapter, end, avail - 2, 2);
+  /* check the last two bytes of the tile for an EOC marker. A tile
+   * shorter than 2 bytes can not contain one, so skip the copy,
+   * keep end zero-initialized and have that mean "no EOC". */
+  if (avail >= 2)
+    gst_adapter_copy (rtpj2kdepay->t_adapter, end, avail - 2, 2);
 
   /* now append the tile packets to the frame */
   packets = gst_adapter_take_list (rtpj2kdepay->t_adapter, avail);
