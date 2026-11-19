@@ -1,6 +1,24 @@
 # AppleMedia test media generation
 
-This directory contains small MP4 assets used by AppleMedia pipeline tests.
+This directory contains small media assets used by AppleMedia pipeline tests.
+
+## jpeg-black-white.jpg
+
+A 64×64 baseline JFIF image with a black left half and a white right half.
+The boundary is aligned to JPEG blocks so the luma samples are exactly 0 and
+255. It tests that JPEG NV12 output retains the full range and advertises
+centered chroma siting. Generate it with Python and libjpeg-turbo's `cjpeg`:
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+row = bytes(32 * 3) + bytes([255]) * (32 * 3)
+Path('/tmp/black-white.ppm').write_bytes(b'P6\n64 64\n255\n' + row * 64)
+PY
+cjpeg -quality 100 -sample 2x2,1x1,1x1 -optimize -dct int \
+  -outfile subprojects/gst-plugins-bad/tests/files/jpeg-black-white.jpg \
+  /tmp/black-white.ppm
+```
 
 ## vp9_only.mp4
 

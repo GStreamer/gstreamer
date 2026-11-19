@@ -1017,6 +1017,15 @@ gst_vtdec_negotiate (GstVideoDecoder * decoder)
   output_state = gst_video_decoder_set_output_state (GST_VIDEO_DECODER (vtdec),
       format, vtdec->video_info.width, vtdec->video_info.height,
       vtdec->input_state);
+  if (vtdec->cm_format == kCMVideoCodecType_JPEG &&
+      format == GST_VIDEO_FORMAT_NV12) {
+    /* Request full-range NV12 below to retain JPEG's coded sample range and
+     * centered chroma, without an intermediate video-range conversion. */
+    output_state->info.colorimetry.range = GST_VIDEO_COLOR_RANGE_0_255;
+    output_state->info.chroma_site = GST_VIDEO_CHROMA_SITE_NONE;
+    if (output_state->info.colorimetry.matrix == GST_VIDEO_COLOR_MATRIX_UNKNOWN)
+      output_state->info.colorimetry.matrix = GST_VIDEO_COLOR_MATRIX_BT601;
+  }
   output_state->caps = gst_video_info_to_caps (&output_state->info);
   if (features) {
     gst_caps_set_features (output_state->caps, 0, features);
@@ -1748,6 +1757,10 @@ gst_vtdec_create_session (GstVtdec * vtdec, GstVideoFormat format,
   guint32 cv_format = gst_video_format_to_cvpixelformat (format);
 
   g_return_val_if_fail (vtdec->session == NULL, FALSE);
+
+  if (vtdec->cm_format == kCMVideoCodecType_JPEG &&
+      format == GST_VIDEO_FORMAT_NV12)
+    cv_format = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
 
   videoDecoderSpecification =
       CFDictionaryCreateMutable (NULL, 0, &kCFTypeDictionaryKeyCallBacks,

@@ -505,6 +505,64 @@ GST_START_TEST (test_vtdec_system_memory_output)
 
 GST_END_TEST;
 
+GST_START_TEST (test_vtdec_jpeg_nv12_full_range)
+{
+  static const gchar *required[] = {
+    "filesrc", "jpegparse", "vtjpegdec", "appsink"
+  };
+  PipelineResult result;
+  GstVideoInfo info;
+  GstVideoFrame frame;
+  gchar *filepath;
+  gchar *pipeline_desc;
+
+  if (!require_elements_or_skip (required, G_N_ELEMENTS (required)))
+    return;
+
+  filepath =
+      g_build_filename (GST_TEST_FILES_PATH, "jpeg-black-white.jpg", NULL);
+  pipeline_desc =
+      g_strdup_printf ("filesrc location=\"%s\" ! "
+      "jpegparse ! vtjpegdec ! video/x-raw,format=NV12 ! "
+      "appsink name=sink sync=false", filepath);
+  g_free (filepath);
+
+  result = run_pipeline (pipeline_desc, TRUE);
+  g_free (pipeline_desc);
+
+  fail_unless (!result.timeout, "JPEG pipeline timed out");
+  fail_unless (!result.error, "JPEG pipeline error: %s",
+      result.error_message ? result.error_message : "unknown");
+  fail_unless (result.eos, "JPEG pipeline EOS missing");
+  fail_unless_equals_int (result.sample_buffers->len, 1);
+  fail_unless (result.caps != NULL);
+  fail_unless_equals_string (gst_structure_get_string (gst_caps_get_structure
+          (result.caps, 0), "chroma-site"), "jpeg");
+  fail_unless (gst_video_info_from_caps (&info, result.caps));
+  fail_unless_equals_int (GST_VIDEO_INFO_FORMAT (&info), GST_VIDEO_FORMAT_NV12);
+  fail_unless_equals_int (info.colorimetry.range, GST_VIDEO_COLOR_RANGE_0_255);
+  fail_unless_equals_int (info.colorimetry.matrix,
+      GST_VIDEO_COLOR_MATRIX_BT601);
+  fail_unless_equals_int (GST_VIDEO_INFO_WIDTH (&info), 64);
+  fail_unless_equals_int (GST_VIDEO_INFO_HEIGHT (&info), 64);
+  fail_unless (gst_video_frame_map (&frame, &info,
+          g_ptr_array_index (result.sample_buffers, 0), GST_MAP_READ));
+
+  /* Check the samples too: full-range caps must not describe 16/235 output. */
+  for (guint y = 0; y < 64; y++) {
+    const guint8 *row = (const guint8 *) GST_VIDEO_FRAME_PLANE_DATA (&frame, 0)
+        + y * GST_VIDEO_FRAME_PLANE_STRIDE (&frame, 0);
+
+    fail_unless_equals_int (row[16], 0);
+    fail_unless_equals_int (row[48], 255);
+  }
+
+  gst_video_frame_unmap (&frame);
+  pipeline_result_clear (&result);
+}
+
+GST_END_TEST;
+
 GST_START_TEST (test_vtdec_iosurface_memory_output)
 {
   static const gchar *required[] = {
@@ -653,6 +711,7 @@ vtdec_output_paths_suite (void)
 
   suite_add_tcase (s, tc_chain);
   tcase_add_test (tc_chain, test_vtdec_system_memory_output);
+  tcase_add_test (tc_chain, test_vtdec_jpeg_nv12_full_range);
   tcase_add_test (tc_chain, test_vtdec_iosurface_memory_output);
   tcase_add_test (tc_chain, test_vtdec_gl_memory_output);
   tcase_add_test (tc_chain, test_vtdec_vulkan_image_output);
