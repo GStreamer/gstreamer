@@ -46,6 +46,9 @@ struct _GstUriDownloaderPrivate
 
   GCond cond;
   gboolean cancelled;
+
+  /* Atomic access. See gst_uri_downloader_set_allow_file_uris() */
+  gint allow_file_uris;
 };
 
 static void gst_uri_downloader_finalize (GObject * object);
@@ -173,6 +176,70 @@ gst_uri_downloader_set_parent (GstUriDownloader * downloader,
     GstElement * parent)
 {
   g_weak_ref_set (&downloader->priv->parent, parent);
+}
+
+/**
+ * gst_uri_downloader_set_allow_file_uris:
+ * @downloader: the #GstUriDownloader
+ * @allow: whether file URIs may be downloaded
+ *
+ * By default only http, https and data URIs are accepted. Enable @allow when
+ * the URIs to download come from a manifest that is itself a local file. A
+ * manifest obtained from the network must not be able to make the downloader
+ * read local files.
+ *
+ * Since: 1.30
+ */
+void
+gst_uri_downloader_set_allow_file_uris (GstUriDownloader * downloader,
+    gboolean allow)
+{
+  g_return_if_fail (GST_IS_URI_DOWNLOADER (downloader));
+
+  g_atomic_int_set (&downloader->priv->allow_file_uris, allow);
+}
+
+/**
+ * gst_uri_downloader_uri_is_allowed:
+ * @downloader: the #GstUriDownloader
+ * @uri: the URI to check
+ *
+ * Checks whether @uri may be downloaded under the current scheme policy.
+ * http, https and data URIs are always accepted. file URIs are accepted only
+ * after gst_uri_downloader_set_allow_file_uris() was used to enable them. All
+ * other schemes are rejected.
+ *
+ * Returns: %TRUE if @uri may be downloaded
+ *
+ * Since: 1.30
+ */
+gboolean
+gst_uri_downloader_uri_is_allowed (GstUriDownloader * downloader,
+    const gchar * uri)
+{
+  gchar *scheme;
+  gboolean allowed;
+
+  g_return_val_if_fail (GST_IS_URI_DOWNLOADER (downloader), FALSE);
+
+  if (uri == NULL)
+    return FALSE;
+
+  scheme = gst_uri_get_protocol (uri);
+  if (scheme == NULL)
+    return FALSE;
+
+  if (g_str_equal (scheme, "http") || g_str_equal (scheme, "https") ||
+      g_str_equal (scheme, "data"))
+    allowed = TRUE;
+  else if (g_str_equal (scheme, "file"))
+    allowed = g_atomic_int_get (&downloader->priv->allow_file_uris);
+  else
+    allowed = FALSE;
+
+  g_free (scheme);
+
+  return allowed;
 }
 
 static gboolean
@@ -460,13 +527,18 @@ gst_uri_downloader_destroy_src (GstUriDownloader * downloader)
 static gboolean
 gst_uri_downloader_set_uri (GstUriDownloader * downloader, const gchar * uri,
     const gchar * referer, gboolean compress,
-    gboolean refresh, gboolean allow_cache)
+    gboolean refresh, gboolean allow_cache, GError ** err)
 {
   GstPad *pad;
   GObjectClass *gobject_class;
 
-  if (!gst_uri_is_valid (uri))
+  if (!gst_uri_downloader_uri_is_allowed (downloader, uri)) {
+    GST_WARNING_OBJECT (downloader, "URI scheme not allowed: %s",
+        GST_STR_NULL (uri));
+    g_set_error (err, GST_URI_ERROR, GST_URI_ERROR_UNSUPPORTED_PROTOCOL,
+        "URI scheme not allowed: %s", GST_STR_NULL (uri));
     return FALSE;
+  }
 
   if (!gst_uri_downloader_ensure_src (downloader, uri))
     return FALSE;
@@ -571,7 +643,7 @@ gst_uri_downloader_fetch_uri_with_range (GstUriDownloader *
   }
 
   if (!gst_uri_downloader_set_uri (downloader, uri, referer, compress, refresh,
-          allow_cache)) {
+          allow_cache, err)) {
     GST_WARNING_OBJECT (downloader, "Failed to set URI");
     goto quit;
   }
@@ -702,7 +774,7 @@ quit:
     }
     GST_OBJECT_UNLOCK (downloader);
 
-    if (download == NULL) {
+    if (download == NULL && (err == NULL || *err == NULL)) {
       if (!downloader->priv->err) {
         g_set_error (err, GST_RESOURCE_ERROR, GST_RESOURCE_ERROR_OPEN_READ,
             "Failed to download '%s'", uri);

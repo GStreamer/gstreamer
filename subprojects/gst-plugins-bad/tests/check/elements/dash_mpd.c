@@ -6050,6 +6050,8 @@ GST_START_TEST (dash_mpdparser_xlink_period)
 
   mpdclient = gst_mpd_client_new ();
   downloader = gst_uri_downloader_new ();
+  /* The xlink targets in this test are local files. */
+  gst_uri_downloader_set_allow_file_uris (downloader, TRUE);
 
   gst_mpd_client_set_uri_downloader (mpdclient, downloader);
 

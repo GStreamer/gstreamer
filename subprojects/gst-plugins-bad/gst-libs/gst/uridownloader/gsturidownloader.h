@@ -68,6 +68,12 @@ GST_URI_DOWNLOADER_API
 void gst_uri_downloader_set_parent (GstUriDownloader * downloader, GstElement * parent);
 
 GST_URI_DOWNLOADER_API
+void gst_uri_downloader_set_allow_file_uris (GstUriDownloader * downloader, gboolean allow);
+
+GST_URI_DOWNLOADER_API
+gboolean gst_uri_downloader_uri_is_allowed (GstUriDownloader * downloader, const gchar * uri);
+
+GST_URI_DOWNLOADER_API
 GstFragment * gst_uri_downloader_fetch_uri (GstUriDownloader * downloader, const gchar * uri, const gchar * referer, gboolean compress, gboolean refresh, gboolean allow_cache, GError ** err);
 
 GST_URI_DOWNLOADER_API
