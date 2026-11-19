@@ -49,6 +49,10 @@ GST_DEBUG_CATEGORY_STATIC (rtpj2kdepay_debug);
  * mh_id is accepted. It is not a valid index into the MH array. */
 #define NO_MH_ID ((guint) -1)
 
+/* Value of last_tile when no tile has been synced on yet. Tile numbers are
+ * 16 bits wide, so it can never collide with a real tile. */
+#define NO_TILE ((guint) -1)
+
 static GstStaticPadTemplate gst_rtp_j2k_depay_src_template =
 GST_STATIC_PAD_TEMPLATE ("src",
     GST_PAD_SRC,
@@ -423,7 +427,7 @@ gst_rtp_j2k_depay_flush_tile (GstRTPBaseDepayload * depayload)
   }
 
 done:
-  rtpj2kdepay->last_tile = -1;
+  rtpj2kdepay->last_tile = NO_TILE;
 
   return ret;
 
@@ -432,7 +436,7 @@ waiting_header:
   {
     GST_DEBUG_OBJECT (rtpj2kdepay, "waiting for header %u", mh_id);
     gst_adapter_clear (rtpj2kdepay->t_adapter);
-    rtpj2kdepay->last_tile = -1;
+    rtpj2kdepay->last_tile = NO_TILE;
     return ret;
   }
 invalid_tile:
@@ -440,7 +444,7 @@ invalid_tile:
     GST_ELEMENT_WARNING (rtpj2kdepay, STREAM, DECODE, ("Invalid tile"), (NULL));
     gst_buffer_unmap (buf, &map);
     gst_adapter_clear (rtpj2kdepay->t_adapter);
-    rtpj2kdepay->last_tile = -1;
+    rtpj2kdepay->last_tile = NO_TILE;
     return ret;
   }
 }
@@ -599,10 +603,10 @@ gst_rtp_j2k_depay_process (GstRTPBaseDepayload * depayload, GstRTPBuffer * rtp)
         if (rtpj2kdepay->last_tile != tile) {
           /* wrong tile, we lose sync and we need a new SOT or SOC to regain
            * sync. First flush out the previous tile if we have one. */
-          if (rtpj2kdepay->last_tile != -1)
+          if (rtpj2kdepay->last_tile != NO_TILE)
             gst_rtp_j2k_depay_flush_tile (depayload);
           /* now we have no more valid tile and no sync */
-          rtpj2kdepay->last_tile = -1;
+          rtpj2kdepay->last_tile = NO_TILE;
           rtpj2kdepay->have_sync = FALSE;
         } else {
           rtpj2kdepay->have_sync = TRUE;
