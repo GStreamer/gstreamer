@@ -2966,12 +2966,14 @@ calculate_jitter (GstRtpJitterBuffer * jitterbuffer, GstClockTime dts,
   priv->last_dts = dts;
   priv->last_rtptime = rtptime;
 
+  /* rtpdiff can be G_MININT32, which can't be negated as a gint32 */
   if (rtpdiff > 0)
     rtpdiffns =
         gst_util_uint64_scale_int (rtpdiff, GST_SECOND, priv->clock_rate);
   else
     rtpdiffns =
-        -gst_util_uint64_scale_int (-rtpdiff, GST_SECOND, priv->clock_rate);
+        -gst_util_uint64_scale_int (-(gint64) rtpdiff, GST_SECOND,
+        priv->clock_rate);
 
   diff = ABS (dtsdiff - rtpdiffns);
 

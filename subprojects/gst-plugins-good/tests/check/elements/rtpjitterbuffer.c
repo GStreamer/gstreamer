@@ -1232,6 +1232,39 @@ GST_START_TEST (test_lost_event_with_backwards_rtptime)
 
 GST_END_TEST;
 
+/* An RTP timestamp exactly 2^31 ticks ahead is a signed difference of
+ * G_MININT32, which must give the same jitter as any other difference. */
+GST_START_TEST (test_jitter_rtptime_diff_int32_min)
+{
+  GstHarness *h = gst_harness_new ("rtpjitterbuffer");
+  GstStructure *stats;
+  GstBuffer *buf;
+  guint64 ticks, jump, expected, avg_jitter = 0;
+
+  gst_harness_set_src_caps (h, generate_caps ());
+
+  buf = generate_test_buffer_full (0, 0, 0);
+  fail_unless_equals_int (GST_FLOW_OK, gst_harness_push (h, buf));
+  buf = generate_test_buffer_full (GST_SECOND, 1, 0x80000000);
+  fail_unless_equals_int (GST_FLOW_OK, gst_harness_push (h, buf));
+
+  /* As a signed difference the RTP clock went back 2^31 ticks, so the arrival
+   * time and the RTP time differ by 1 second + 2^31 ticks. The first packet
+   * leaves the average at 0, the second one adds 1/16 of the difference. */
+  ticks = G_GUINT64_CONSTANT (0x80000000);
+  jump = gst_util_uint64_scale_int (ticks, GST_SECOND, TEST_BUF_CLOCK_RATE);
+  expected = (GST_SECOND + jump) >> 4;
+
+  g_object_get (h->element, "stats", &stats, NULL);
+  gst_structure_get (stats, "avg-jitter", G_TYPE_UINT64, &avg_jitter, NULL);
+  fail_unless_equals_uint64 (expected, avg_jitter);
+  gst_structure_free (stats);
+
+  gst_harness_teardown (h);
+}
+
+GST_END_TEST;
+
 GST_START_TEST (test_all_packets_are_timestamped_zero)
 {
   GstHarness *h = gst_harness_new ("rtpjitterbuffer");
@@ -3892,6 +3925,7 @@ rtpjitterbuffer_suite (void)
   tcase_add_test (tc_chain, test_lost_event_with_backwards_rtptime);
 
   tcase_add_test (tc_chain, test_all_packets_are_timestamped_zero);
+  tcase_add_test (tc_chain, test_jitter_rtptime_diff_int32_min);
   tcase_add_loop_test (tc_chain, test_num_late_when_considered_lost_arrives, 0,
       2);
   tcase_add_test (tc_chain, test_reorder_of_non_equidistant_packets);
