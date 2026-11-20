@@ -73,6 +73,17 @@ gst_onnx_exporter_export (GstOnnxExporter * exporter, guint index,
   return klass->export_tensor (exporter, index, value, size, buffer);
 }
 
+GstFlowReturn
+gst_onnx_exporter_sync (GstOnnxExporter * exporter, gboolean success)
+{
+  GstOnnxExporterClass *klass = GST_ONNX_EXPORTER_GET_CLASS (exporter);
+
+  if (klass->sync)
+    return klass->sync (exporter, success);
+
+  return GST_FLOW_OK;
+}
+
 void
 gst_onnx_exporter_unprepare (GstOnnxExporter * exporter)
 {

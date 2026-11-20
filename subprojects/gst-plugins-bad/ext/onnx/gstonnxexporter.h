@@ -63,6 +63,9 @@ struct _GstOnnxExporterClass
                                   gsize size,
                                   GstBuffer ** buffer);
 
+  GstFlowReturn (*sync) (GstOnnxExporter * exporter,
+                         gboolean success);
+
   void (*unprepare) (GstOnnxExporter * exporter);
 };
 
@@ -80,6 +83,9 @@ GstFlowReturn gst_onnx_exporter_export (GstOnnxExporter * exporter,
                                         OrtValue * value,
                                         gsize size,
                                         GstBuffer ** buffer);
+
+GstFlowReturn gst_onnx_exporter_sync (GstOnnxExporter * exporter,
+                                      gboolean success);
 
 void gst_onnx_exporter_unprepare (GstOnnxExporter * exporter);
 

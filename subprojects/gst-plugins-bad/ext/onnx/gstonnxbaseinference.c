@@ -2687,12 +2687,23 @@ gst_onnx_base_inference_run (GstOnnxBaseInference * self, GstBuffer * buf,
     }
   }
 
-  *results = output_tensors_gst;
-  output_tensors_gst = NULL;
-
-  GST_TRACE_OBJECT (self, "Num tensors:%zu", priv->output_count);
-
 done:
+  if (output_tensors_gst) {
+    /* Let the exporter discard recorded copies or finish submitted copies. */
+    GstFlowReturn sync_ret = gst_onnx_exporter_sync (priv->exporter,
+        ret == GST_FLOW_OK);
+
+    if (ret == GST_FLOW_OK)
+      ret = sync_ret;
+
+    if (ret == GST_FLOW_OK) {
+      *results = output_tensors_gst;
+      output_tensors_gst = NULL;
+
+      GST_TRACE_OBJECT (self, "Num tensors:%zu", priv->output_count);
+    }
+  }
+
   if (binding)
     self->api->ReleaseIoBinding (binding);
   if (status)

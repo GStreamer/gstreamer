@@ -45,12 +45,15 @@ struct GstOnnxDmlOutput
   size_t dims_count;
   gboolean dynamic;
   gboolean output_on_device;
+  gboolean needs_fence;
   gsize size;
   gsize capacity;
   gsize device_capacity;
   GstD3D12PoolAllocator *pool;
   GstD3D12StagingPoolAllocator *staging_pool;
   GstMemory *memory;
+  /* Borrowed from the output buffer until sync(). */
+  GstMemory *copy_dst;
   void *allocation;
 };
 
@@ -63,8 +66,11 @@ struct GstOnnxExporterDmlPrivate
   GstD3D12Device *device = nullptr;
   GstD3D12FenceDataPool *fence_data_pool = nullptr;
   GstD3D12CmdQueue *compute_queue = nullptr;
+  GstD3D12FenceData *copy_fence_data = nullptr;
   GstD3D12CmdAllocPool *compute_pool = nullptr;
-  ComPtr<ID3D12GraphicsCommandList> compute_list;
+  ComPtr<ID3D12GraphicsCommandList> device_copy_cl;
+  ComPtr<ID3D12GraphicsCommandList> staging_copy_cl;
+  guint64 last_staging_fence_value = 0;
   GArray *outputs = nullptr;
 };
 
@@ -82,6 +88,8 @@ static GstFlowReturn gst_onnx_exporter_dml_prepare (GstOnnxExporter * exporter,
     guint index, OrtValue ** value, const OrtMemoryInfo ** memory_info);
 static GstFlowReturn gst_onnx_exporter_dml_export (GstOnnxExporter * exporter,
     guint index, OrtValue * value, gsize size, GstBuffer ** buffer);
+static GstFlowReturn gst_onnx_exporter_dml_sync (GstOnnxExporter * exporter,
+    gboolean success);
 static void gst_onnx_exporter_dml_unprepare (GstOnnxExporter * exporter);
 static void clear_dml_output (GstOnnxDmlOutput * output);
 
@@ -99,6 +107,7 @@ gst_onnx_exporter_dml_class_init (GstOnnxExporterDmlClass * klass)
   exporter_class->setup = gst_onnx_exporter_dml_setup;
   exporter_class->prepare = gst_onnx_exporter_dml_prepare;
   exporter_class->export_tensor = gst_onnx_exporter_dml_export;
+  exporter_class->sync = gst_onnx_exporter_dml_sync;
   exporter_class->unprepare = gst_onnx_exporter_dml_unprepare;
 }
 
@@ -356,17 +365,11 @@ gst_onnx_exporter_dml_export (GstOnnxExporter * exporter, guint index,
   auto output = &g_array_index (priv->outputs, GstOnnxDmlOutput, index);
   GstMemory *dst = nullptr;
   GstMapInfo map = GST_MAP_INFO_INIT;
-  GstD3D12FenceData *fence_data = nullptr;
+  GstD3D12FenceData *staging_fence_data = nullptr;
   ComPtr < ID3D12Resource > source;
-  ComPtr < ID3D12Fence > dst_fence;
-  guint64 dst_fence_value = 0;
   const OrtMemoryInfo *memory_info = nullptr;
   OrtMemoryInfoDeviceType device_type;
   void *data = nullptr;
-  guint64 fence_value = 0;
-  auto queue = priv->compute_queue;
-  auto ca_pool = priv->compute_pool;
-  auto & cl = priv->compute_list;
 
   if (!size) {
     *buffer = gst_buffer_new ();
@@ -381,6 +384,9 @@ gst_onnx_exporter_dml_export (GstOnnxExporter * exporter, guint index,
   priv->api->MemoryInfoGetDeviceType (memory_info, &device_type);
   bool device_output = output->output_on_device &&
       device_type != OrtMemoryInfoDeviceType_CPU;
+  auto & cl = device_output ? priv->device_copy_cl : priv->staging_copy_cl;
+  auto & fence_data =
+      device_output ? priv->copy_fence_data : staging_fence_data;
 
   if (device_output && output->memory) {
     if (data != output->allocation || size != output->size) {
@@ -389,20 +395,12 @@ gst_onnx_exporter_dml_export (GstOnnxExporter * exporter, guint index,
       return GST_FLOW_ERROR;
     }
 
-    auto hr = gst_d3d12_cmd_queue_execute_command_lists (queue,
-        0, nullptr, &fence_value);
-    if (!gst_d3d12_result (hr, priv->device)) {
-      GST_ERROR_OBJECT (self, "Couldn't signal output completion");
-      return GST_FLOW_ERROR;
-    }
-
-    gst_d3d12_memory_set_fence (GST_D3D12_MEMORY_CAST (output->memory),
-        gst_d3d12_cmd_queue_get_fence_handle (queue), fence_value, FALSE);
     GST_MINI_OBJECT_FLAG_SET (output->memory,
         GST_D3D12_MEMORY_TRANSFER_NEED_DOWNLOAD);
     gst_memory_resize (output->memory, 0, size);
     *buffer = gst_buffer_new ();
-    gst_buffer_append_memory (*buffer, g_steal_pointer (&output->memory));
+    gst_buffer_append_memory (*buffer, gst_memory_ref (output->memory));
+    output->needs_fence = TRUE;
 
     return GST_FLOW_OK;
   }
@@ -465,41 +463,21 @@ gst_onnx_exporter_dml_export (GstOnnxExporter * exporter, guint index,
     goto error;
   }
 
-  if (device_output) {
-    gst_d3d12_memory_get_fence (GST_D3D12_MEMORY_CAST (dst),
-        &dst_fence, &dst_fence_value);
-  }
+  if (!fence_data) {
+    if (!gst_d3d12_fence_data_pool_acquire (priv->fence_data_pool, &fence_data)) {
+      GST_ERROR_OBJECT (self, "Couldn't acquire fence data");
+      goto error;
+    }
 
-  if (!gst_d3d12_fence_data_pool_acquire (priv->fence_data_pool, &fence_data)) {
-    GST_ERROR_OBJECT (self, "Couldn't acquire fence data");
-    goto error;
-  }
-
-  if (!gst_d3d12_device_prepare_graphics_cmd_list (priv->device,
-          cl.GetAddressOf (), ca_pool, nullptr, fence_data)) {
-    GST_ERROR_OBJECT (self, "Couldn't prepare output copy command list");
-    goto error;
+    if (!gst_d3d12_device_prepare_graphics_cmd_list (priv->device,
+            cl.GetAddressOf (), priv->compute_pool, nullptr, fence_data)) {
+      GST_ERROR_OBJECT (self, "Couldn't prepare output copy command list");
+      goto error;
+    }
   }
 
   cl->CopyBufferRegion ((ID3D12Resource *) map.data, 0, source.Get (), 0, size);
   gst_memory_unmap (dst, &map);
-
-  if (!gst_d3d12_result (cl->Close (), priv->device)) {
-    GST_ERROR_OBJECT (self, "Couldn't close output copy command list");
-    goto error;
-  }
-
-  {
-    ID3D12CommandList *lists[] = { cl.Get () };
-    auto fence = dst_fence.Get ();
-    auto hr = gst_d3d12_cmd_queue_execute_command_lists_full (queue,
-        fence ? 1 : 0, &fence, &dst_fence_value,
-        1, lists, &fence_value);
-    if (!gst_d3d12_result (hr, priv->device)) {
-      GST_ERROR_OBJECT (self, "Couldn't submit output copy");
-      goto error;
-    }
-  }
 
   if (output->memory) {
     gst_d3d12_fence_data_push (fence_data,
@@ -508,31 +486,115 @@ gst_onnx_exporter_dml_export (GstOnnxExporter * exporter, guint index,
     gst_d3d12_fence_data_push (fence_data, FENCE_NOTIFY_COM (source.Detach ()));
   }
 
-  gst_d3d12_cmd_queue_set_notify (queue, fence_value, fence_data,
-      (GDestroyNotify) gst_d3d12_fence_data_unref);
+  if (!device_output) {
+    if (!gst_d3d12_result (cl->Close (), priv->device)) {
+      GST_ERROR_OBJECT (self, "Couldn't close staging copy command list");
+      goto error;
+    }
 
-  if (device_output) {
-    gst_d3d12_memory_set_fence (GST_D3D12_MEMORY_CAST (dst),
-        gst_d3d12_cmd_queue_get_fence_handle (queue), fence_value, FALSE);
-  } else {
-    gst_d3d12_staging_memory_set_fence (GST_D3D12_STAGING_MEMORY_CAST
-        (dst), gst_d3d12_cmd_queue_get_fence_handle (queue),
-        fence_value, FALSE);
+    /* Let CPU consumers wait for this output independently of the batch. */
+    auto queue = priv->compute_queue;
+    guint64 fence_value = 0;
+    ID3D12CommandList *lists[] = { cl.Get () };
+    auto hr = gst_d3d12_cmd_queue_execute_command_lists (queue,
+        1, lists, &fence_value);
+    if (fence_value) {
+      priv->last_staging_fence_value = fence_value;
+      gst_d3d12_staging_memory_set_fence (GST_D3D12_STAGING_MEMORY_CAST (dst),
+          gst_d3d12_cmd_queue_get_fence_handle (queue), fence_value, FALSE);
+      gst_d3d12_cmd_queue_set_notify (queue, fence_value,
+          g_steal_pointer (&staging_fence_data),
+          (GDestroyNotify) gst_d3d12_fence_data_unref);
+    }
+
+    if (!gst_d3d12_result (hr, priv->device)) {
+      GST_ERROR_OBJECT (self, "Couldn't submit staging copy");
+      goto error;
+    }
   }
 
   *buffer = gst_buffer_new ();
   gst_buffer_append_memory (*buffer, dst);
+  if (device_output)
+    output->copy_dst = dst;
 
   return GST_FLOW_OK;
 
 error:
   if (map.memory)
     gst_memory_unmap (dst, &map);
+  if (staging_fence_data) {
+    priv->staging_copy_cl.Reset ();
+    gst_clear_d3d12_fence_data (&staging_fence_data);
+  }
   g_clear_pointer (&dst, gst_memory_unref);
 
-  gst_clear_d3d12_fence_data (&fence_data);
-
   return GST_FLOW_ERROR;
+}
+
+static GstFlowReturn
+gst_onnx_exporter_dml_sync (GstOnnxExporter * exporter, gboolean success)
+{
+  auto self = GST_ONNX_EXPORTER_DML (exporter);
+  auto priv = self->priv;
+
+  /* Unprepare discards the recorded copies on failure. */
+  if (!success)
+    return GST_FLOW_OK;
+
+  auto queue = priv->compute_queue;
+  auto fence = gst_d3d12_cmd_queue_get_fence_handle (queue);
+  guint64 fence_value = 0;
+
+  if (priv->copy_fence_data) {
+    auto & cl = priv->device_copy_cl;
+    if (!gst_d3d12_result (cl->Close (), priv->device)) {
+      GST_ERROR_OBJECT (self, "Couldn't close output copy command list");
+      return GST_FLOW_ERROR;
+    }
+
+    ID3D12CommandList *lists[] = { cl.Get () };
+    auto hr = gst_d3d12_cmd_queue_execute_command_lists (queue,
+        1, lists, &fence_value);
+    if (!gst_d3d12_result (hr, priv->device)) {
+      GST_ERROR_OBJECT (self, "Couldn't submit output copies");
+      gst_clear_d3d12_fence_data (&priv->copy_fence_data);
+
+      return GST_FLOW_ERROR;
+    }
+  } else {
+    fence_value = priv->last_staging_fence_value;
+  }
+
+  for (guint i = 0; i < priv->outputs->len; i++) {
+    auto output = &g_array_index (priv->outputs, GstOnnxDmlOutput, i);
+
+    if (output->copy_dst) {
+      gst_d3d12_memory_set_fence (GST_D3D12_MEMORY_CAST (output->copy_dst),
+          fence, fence_value, FALSE);
+    } else if (output->needs_fence) {
+      /* The copy fence also covers outputs written directly by ORT */
+      if (!fence_value) {
+        auto hr = gst_d3d12_cmd_queue_execute_command_lists (queue,
+            0, nullptr, &fence_value);
+        if (!gst_d3d12_result (hr, priv->device)) {
+          GST_ERROR_OBJECT (self, "Couldn't signal output completion");
+          return GST_FLOW_ERROR;
+        }
+      }
+
+      gst_d3d12_memory_set_fence (GST_D3D12_MEMORY_CAST (output->memory),
+          fence, fence_value, FALSE);
+    }
+  }
+
+  if (priv->copy_fence_data) {
+    gst_d3d12_cmd_queue_set_notify (queue, fence_value,
+        g_steal_pointer (&priv->copy_fence_data),
+        (GDestroyNotify) gst_d3d12_fence_data_unref);
+  }
+
+  return GST_FLOW_OK;
 }
 
 static void
@@ -541,8 +603,16 @@ gst_onnx_exporter_dml_unprepare (GstOnnxExporter * exporter)
   auto self = GST_ONNX_EXPORTER_DML (exporter);
   auto priv = self->priv;
 
+  if (priv->copy_fence_data) {
+    priv->device_copy_cl.Reset ();
+    gst_clear_d3d12_fence_data (&priv->copy_fence_data);
+  }
+
+  priv->last_staging_fence_value = 0;
   for (guint i = 0; i < priv->outputs->len; i++) {
     auto output = &g_array_index (priv->outputs, GstOnnxDmlOutput, i);
+    output->needs_fence = FALSE;
+    output->copy_dst = nullptr;
     if (output->allocation) {
       CHECK_ORT (self, priv->dml_api->FreeGPUAllocation (output->allocation));
       output->allocation = nullptr;

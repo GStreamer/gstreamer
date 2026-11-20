@@ -50,6 +50,7 @@ struct _GstOnnxExporterHip
   OrtMemoryInfo *memory_info;
   GstHipDevice *device;
   GArray *outputs;
+  gboolean copies_pending;
 };
 
 static void gst_onnx_exporter_hip_finalize (GObject * object);
@@ -59,6 +60,8 @@ static GstFlowReturn gst_onnx_exporter_hip_prepare (GstOnnxExporter * exporter,
     guint index, OrtValue ** value, const OrtMemoryInfo ** memory_info);
 static GstFlowReturn gst_onnx_exporter_hip_export (GstOnnxExporter * exporter,
     guint index, OrtValue * value, gsize size, GstBuffer ** buffer);
+static GstFlowReturn gst_onnx_exporter_hip_sync (GstOnnxExporter * exporter,
+    gboolean success);
 static void gst_onnx_exporter_hip_unprepare (GstOnnxExporter * exporter);
 
 #define gst_onnx_exporter_hip_parent_class parent_class
@@ -75,6 +78,7 @@ gst_onnx_exporter_hip_class_init (GstOnnxExporterHipClass * klass)
   exporter_class->setup = gst_onnx_exporter_hip_setup;
   exporter_class->prepare = gst_onnx_exporter_hip_prepare;
   exporter_class->export_tensor = gst_onnx_exporter_hip_export;
+  exporter_class->sync = gst_onnx_exporter_hip_sync;
   exporter_class->unprepare = gst_onnx_exporter_hip_unprepare;
 }
 
@@ -403,11 +407,10 @@ gst_onnx_exporter_hip_export (GstOnnxExporter * exporter, guint index,
       goto error;
     }
 
-    hip_ret = HipStreamSynchronize (vendor, stream);
-    if (!gst_hip_result (hip_ret, vendor)) {
-      GST_ERROR_OBJECT (self, "Couldn't synchronize output copy stream");
-      goto error;
-    }
+    self->copies_pending = TRUE;
+
+    GST_LOG_OBJECT (self, "Queued output %u copy to %s memory", index,
+        device_output ? "device" : "host");
   } else {
     GST_ERROR_OBJECT (self, "Unsupported output device type %d", device_type);
     goto error;
@@ -417,9 +420,6 @@ gst_onnx_exporter_hip_export (GstOnnxExporter * exporter, guint index,
   *buffer = gst_buffer_new ();
   gst_buffer_append_memory (*buffer, memory);
 
-  GST_LOG_OBJECT (self, "Copied output %u to %s memory", index,
-      device_output ? "device" : "host");
-
   return GST_FLOW_OK;
 
 error:
@@ -428,6 +428,32 @@ error:
   gst_memory_unref (memory);
 
   return GST_FLOW_ERROR;
+}
+
+static GstFlowReturn
+gst_onnx_exporter_hip_sync (GstOnnxExporter * exporter, gboolean success)
+{
+  GstOnnxExporterHip *self = GST_ONNX_EXPORTER_HIP (exporter);
+  GstHipVendor vendor;
+  GstHipStream *device_stream;
+  hipError_t hip_ret;
+
+  /* Copies submitted by export() must finish even when the run fails. */
+  if (!self->copies_pending)
+    return GST_FLOW_OK;
+
+  vendor = gst_hip_device_get_vendor (self->device);
+  device_stream = gst_hip_device_get_stream (self->device);
+  hip_ret = HipStreamSynchronize (vendor,
+      gst_hip_stream_get_handle (device_stream));
+
+  self->copies_pending = FALSE;
+  if (!gst_hip_result (hip_ret, vendor)) {
+    GST_ERROR_OBJECT (self, "Couldn't synchronize output copy stream");
+    return GST_FLOW_ERROR;
+  }
+
+  return GST_FLOW_OK;
 }
 
 static void
