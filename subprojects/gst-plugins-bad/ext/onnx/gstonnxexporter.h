@@ -41,6 +41,7 @@ typedef struct _GstOnnxExporterConfig
   gsize size;
   /* Let ORT allocate outputs that share graph inputs */
   gboolean use_ort_allocation;
+  gboolean output_on_device;
 } GstOnnxExporterConfig;
 
 struct _GstOnnxExporterClass

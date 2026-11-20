@@ -87,11 +87,28 @@ enum
   PROP_EXECUTION_PROVIDER,
   PROP_DEVICE,
   PROP_MODEL_CACHE_DIR,
-  PROP_VITISAI_CONFIG_FILE
+  PROP_VITISAI_CONFIG_FILE,
+  PROP_OUTPUT_TENSORS_ON_DEVICE,
 };
 
-#define GST_ONNX_INFERENCE_DEFAULT_EXECUTION_PROVIDER GST_ONNX_EXECUTION_PROVIDER_CPU
-#define GST_ONNX_INFERENCE_DEFAULT_OPTIMIZATION_LEVEL GST_ONNX_OPTIMIZATION_LEVEL_ENABLE_EXTENDED
+enum
+{
+  SIGNAL_OUTPUT_TENSOR_ON_DEVICE,
+  LAST_SIGNAL
+};
+
+static guint signals[LAST_SIGNAL];
+
+typedef enum
+{
+  GST_ONNX_OUTPUT_TENSORS_ON_DEVICE_DISABLED,
+  GST_ONNX_OUTPUT_TENSORS_ON_DEVICE_ENABLED,
+  GST_ONNX_OUTPUT_TENSORS_ON_DEVICE_SIGNAL
+} GstOnnxOutputTensorsOnDevice;
+
+#define DEFAULT_EXECUTION_PROVIDER GST_ONNX_EXECUTION_PROVIDER_CPU
+#define DEFAULT_OPTIMIZATION_LEVEL GST_ONNX_OPTIMIZATION_LEVEL_ENABLE_EXTENDED
+#define DEFAULT_OUTPUT_TENSORS_ON_DEVICE GST_ONNX_OUTPUT_TENSORS_ON_DEVICE_DISABLED
 
 #define GST_TYPE_ONNX_OPTIMIZATION_LEVEL (gst_onnx_optimization_level_get_type ())
 static GType
@@ -232,6 +249,37 @@ gst_onnx_execution_provider_get_type (void)
   return onnx_execution_type;
 }
 
+/**
+ * GstOnnxOutputTensorsOnDevice:
+ *
+ * Since: 1.30
+ */
+#define GST_TYPE_ONNX_OUTPUT_TENSORS_ON_DEVICE (gst_onnx_output_tensors_on_device_get_type ())
+static GType
+gst_onnx_output_tensors_on_device_get_type (void)
+{
+  static gsize type = 0;
+
+  if (g_once_init_enter (&type)) {
+    static const GEnumValue values[] = {
+      {GST_ONNX_OUTPUT_TENSORS_ON_DEVICE_DISABLED,
+          "Export all outputs in CPU-accessible memory", "disabled"},
+      {GST_ONNX_OUTPUT_TENSORS_ON_DEVICE_ENABLED,
+          "Keep all device outputs in device memory", "enabled"},
+      {GST_ONNX_OUTPUT_TENSORS_ON_DEVICE_SIGNAL,
+          "Select device outputs via signal", "signal"},
+      {0, NULL, NULL},
+    };
+
+    GType temp =
+        g_enum_register_static ("GstOnnxOutputTensorsOnDevice", values);
+
+    g_once_init_leave (&type, temp);
+  }
+
+  return type;
+}
+
 struct _GstOnnxBaseInferencePrivate
 {
   gchar *model_file;
@@ -240,6 +288,7 @@ struct _GstOnnxBaseInferencePrivate
   gchar *device;
   gchar *model_cache_dir;
   gchar *vitisai_config_file;
+  GstOnnxOutputTensorsOnDevice output_tensors_on_device;
 
   GRecMutex context_lock;
 
@@ -359,7 +408,7 @@ gst_onnx_base_inference_class_init (GstOnnxBaseInferenceClass * klass)
           "Optimization level",
           "ONNX optimization level",
           GST_TYPE_ONNX_OPTIMIZATION_LEVEL,
-          GST_ONNX_INFERENCE_DEFAULT_OPTIMIZATION_LEVEL,
+          DEFAULT_OPTIMIZATION_LEVEL,
           (GParamFlags) (G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS)));
 
   /**
@@ -374,7 +423,7 @@ gst_onnx_base_inference_class_init (GstOnnxBaseInferenceClass * klass)
           "Execution provider",
           "ONNX execution provider",
           GST_TYPE_ONNX_EXECUTION_PROVIDER,
-          GST_ONNX_INFERENCE_DEFAULT_EXECUTION_PROVIDER,
+          DEFAULT_EXECUTION_PROVIDER,
           (GParamFlags) (G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS)));
 
   /**
@@ -425,6 +474,41 @@ gst_onnx_base_inference_class_init (GstOnnxBaseInferenceClass * klass)
           "means use the provider default.", NULL,
           (GParamFlags) (G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS)));
 
+  /**
+   * GstOnnxBaseInference:output-tensors-on-device:
+   *
+   * When enabled, keep outputs in the execution provider's device memory
+   * where supported. The default is memory optimized for CPU access.
+   * In "signal" mode, select the memory for each output via
+   * #GstOnnxBaseInference::output-tensor-on-device.
+   *
+   * Since: 1.30
+   */
+  g_object_class_install_property (gobject_class, PROP_OUTPUT_TENSORS_ON_DEVICE,
+      g_param_spec_enum ("output-tensors-on-device", "Device tensor output",
+          "Select which output tensors to keep in device memory where supported",
+          GST_TYPE_ONNX_OUTPUT_TENSORS_ON_DEVICE,
+          DEFAULT_OUTPUT_TENSORS_ON_DEVICE,
+          (GParamFlags) (G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS |
+              GST_PARAM_MUTABLE_READY)));
+
+  /**
+   * GstOnnxBaseInference::output-tensor-on-device:
+   * @self: the #GstOnnxBaseInference
+   * @tensor_id: the output tensor ID from the model info
+   *
+   * Emitted once per output at startup when device output is supported and
+   * "output-tensors-on-device" is set to "signal".
+   *
+   * Returns: %TRUE to keep the tensor in device memory when supported,
+   *   or %FALSE to export it in CPU-accessible memory
+   *
+   * Since: 1.30
+   */
+  signals[SIGNAL_OUTPUT_TENSOR_ON_DEVICE] =
+      g_signal_new ("output-tensor-on-device", G_TYPE_FROM_CLASS (klass),
+      G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_BOOLEAN, 1, G_TYPE_STRING);
+
   element_class->set_context =
       GST_DEBUG_FUNCPTR (gst_onnx_base_inference_set_context);
 
@@ -440,6 +524,7 @@ gst_onnx_base_inference_class_init (GstOnnxBaseInferenceClass * klass)
   gst_type_mark_as_plugin_api (GST_TYPE_ONNX_OPTIMIZATION_LEVEL, 0);
   gst_type_mark_as_plugin_api (GST_TYPE_ONNX_EXECUTION_PROVIDER, 0);
   gst_type_mark_as_plugin_api (GST_TYPE_ONNX_BASE_INFERENCE, 0);
+  gst_type_mark_as_plugin_api (GST_TYPE_ONNX_OUTPUT_TENSORS_ON_DEVICE, 0);
 
   GST_DEBUG_CATEGORY_INIT (onnx_base_inference_debug, "onnxbaseinference", 0,
       "onnxbaseinference");
@@ -473,8 +558,9 @@ gst_onnx_base_inference_init (GstOnnxBaseInference * self)
 
   self->priv = priv = gst_onnx_base_inference_get_instance_private (self);
 
-  self->execution_provider = GST_ONNX_INFERENCE_DEFAULT_EXECUTION_PROVIDER;
-  priv->optimization_level = GST_ONNX_INFERENCE_DEFAULT_OPTIMIZATION_LEVEL;
+  self->execution_provider = DEFAULT_EXECUTION_PROVIDER;
+  priv->optimization_level = DEFAULT_OPTIMIZATION_LEVEL;
+  priv->output_tensors_on_device = DEFAULT_OUTPUT_TENSORS_ON_DEVICE;
   priv->model_inputs = g_array_new (FALSE, TRUE, sizeof (GstOnnxModelInput));
   g_array_set_clear_func (priv->model_inputs,
       (GDestroyNotify) clear_model_input);
@@ -553,6 +639,9 @@ gst_onnx_base_inference_set_property (GObject * object, guint prop_id,
       g_free (priv->vitisai_config_file);
       priv->vitisai_config_file = g_value_dup_string (value);
       break;
+    case PROP_OUTPUT_TENSORS_ON_DEVICE:
+      priv->output_tensors_on_device = g_value_get_enum (value);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -584,6 +673,9 @@ gst_onnx_base_inference_get_property (GObject * object, guint prop_id,
       break;
     case PROP_VITISAI_CONFIG_FILE:
       g_value_set_string (value, priv->vitisai_config_file);
+      break;
+    case PROP_OUTPUT_TENSORS_ON_DEVICE:
+      g_value_set_enum (value, priv->output_tensors_on_device);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -2272,6 +2364,23 @@ gst_onnx_base_inference_start (GstBaseTransform * trans)
   if (!priv->exporter) {
     GST_ERROR_OBJECT (self, "Couldn't create output exporter");
     goto error;
+  }
+
+  GstOnnxOutputTensorsOnDevice output_tensors_on_device =
+      GST_IS_ONNX_EXPORTER_CPU (priv->exporter) ?
+      GST_ONNX_OUTPUT_TENSORS_ON_DEVICE_DISABLED :
+      priv->output_tensors_on_device;
+  for (guint i = 0; i < exporter_configs->len; i++) {
+    GstOnnxExporterConfig *config =
+        &g_array_index (exporter_configs, GstOnnxExporterConfig, i);
+
+    config->output_on_device =
+        output_tensors_on_device == GST_ONNX_OUTPUT_TENSORS_ON_DEVICE_ENABLED;
+
+    if (output_tensors_on_device == GST_ONNX_OUTPUT_TENSORS_ON_DEVICE_SIGNAL) {
+      g_signal_emit (self, signals[SIGNAL_OUTPUT_TENSOR_ON_DEVICE], 0,
+          g_quark_to_string (priv->output_ids[i]), &config->output_on_device);
+    }
   }
 
   if (!gst_onnx_exporter_setup (priv->exporter,

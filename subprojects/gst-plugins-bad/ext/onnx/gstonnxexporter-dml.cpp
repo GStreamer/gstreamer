@@ -44,8 +44,10 @@ struct GstOnnxDmlOutput
   int64_t *dims;
   size_t dims_count;
   gboolean dynamic;
+  gboolean output_on_device;
   gsize size;
   gsize capacity;
+  gsize device_capacity;
   GstD3D12PoolAllocator *pool;
   GstD3D12StagingPoolAllocator *staging_pool;
   GstMemory *memory;
@@ -213,6 +215,52 @@ ensure_staging_pool (GstOnnxExporterDml * self, GstOnnxDmlOutput * output,
 }
 
 static gboolean
+ensure_device_pool (GstOnnxExporterDml * self, GstOnnxDmlOutput * output,
+    guint index, gsize size)
+{
+  auto priv = self->priv;
+  if (output->pool && output->device_capacity >= size)
+    return TRUE;
+
+  gsize max_size = G_MAXUINT - (D3D12_RAW_UAV_SRV_BYTE_ALIGNMENT - 1);
+
+  if (size > max_size) {
+    GST_ERROR_OBJECT (self, "Output %u is too large", index);
+    return FALSE;
+  }
+
+  if (output->pool) {
+    gst_d3d12_allocator_set_active (GST_D3D12_ALLOCATOR (output->pool), FALSE);
+    gst_clear_object (&output->pool);
+  }
+
+  output->device_capacity = 0;
+  gsize margin = output->dynamic ?
+      MIN (size / 2, GST_ONNX_EXPORTER_MAX_ALLOC_MARGIN) : 0;
+  auto capacity = size + MIN (margin, max_size - size);
+  CD3DX12_HEAP_PROPERTIES heap (D3D12_HEAP_TYPE_DEFAULT);
+  auto desc = CD3DX12_RESOURCE_DESC::Buffer (GST_ROUND_UP_N (capacity,
+          D3D12_RAW_UAV_SRV_BYTE_ALIGNMENT),
+      D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+  output->pool = gst_d3d12_pool_allocator_new (priv->device, &heap,
+      D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr);
+  if (!output->pool) {
+    GST_ERROR_OBJECT (self, "Couldn't create pool for output %u", index);
+    return FALSE;
+  }
+
+  if (!gst_d3d12_allocator_set_active (GST_D3D12_ALLOCATOR (output->pool),
+          TRUE)) {
+    GST_ERROR_OBJECT (self, "Couldn't activate pool for output %u", index);
+    gst_clear_object (&output->pool);
+    return FALSE;
+  }
+
+  output->device_capacity = capacity;
+  return TRUE;
+}
+
+static gboolean
 gst_onnx_exporter_dml_setup (GstOnnxExporter * exporter,
     const GstOnnxExporterConfig * configs, guint num_outputs)
 {
@@ -232,6 +280,7 @@ gst_onnx_exporter_dml_setup (GstOnnxExporter * exporter,
     output->dims = (int64_t *) g_memdup2 (config->dims,
         config->dims_count * sizeof (int64_t));
     output->dynamic = config->use_ort_allocation;
+    output->output_on_device = config->output_on_device;
 
     for (size_t j = 0; j < config->dims_count; j++) {
       if (config->dims[j] < 0)
@@ -243,31 +292,11 @@ gst_onnx_exporter_dml_setup (GstOnnxExporter * exporter,
 
     output->size = config->size;
 
-    if (output->size > G_MAXUINT - (D3D12_RAW_UAV_SRV_BYTE_ALIGNMENT - 1)) {
-      GST_ERROR_OBJECT (self, "Output %u is too large", i);
-      goto error;
-    }
-
     if (!output->size)
       continue;
 
-    {
-      CD3DX12_HEAP_PROPERTIES heap (D3D12_HEAP_TYPE_DEFAULT);
-      auto desc = CD3DX12_RESOURCE_DESC::Buffer (GST_ROUND_UP_N (output->size,
-              D3D12_RAW_UAV_SRV_BYTE_ALIGNMENT),
-          D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-      output->pool = gst_d3d12_pool_allocator_new (priv->device, &heap,
-          D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr);
-      if (!output->pool) {
-        GST_ERROR_OBJECT (self, "Couldn't create pool for output %u", i);
-        goto error;
-      }
-      if (!gst_d3d12_allocator_set_active (GST_D3D12_ALLOCATOR (output->pool),
-              TRUE)) {
-        GST_ERROR_OBJECT (self, "Couldn't activate pool for output %u", i);
-        goto error;
-      }
-    }
+    if (!ensure_device_pool (self, output, i, output->size))
+      goto error;
   }
 
   return TRUE;
@@ -325,10 +354,12 @@ gst_onnx_exporter_dml_export (GstOnnxExporter * exporter, guint index,
   auto self = GST_ONNX_EXPORTER_DML (exporter);
   auto priv = self->priv;
   auto output = &g_array_index (priv->outputs, GstOnnxDmlOutput, index);
-  GstMemory *staging = nullptr;
+  GstMemory *dst = nullptr;
   GstMapInfo map = GST_MAP_INFO_INIT;
   GstD3D12FenceData *fence_data = nullptr;
   ComPtr < ID3D12Resource > source;
+  ComPtr < ID3D12Fence > dst_fence;
+  guint64 dst_fence_value = 0;
   const OrtMemoryInfo *memory_info = nullptr;
   OrtMemoryInfoDeviceType device_type;
   void *data = nullptr;
@@ -348,24 +379,58 @@ gst_onnx_exporter_dml_export (GstOnnxExporter * exporter, guint index,
   }
 
   priv->api->MemoryInfoGetDeviceType (memory_info, &device_type);
-  if (!ensure_staging_pool (self, output, index, size))
-    return GST_FLOW_ERROR;
+  bool device_output = output->output_on_device &&
+      device_type != OrtMemoryInfoDeviceType_CPU;
 
-  auto ret =
-      gst_d3d12_staging_pool_allocator_acquire_memory (output->staging_pool,
-      &staging);
+  if (device_output && output->memory) {
+    if (data != output->allocation || size != output->size) {
+      GST_ERROR_OBJECT (self, "Output %u does not match prepared memory",
+          index);
+      return GST_FLOW_ERROR;
+    }
+
+    auto hr = gst_d3d12_cmd_queue_execute_command_lists (queue,
+        0, nullptr, &fence_value);
+    if (!gst_d3d12_result (hr, priv->device)) {
+      GST_ERROR_OBJECT (self, "Couldn't signal output completion");
+      return GST_FLOW_ERROR;
+    }
+
+    gst_d3d12_memory_set_fence (GST_D3D12_MEMORY_CAST (output->memory),
+        gst_d3d12_cmd_queue_get_fence_handle (queue), fence_value, FALSE);
+    GST_MINI_OBJECT_FLAG_SET (output->memory,
+        GST_D3D12_MEMORY_TRANSFER_NEED_DOWNLOAD);
+    gst_memory_resize (output->memory, 0, size);
+    *buffer = gst_buffer_new ();
+    gst_buffer_append_memory (*buffer, g_steal_pointer (&output->memory));
+
+    return GST_FLOW_OK;
+  }
+
+  GstFlowReturn ret;
+  if (device_output) {
+    if (!ensure_device_pool (self, output, index, size))
+      return GST_FLOW_ERROR;
+    ret = gst_d3d12_pool_allocator_acquire_memory (output->pool, &dst);
+  } else {
+    if (!ensure_staging_pool (self, output, index, size))
+      return GST_FLOW_ERROR;
+    ret = gst_d3d12_staging_pool_allocator_acquire_memory (output->staging_pool,
+        &dst);
+  }
+
   if (ret != GST_FLOW_OK) {
-    GST_ERROR_OBJECT (self, "Couldn't acquire staging memory for output %u",
+    GST_ERROR_OBJECT (self, "Couldn't acquire output memory for output %u",
         index);
     return ret;
   }
 
-  gst_memory_resize (staging, 0, size);
+  gst_memory_resize (dst, 0, size);
   if (device_type == OrtMemoryInfoDeviceType_CPU) {
     GST_DEBUG_OBJECT (self, "Output %u is in CPU memory, copying to staging",
         index);
     auto result = gst_buffer_new ();
-    gst_buffer_append_memory (result, staging);
+    gst_buffer_append_memory (result, dst);
     if (gst_buffer_fill (result, 0, data, size) != size) {
       GST_ERROR_OBJECT (self, "Couldn't copy CPU output %u", index);
       gst_buffer_unref (result);
@@ -395,9 +460,14 @@ gst_onnx_exporter_dml_export (GstOnnxExporter * exporter, guint index,
     }
   }
 
-  if (!gst_memory_map (staging, &map, GST_MAP_WRITE_D3D12)) {
-    GST_ERROR_OBJECT (self, "Couldn't map staging memory for output %u", index);
+  if (!gst_memory_map (dst, &map, GST_MAP_WRITE_D3D12)) {
+    GST_ERROR_OBJECT (self, "Couldn't map output memory for output %u", index);
     goto error;
+  }
+
+  if (device_output) {
+    gst_d3d12_memory_get_fence (GST_D3D12_MEMORY_CAST (dst),
+        &dst_fence, &dst_fence_value);
   }
 
   if (!gst_d3d12_fence_data_pool_acquire (priv->fence_data_pool, &fence_data)) {
@@ -412,7 +482,8 @@ gst_onnx_exporter_dml_export (GstOnnxExporter * exporter, guint index,
   }
 
   cl->CopyBufferRegion ((ID3D12Resource *) map.data, 0, source.Get (), 0, size);
-  gst_memory_unmap (staging, &map);
+  gst_memory_unmap (dst, &map);
+
   if (!gst_d3d12_result (cl->Close (), priv->device)) {
     GST_ERROR_OBJECT (self, "Couldn't close output copy command list");
     goto error;
@@ -420,7 +491,9 @@ gst_onnx_exporter_dml_export (GstOnnxExporter * exporter, guint index,
 
   {
     ID3D12CommandList *lists[] = { cl.Get () };
-    auto hr = gst_d3d12_cmd_queue_execute_command_lists (queue,
+    auto fence = dst_fence.Get ();
+    auto hr = gst_d3d12_cmd_queue_execute_command_lists_full (queue,
+        fence ? 1 : 0, &fence, &dst_fence_value,
         1, lists, &fence_value);
     if (!gst_d3d12_result (hr, priv->device)) {
       GST_ERROR_OBJECT (self, "Couldn't submit output copy");
@@ -438,18 +511,24 @@ gst_onnx_exporter_dml_export (GstOnnxExporter * exporter, guint index,
   gst_d3d12_cmd_queue_set_notify (queue, fence_value, fence_data,
       (GDestroyNotify) gst_d3d12_fence_data_unref);
 
-  gst_d3d12_staging_memory_set_fence (GST_D3D12_STAGING_MEMORY_CAST (staging),
-      gst_d3d12_cmd_queue_get_fence_handle (queue), fence_value, FALSE);
+  if (device_output) {
+    gst_d3d12_memory_set_fence (GST_D3D12_MEMORY_CAST (dst),
+        gst_d3d12_cmd_queue_get_fence_handle (queue), fence_value, FALSE);
+  } else {
+    gst_d3d12_staging_memory_set_fence (GST_D3D12_STAGING_MEMORY_CAST
+        (dst), gst_d3d12_cmd_queue_get_fence_handle (queue),
+        fence_value, FALSE);
+  }
 
   *buffer = gst_buffer_new ();
-  gst_buffer_append_memory (*buffer, staging);
+  gst_buffer_append_memory (*buffer, dst);
 
   return GST_FLOW_OK;
 
 error:
   if (map.memory)
-    gst_memory_unmap (staging, &map);
-  g_clear_pointer (&staging, gst_memory_unref);
+    gst_memory_unmap (dst, &map);
+  g_clear_pointer (&dst, gst_memory_unref);
 
   gst_clear_d3d12_fence_data (&fence_data);
 

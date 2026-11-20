@@ -30,9 +30,17 @@ GST_DEBUG_CATEGORY_EXTERN (onnx_base_inference_debug);
 typedef struct
 {
   gboolean dynamic;
+  gboolean output_on_device;
   gsize size;
   gsize capacity;
   GstHipHostPoolAllocator *pool;
+  ONNXTensorElementDataType data_type;
+  int64_t *dims;
+  size_t dims_count;
+  GstHipPoolAllocator *device_pool;
+  gsize device_capacity;
+  GstMemory *memory;
+  GstMapInfo map;
 } GstOnnxHipOutput;
 
 struct _GstOnnxExporterHip
@@ -71,12 +79,33 @@ gst_onnx_exporter_hip_class_init (GstOnnxExporterHipClass * klass)
 }
 
 static void
-clear_hip_output (GstOnnxHipOutput * output)
+clear_hip_output_memory (GstOnnxHipOutput * output)
+{
+  if (output->map.memory)
+    gst_memory_unmap (output->memory, &output->map);
+  g_clear_pointer (&output->memory, gst_memory_unref);
+}
+
+static void
+clear_hip_host_pool (GstOnnxHipOutput * output)
 {
   if (output->pool) {
     gst_hip_host_allocator_set_active (GST_HIP_HOST_ALLOCATOR (output->pool),
         FALSE);
     gst_clear_object (&output->pool);
+  }
+}
+
+static void
+clear_hip_output (GstOnnxHipOutput * output)
+{
+  clear_hip_output_memory (output);
+  clear_hip_host_pool (output);
+  g_clear_pointer (&output->dims, g_free);
+  if (output->device_pool) {
+    gst_hip_allocator_set_active (GST_HIP_ALLOCATOR (output->device_pool),
+        FALSE);
+    gst_clear_object (&output->device_pool);
   }
 }
 
@@ -122,7 +151,7 @@ ensure_host_pool (GstOnnxExporterHip * self, GstOnnxHipOutput * output,
   if (output->pool && output->capacity >= size)
     return TRUE;
 
-  clear_hip_output (output);
+  clear_hip_host_pool (output);
   output->capacity = 0;
   if (output->dynamic)
     margin = MIN (size / 2, GST_ONNX_EXPORTER_MAX_ALLOC_MARGIN);
@@ -150,6 +179,43 @@ ensure_host_pool (GstOnnxExporterHip * self, GstOnnxHipOutput * output,
 }
 
 static gboolean
+ensure_device_pool (GstOnnxExporterHip * self, GstOnnxHipOutput * output,
+    guint index, gsize size)
+{
+  gsize margin = output->dynamic ?
+      MIN (size / 2, GST_ONNX_EXPORTER_MAX_ALLOC_MARGIN) : 0;
+  gsize capacity = size + MIN (margin, G_MAXUINT - size);
+
+  if (output->device_pool && output->device_capacity >= size)
+    return TRUE;
+
+  if (output->device_pool) {
+    gst_hip_allocator_set_active (GST_HIP_ALLOCATOR (output->device_pool),
+        FALSE);
+    gst_clear_object (&output->device_pool);
+  }
+
+  output->device_capacity = 0;
+  output->device_pool = gst_hip_pool_allocator_new_for_bytes (self->device,
+      capacity);
+  if (!output->device_pool) {
+    GST_ERROR_OBJECT (self, "Couldn't create device pool for output %u", index);
+    return FALSE;
+  }
+
+  if (!gst_hip_allocator_set_active (GST_HIP_ALLOCATOR (output->device_pool),
+          TRUE)) {
+    GST_ERROR_OBJECT (self, "Couldn't activate device pool for output %u",
+        index);
+    gst_clear_object (&output->device_pool);
+    return FALSE;
+  }
+
+  output->device_capacity = capacity;
+  return TRUE;
+}
+
+static gboolean
 gst_onnx_exporter_hip_setup (GstOnnxExporter * exporter,
     const GstOnnxExporterConfig * configs, guint num_outputs)
 {
@@ -163,6 +229,7 @@ gst_onnx_exporter_hip_setup (GstOnnxExporter * exporter,
         GstOnnxHipOutput, i);
 
     output->dynamic = config->use_ort_allocation;
+    output->output_on_device = config->output_on_device;
     for (size_t j = 0; j < config->dims_count; j++) {
       if (config->dims[j] < 0)
         output->dynamic = TRUE;
@@ -173,8 +240,19 @@ gst_onnx_exporter_hip_setup (GstOnnxExporter * exporter,
 
     output->size = config->size;
 
-    if (output->size && !ensure_host_pool (self, output, i, output->size))
+    if (!output->size)
+      continue;
+
+    if (output->output_on_device) {
+      output->data_type = config->data_type;
+      output->dims_count = config->dims_count;
+      output->dims = g_memdup2 (config->dims,
+          config->dims_count * sizeof (int64_t));
+      if (!ensure_device_pool (self, output, i, output->size))
+        goto error;
+    } else if (!ensure_host_pool (self, output, i, output->size)) {
       goto error;
+    }
   }
 
   return TRUE;
@@ -190,9 +268,35 @@ gst_onnx_exporter_hip_prepare (GstOnnxExporter * exporter, guint index,
     OrtValue ** value, const OrtMemoryInfo ** memory_info)
 {
   GstOnnxExporterHip *self = GST_ONNX_EXPORTER_HIP (exporter);
+  GstOnnxHipOutput *output = &g_array_index (self->outputs,
+      GstOnnxHipOutput, index);
+  GstFlowReturn ret;
 
-  /* Let ORT allocate device outputs, including dynamic shapes */
   *memory_info = self->memory_info;
+  if (output->dynamic || !output->device_pool)
+    return GST_FLOW_OK;
+
+  ret = gst_hip_pool_allocator_acquire_memory (output->device_pool,
+      &output->memory);
+  if (ret != GST_FLOW_OK) {
+    GST_ERROR_OBJECT (self, "Couldn't acquire device memory for output %u",
+        index);
+    return ret;
+  }
+
+  gst_hip_memory_sync (GST_HIP_MEMORY_CAST (output->memory));
+  if (!gst_memory_map (output->memory, &output->map, GST_MAP_WRITE_HIP)) {
+    GST_ERROR_OBJECT (self, "Couldn't map device memory for output %u", index);
+    return GST_FLOW_ERROR;
+  }
+
+  if (!CHECK_ORT (self,
+          self->api->CreateTensorWithDataAsOrtValue (self->memory_info,
+              output->map.data, output->size, output->dims, output->dims_count,
+              output->data_type, value))) {
+    GST_ERROR_OBJECT (self, "Couldn't create output tensor %u", index);
+    return GST_FLOW_ERROR;
+  }
 
   return GST_FLOW_OK;
 }
@@ -209,6 +313,7 @@ gst_onnx_exporter_hip_export (GstOnnxExporter * exporter, guint index,
   GstMemory *memory = NULL;
   GstMapInfo map = GST_MAP_INFO_INIT;
   GstFlowReturn ret;
+  gboolean device_output;
   void *data;
 
   if (!output->dynamic && size != output->size) {
@@ -227,19 +332,46 @@ gst_onnx_exporter_hip_export (GstOnnxExporter * exporter, guint index,
   }
 
   self->api->MemoryInfoGetDeviceType (memory_info, &device_type);
-  if (!ensure_host_pool (self, output, index, size))
-    return GST_FLOW_ERROR;
+  if (output->memory && device_type == OrtMemoryInfoDeviceType_GPU) {
+    if (data != output->map.data || size != output->size) {
+      GST_ERROR_OBJECT (self, "Output %u does not match prepared memory",
+          index);
+      return GST_FLOW_ERROR;
+    }
 
-  ret = gst_hip_host_pool_allocator_acquire_memory (output->pool, &memory);
+    gst_memory_unmap (output->memory, &output->map);
+
+    *buffer = gst_buffer_new ();
+    gst_buffer_append_memory (*buffer, g_steal_pointer (&output->memory));
+
+    return GST_FLOW_OK;
+  }
+
+  device_output = output->output_on_device &&
+      device_type == OrtMemoryInfoDeviceType_GPU;
+
+  if (device_output) {
+    if (!ensure_device_pool (self, output, index, size))
+      return GST_FLOW_ERROR;
+    ret = gst_hip_pool_allocator_acquire_memory (output->device_pool, &memory);
+  } else {
+    if (!ensure_host_pool (self, output, index, size))
+      return GST_FLOW_ERROR;
+    ret = gst_hip_host_pool_allocator_acquire_memory (output->pool, &memory);
+  }
+
   if (ret != GST_FLOW_OK) {
-    GST_ERROR_OBJECT (self, "Couldn't acquire host memory for output %u",
-        index);
+    GST_ERROR_OBJECT (self, "Couldn't acquire memory for output %u", index);
     return ret;
   }
 
   gst_memory_resize (memory, 0, size);
-  if (!gst_memory_map (memory, &map, GST_MAP_WRITE)) {
-    GST_ERROR_OBJECT (self, "Couldn't map host memory for output %u", index);
+  if (device_output)
+    gst_hip_memory_sync (GST_HIP_MEMORY_CAST (memory));
+
+  if (!gst_memory_map (memory, &map,
+          device_output ? GST_MAP_WRITE_HIP : GST_MAP_WRITE)) {
+    GST_ERROR_OBJECT (self, "Couldn't map memory for output %u", index);
     goto error;
   }
 
@@ -258,10 +390,16 @@ gst_onnx_exporter_hip_export (GstOnnxExporter * exporter, guint index,
       goto error;
     }
 
-    hip_ret = HipMemcpyDtoHAsync (vendor, map.data, (hipDeviceptr_t) data,
-        size, stream);
+    if (device_output) {
+      hip_ret = HipMemcpyDtoDAsync (vendor, (hipDeviceptr_t) map.data,
+          (hipDeviceptr_t) data, size, stream);
+    } else {
+      hip_ret = HipMemcpyDtoHAsync (vendor, map.data, (hipDeviceptr_t) data,
+          size, stream);
+    }
+
     if (!gst_hip_result (hip_ret, vendor)) {
-      GST_ERROR_OBJECT (self, "Couldn't copy output %u to host memory", index);
+      GST_ERROR_OBJECT (self, "Couldn't copy output %u", index);
       goto error;
     }
 
@@ -279,7 +417,8 @@ gst_onnx_exporter_hip_export (GstOnnxExporter * exporter, guint index,
   *buffer = gst_buffer_new ();
   gst_buffer_append_memory (*buffer, memory);
 
-  GST_LOG_OBJECT (self, "Copied output %u to host memory", index);
+  GST_LOG_OBJECT (self, "Copied output %u to %s memory", index,
+      device_output ? "device" : "host");
 
   return GST_FLOW_OK;
 
@@ -294,6 +433,14 @@ error:
 static void
 gst_onnx_exporter_hip_unprepare (GstOnnxExporter * exporter)
 {
+  GstOnnxExporterHip *self = GST_ONNX_EXPORTER_HIP (exporter);
+
+  for (guint i = 0; i < self->outputs->len; i++) {
+    GstOnnxHipOutput *output = &g_array_index (self->outputs,
+        GstOnnxHipOutput, i);
+
+    clear_hip_output_memory (output);
+  }
 }
 
 GstOnnxExporter *

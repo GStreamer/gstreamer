@@ -239931,6 +239931,18 @@
                         "type": "GstOnnxOptimizationLevel",
                         "writable": true
                     },
+                    "output-tensors-on-device": {
+                        "blurb": "Select which output tensors to keep in device memory where supported",
+                        "conditionally-available": false,
+                        "construct": false,
+                        "construct-only": false,
+                        "controllable": false,
+                        "default": "disabled (0)",
+                        "mutable": "ready",
+                        "readable": true,
+                        "type": "GstOnnxOutputTensorsOnDevice",
+                        "writable": true
+                    },
                     "vitisai-config-file": {
                         "blurb": "Configuration file for the Vitis AI execution provider. NULL means use the provider default.",
                         "conditionally-available": false,
@@ -239942,6 +239954,18 @@
                         "readable": true,
                         "type": "gchararray",
                         "writable": true
+                    }
+                },
+                "signals": {
+                    "output-tensor-on-device": {
+                        "args": [
+                            {
+                                "name": "arg0",
+                                "type": "gchararray"
+                            }
+                        ],
+                        "return-type": "gboolean",
+                        "when": "last"
                     }
                 }
             },
@@ -240012,6 +240036,26 @@
                         "desc": "Enable all possible optimizations",
                         "name": "enable-all",
                         "value": "3"
+                    }
+                ]
+            },
+            "GstOnnxOutputTensorsOnDevice": {
+                "kind": "enum",
+                "values": [
+                    {
+                        "desc": "Export all outputs in CPU-accessible memory",
+                        "name": "disabled",
+                        "value": "0"
+                    },
+                    {
+                        "desc": "Keep all device outputs in device memory",
+                        "name": "enabled",
+                        "value": "1"
+                    },
+                    {
+                        "desc": "Select device outputs via signal",
+                        "name": "signal",
+                        "value": "2"
                     }
                 ]
             }
