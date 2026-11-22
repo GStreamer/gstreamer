@@ -47,11 +47,16 @@
 /* Legacy constant names for the faac >= 2.0 enums (same numeric values);
  * MAIN/SSR/LTP only remain so the mpegversion=2 profile switch compiles. */
 #define MAIN  1
+#if FAAC_VERSION_MAJOR >= 3
+#define LOW   FAAC_OBJ_LC
+#define FAAC_INPUT_32BIT FAAC_INPUT_24IN32
+#else
 #define LOW   FAAC_OBJ_LOW
-#define SSR   3
-#define LTP   4
 #define MPEG4 FAAC_MPEG4
 #define MPEG2 FAAC_MPEG2
+#endif
+#define SSR   3
+#define LTP   4
 #define SHORTCTL_NORMAL  FAAC_SHORTCTL_NORMAL
 #define SHORTCTL_NOSHORT FAAC_SHORTCTL_NOSHORT
 #define SHORTCTL_NOLONG  FAAC_SHORTCTL_NOLONG
@@ -111,21 +116,29 @@ faacEncClose (faac_encoder * handle)
 #define MPEG4_PROFILES "{ main, lc, ssr, ltp }"
 #define MPEG2_PROFILES "{ main, lc }"
 #endif
-#define SRC_CAPS \
+#define SRC_CAPS_MPEG4 \
     "audio/mpeg, "                     \
     "mpegversion = (int) 4, "   \
     "channels = (int) [ 1, 6 ], "      \
     "rate = (int) {" SAMPLE_RATES "}, "   \
     "stream-format = (string) { adts, raw }, " \
     "base-profile = (string) " MPEG4_PROFILES ", " \
-    "framed = (boolean) true; " \
+    "framed = (boolean) true; "
+#if FAAC_VERSION_MAJOR >= 3
+/* faac >= 3.0 can't express raw MPEG-2, only ADTS */
+#define MPEG2_STREAM_FORMATS "adts"
+#else
+#define MPEG2_STREAM_FORMATS "{ adts, raw }"
+#endif
+#define SRC_CAPS_MPEG2 \
     "audio/mpeg, "                     \
     "mpegversion = (int) 2, "   \
     "channels = (int) [ 1, 6 ], "      \
     "rate = (int) {" SAMPLE_RATES "}, "   \
-    "stream-format = (string) { adts, raw }, " \
+    "stream-format = (string) " MPEG2_STREAM_FORMATS ", " \
     "profile = (string) " MPEG2_PROFILES "," \
     "framed = (boolean) true; "
+#define SRC_CAPS SRC_CAPS_MPEG4 SRC_CAPS_MPEG2
 static GstStaticPadTemplate src_template = GST_STATIC_PAD_TEMPLATE ("src",
     GST_PAD_SRC,
     GST_PAD_ALWAYS,
@@ -170,7 +183,11 @@ GST_DEBUG_CATEGORY_STATIC (faac_debug);
 #define FAAC_DEFAULT_QUALITY      100
 #define FAAC_DEFAULT_BITRATE      128 * 1000
 #define FAAC_DEFAULT_RATE_CONTROL VBR
+#if FAAC_VERSION_MAJOR >= 3
+#define FAAC_DEFAULT_TNS          TRUE
+#else
 #define FAAC_DEFAULT_TNS          FALSE
+#endif
 #define FAAC_DEFAULT_MIDSIDE      TRUE
 #define FAAC_DEFAULT_SHORTCTL     SHORTCTL_NORMAL
 
@@ -507,7 +524,97 @@ gst_faac_negotiate (GstFaac * faac)
 static gboolean
 gst_faac_open_encoder (GstFaac * faac, GstAudioInfo * info)
 {
-#if FAAC_VERSION_MAJOR >= 1
+#if FAAC_VERSION_MAJOR >= 3
+  faac_encoder *handle = NULL;
+  faac_params params;
+  faac_encoder_info enc_info;
+  faac_status open_ret;
+
+  g_return_val_if_fail (info->rate != 0 && info->channels != 0, FALSE);
+
+  /* clean up in case of re-configure */
+  gst_faac_close_encoder (faac);
+
+  /* raw MPEG-2 can't be expressed with faac 3.0, only ADTS */
+  if (faac->mpegversion != 4 && !faac->outputformat)
+    goto setup_failed;
+
+  if (faac_params_init (&params, sizeof (params)) < 0)
+    goto setup_failed;
+
+  /* Keep the library defaults (TNS and PNS enabled, M/S auto) except where
+   * the element's properties say otherwise */
+  if (!faac->tns)
+    params.flags &= ~FAAC_FLAG_TNS;
+  params.sample_rate = info->rate;
+  params.channels = info->channels;
+  params.object_type = FAAC_OBJ_LC;
+  if (!faac->midside)
+    params.stereo_mode = FAAC_STEREO_LR;
+  params.input_format = (enum faac_input_format) faac->format;
+  if (faac->mpegversion == 4)
+    params.stream_format =
+        faac->outputformat ? FAAC_STREAM_ADTS : FAAC_STREAM_RAW;
+  else
+    params.stream_format = FAAC_STREAM_ADTS_MPEG2;
+  params.short_control = (enum faac_shortctl_mode) faac->shortctl;
+  /* default 0 to start with, libfaac chooses based on bitrate */
+  params.bandwidth = 0;
+
+  if (faac->brtype == VBR) {
+    params.rate_control = FAAC_RC_VBR;
+    params.bit_rate = 0;
+    params.quality = faac->quality;
+  } else if (faac->brtype == ABR) {
+    guint maxbitrate;
+
+    params.rate_control = FAAC_RC_ABR;
+    params.quality = 0;
+    /* bit_rate is for the whole stream */
+    params.bit_rate = faac->bitrate;
+
+    /* check, warn and correct if the max bitrate for the given samplerate is
+     * exceeded. Maximum of 6144 bit per channel and frame of 1024 samples,
+     * computed like MaxBitrate() in libfaac/util.c, which refuses larger
+     * values. */
+    maxbitrate = (guint) ((guint64) 6144 * info->rate / 1024) * info->channels;
+    if (params.bit_rate > maxbitrate) {
+      GST_ELEMENT_WARNING (faac, RESOURCE, SETTINGS, (NULL),
+          ("bitrate %u exceeds maximum allowed bitrate of %u for samplerate %d. "
+              "Setting bitrate to %u", params.bit_rate, maxbitrate,
+              info->rate, maxbitrate));
+      params.bit_rate = maxbitrate;
+    }
+  }
+
+  open_ret = faac_encoder_open (&params, &handle);
+  if (open_ret < 0) {
+    GST_ELEMENT_ERROR (faac, LIBRARY, SETTINGS, (NULL),
+        ("faac refused the settings: %s", faac_strerror (open_ret)));
+    return FALSE;
+  }
+
+  faac->handle = handle;
+
+  enc_info.struct_size = sizeof (enc_info);
+  if (faac_encoder_get_info (handle, &enc_info) < 0)
+    goto setup_failed;
+
+  faac->samples = enc_info.frame_samples;
+  faac->bytes = enc_info.max_output_bytes;
+
+  GST_DEBUG_OBJECT (faac, "faac needs samples %d, output size %d",
+      faac->samples, faac->bytes);
+
+  /* let's see what really happened,
+   * note that this may not really match desired rate */
+  GST_DEBUG_OBJECT (faac, "average bitrate: %u kbps",
+      (enc_info.bit_rate + 500) / 1000);
+  GST_DEBUG_OBJECT (faac, "quantization quality: %u", enc_info.quality);
+  GST_DEBUG_OBJECT (faac, "bandwidth: %u Hz", enc_info.bandwidth);
+
+  return TRUE;
+#elif FAAC_VERSION_MAJOR >= 1
   faac_encoder *handle = NULL;
   faac_params params;
   faac_encoder_info enc_info;

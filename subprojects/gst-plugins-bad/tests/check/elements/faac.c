@@ -229,6 +229,39 @@ GST_START_TEST (test_raw)
 
 GST_END_TEST;
 
+/* Turning TNS off is a valid configuration with every faac version */
+GST_START_TEST (test_no_tns)
+{
+  GstElement *faac;
+  GstBuffer *inbuffer;
+  GstCaps *caps;
+  gboolean tns;
+
+  faac = setup_faac (TRUE);
+  g_object_set (faac, "tns", FALSE, NULL);
+  g_object_get (faac, "tns", &tns, NULL);
+  fail_unless (!tns);
+  fail_unless (gst_element_set_state (faac,
+          GST_STATE_PLAYING) == GST_STATE_CHANGE_SUCCESS);
+
+  caps = gst_caps_from_string (AUDIO_CAPS_STRING);
+  gst_check_setup_events (mysrcpad, faac, caps, GST_FORMAT_TIME);
+  gst_caps_unref (caps);
+  inbuffer = gst_buffer_new_and_alloc (1024 * 4 * 2 * 2);
+  gst_buffer_memset (inbuffer, 0, 0, 1024 * 4 * 2 * 2);
+  GST_BUFFER_TIMESTAMP (inbuffer) = 0;
+  fail_unless (gst_pad_push (mysrcpad, inbuffer) == GST_FLOW_OK);
+  fail_unless (gst_pad_push_event (mysrcpad, gst_event_new_eos ()) == TRUE);
+
+  fail_unless (buffers != NULL);
+
+  g_list_free_full (buffers, (GDestroyNotify) gst_buffer_unref);
+  buffers = NULL;
+  cleanup_faac (faac);
+}
+
+GST_END_TEST;
+
 static Suite *
 faac_suite (void)
 {
@@ -238,6 +271,7 @@ faac_suite (void)
   suite_add_tcase (s, tc_chain);
   tcase_add_test (tc_chain, test_adts);
   tcase_add_test (tc_chain, test_raw);
+  tcase_add_test (tc_chain, test_no_tns);
 
   return s;
 }
