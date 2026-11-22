@@ -1983,6 +1983,10 @@ get_output_buffer (GstFFMpegVidDec * ffmpegdec, GstVideoCodecFrame * frame)
   /* special cases */
 alloc_failed:
   {
+    /* Flushing is expected when the decoder is being stopped or reset. */
+    if (ret == GST_FLOW_FLUSHING)
+      return ret;
+
     GST_ELEMENT_ERROR (ffmpegdec, RESOURCE, FAILED,
         ("Unable to allocate memory"),
         ("The downstream pool failed to allocated buffer."));
