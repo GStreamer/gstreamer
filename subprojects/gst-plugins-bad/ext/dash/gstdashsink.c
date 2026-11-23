@@ -953,7 +953,7 @@ gst_dash_sink_send_new_segment_msg (GstDashSink * sink,
 
 static void
 gst_dash_sink_write_mpd_file (GstDashSink * sink,
-    GstDashSinkStream * current_stream)
+    GstDashSinkStream * current_stream, GstClockTime running_time)
 {
   char *mpd_content = NULL;
   gint size;
@@ -965,6 +965,9 @@ gst_dash_sink_write_mpd_file (GstDashSink * sink,
   /* This runs on the streaming thread of every stream. Keep the lock until
    * the file is closed, so that two threads never replace the MPD at once. */
   GST_DASHSINK_MPD_LOCK (sink);
+  if (GST_CLOCK_TIME_IS_VALID (running_time)
+      && sink->running_time < running_time)
+    sink->running_time = running_time;
   gst_dash_sink_generate_mpd_content (sink, current_stream);
   if (!gst_mpd_client_get_xml_content (sink->mpd_client, &mpd_content, &size)) {
     GST_DASHSINK_MPD_UNLOCK (sink);
@@ -1026,25 +1029,25 @@ gst_dash_sink_handle_message (GstBin * bin, GstMessage * message)
           GST_ELEMENT (message->src));
       if (stream) {
         if (gst_structure_has_name (s, "splitmuxsink-fragment-opened")) {
+          GST_DASHSINK_MPD_LOCK (sink);
           gst_dash_sink_get_stream_metadata (sink, stream);
           gst_structure_get_clock_time (s, "running-time",
               &stream->current_running_time_start);
+          GST_DASHSINK_MPD_UNLOCK (sink);
         } else if (gst_structure_has_name (s, "splitmuxsink-fragment-closed")) {
-          GstClockTime running_time;
+          GstClockTime running_time = GST_CLOCK_TIME_NONE;
           const gchar *location = gst_structure_get_string (s, "location");
-          GstClockTime duration;
+          GstClockTime duration = GST_CLOCK_TIME_NONE;
           gst_structure_get_clock_time (s, "fragment-duration", &duration);
           gst_structure_get_clock_time (s, "running-time", &running_time);
-          if (sink->running_time < running_time)
-            sink->running_time = running_time;
-          gst_dash_sink_write_mpd_file (sink, stream);
+          gst_dash_sink_write_mpd_file (sink, stream, running_time);
           gst_dash_sink_send_new_segment_msg (sink, stream, location, duration);
         }
       }
       break;
     }
     case GST_MESSAGE_EOS:{
-      gst_dash_sink_write_mpd_file (sink, NULL);
+      gst_dash_sink_write_mpd_file (sink, NULL, GST_CLOCK_TIME_NONE);
       break;
     }
     default:
