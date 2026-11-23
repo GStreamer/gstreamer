@@ -276,6 +276,9 @@ struct _GstAdaptiveDemux
   guint connection_speed; /* Available / bandwidth to use set by the application */
   guint min_bitrate; /* Minimum bitrate to choose */
   guint max_bitrate; /* Maximum bitrate to choose */
+  guint max_video_width; /* Maximum video width to choose */
+  guint max_video_height; /* Maximum video height to choose */
+  gint max_video_framerate_n, max_video_framerate_d; /* Maximum video framerate to choose */
 
   guint current_download_rate; /* Current estimate of download bitrate */
 

@@ -122,6 +122,11 @@ GST_DEBUG_CATEGORY_EXTERN (adaptivedemux2_debug);
 #define DEFAULT_MIN_BITRATE 0
 #define DEFAULT_MAX_BITRATE 0
 
+#define DEFAULT_MAX_VIDEO_WIDTH 0
+#define DEFAULT_MAX_VIDEO_HEIGHT 0
+#define DEFAULT_MAX_VIDEO_FRAMERATE_N 0
+#define DEFAULT_MAX_VIDEO_FRAMERATE_D 1
+
 #define DEFAULT_MAX_BUFFERING_TIME (30 *  GST_SECOND)
 
 #define DEFAULT_BUFFERING_HIGH_WATERMARK_TIME (30 * GST_SECOND)
@@ -151,6 +156,9 @@ enum
   PROP_BUFFERING_LOW_WATERMARK_FRAGMENTS,
   PROP_CURRENT_LEVEL_TIME_VIDEO,
   PROP_CURRENT_LEVEL_TIME_AUDIO,
+  PROP_MAX_VIDEO_WIDTH,
+  PROP_MAX_VIDEO_HEIGHT,
+  PROP_MAX_VIDEO_FRAMERATE,
   PROP_LAST
 };
 
@@ -339,6 +347,16 @@ gst_adaptive_demux_set_property (GObject * object, guint prop_id,
     case PROP_RETRY_BACKOFF_MAX:
       demux->priv->retry_backoff_max = g_value_get_double (value);
       break;
+    case PROP_MAX_VIDEO_WIDTH:
+      demux->max_video_width = g_value_get_uint (value);
+      break;
+    case PROP_MAX_VIDEO_HEIGHT:
+      demux->max_video_height = g_value_get_uint (value);
+      break;
+    case PROP_MAX_VIDEO_FRAMERATE:
+      demux->max_video_framerate_n = gst_value_get_fraction_numerator (value);
+      demux->max_video_framerate_d = gst_value_get_fraction_denominator (value);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -403,6 +421,16 @@ gst_adaptive_demux_get_property (GObject * object, guint prop_id,
       break;
     case PROP_RETRY_BACKOFF_MAX:
       g_value_set_double (value, demux->priv->retry_backoff_max);
+      break;
+    case PROP_MAX_VIDEO_WIDTH:
+      g_value_set_uint (value, demux->max_video_width);
+      break;
+    case PROP_MAX_VIDEO_HEIGHT:
+      g_value_set_uint (value, demux->max_video_height);
+      break;
+    case PROP_MAX_VIDEO_FRAMERATE:
+      gst_value_set_fraction (value, demux->max_video_framerate_n,
+          demux->max_video_framerate_d);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -489,6 +517,61 @@ gst_adaptive_demux_class_init (GstAdaptiveDemuxClass * klass)
           GST_PROP_KIND_UNIT_BITS_PER_SEC, NULL));
   g_object_class_install_property (gobject_class, PROP_CURRENT_BANDWIDTH,
       pspec);
+
+  /**
+   * GstAdaptiveDemux2:max-video-width:
+   *
+   * Maximum width of the video variants to select. Variants with a larger
+   * width are not selected.
+   *
+   * If set, this limit takes precedence over min-bitrate property. Variants
+   * with no width information are not restricted. If no variant is within the
+   * video limits, the lowest bitrate variant is selected.
+   *
+   * Since: 1.30
+   */
+  g_object_class_install_property (gobject_class, PROP_MAX_VIDEO_WIDTH,
+      g_param_spec_uint ("max-video-width", "Max video width",
+          "Max video width to select (0 = no maximum)",
+          0, G_MAXUINT, DEFAULT_MAX_VIDEO_WIDTH,
+          G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+
+  /**
+   * GstAdaptiveDemux2:max-video-height:
+   *
+   * Maximum height of the video variants to select. Variants with a larger
+   * height are not selected.
+   *
+   * If set, this limit takes precedence over min-bitrate property. Variants
+   * with no height information are not restricted. If no variant is within the
+   * video limits, the lowest bitrate variant is selected.
+   *
+   * Since: 1.30
+   */
+  g_object_class_install_property (gobject_class, PROP_MAX_VIDEO_HEIGHT,
+      g_param_spec_uint ("max-video-height", "Max video height",
+          "Max video height to select (0 = no maximum)",
+          0, G_MAXUINT, DEFAULT_MAX_VIDEO_HEIGHT,
+          G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+
+  /**
+   * GstAdaptiveDemux2:max-video-framerate:
+   *
+   * Maximum framerate of the video variants to select. Variants with a
+   * higher framerate are not selected.
+   *
+   * If set, this limit takes precedence over min-bitrate property. Variants
+   * with no framerate information are not restricted. If no variant is within
+   * the video limits, the lowest bitrate variant is selected.
+   *
+   * Since: 1.30
+   */
+  g_object_class_install_property (gobject_class, PROP_MAX_VIDEO_FRAMERATE,
+      gst_param_spec_fraction ("max-video-framerate", "Max video framerate",
+          "Max video framerate to select (0/1 = no maximum)",
+          0, 1, G_MAXINT, 1, DEFAULT_MAX_VIDEO_FRAMERATE_N,
+          DEFAULT_MAX_VIDEO_FRAMERATE_D,
+          G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 
   g_object_class_install_property (gobject_class, PROP_MAX_BUFFERING_TIME,
       g_param_spec_uint64 ("max-buffering-time",
@@ -669,6 +752,10 @@ gst_adaptive_demux_init (GstAdaptiveDemux * demux,
   demux->connection_speed = DEFAULT_CONNECTION_BITRATE;
   demux->min_bitrate = DEFAULT_MIN_BITRATE;
   demux->max_bitrate = DEFAULT_MAX_BITRATE;
+  demux->max_video_width = DEFAULT_MAX_VIDEO_WIDTH;
+  demux->max_video_height = DEFAULT_MAX_VIDEO_HEIGHT;
+  demux->max_video_framerate_n = DEFAULT_MAX_VIDEO_FRAMERATE_N;
+  demux->max_video_framerate_d = DEFAULT_MAX_VIDEO_FRAMERATE_D;
 
   demux->max_buffering_time = DEFAULT_MAX_BUFFERING_TIME;
   demux->buffering_high_watermark_time = DEFAULT_BUFFERING_HIGH_WATERMARK_TIME;
