@@ -674,6 +674,62 @@ gst_hls_demux_set_current_variant (GstHLSDemux * hlsdemux,
   }
 }
 
+/* Select a variant for @bitrate, applying the min-bitrate and
+ * max-video-width/height/framerate properties */
+static GstHLSVariantStream *
+gst_hls_demux_get_variant_for_bitrate (GstHLSDemux * hlsdemux,
+    gboolean iframe_variant, guint bitrate)
+{
+  GstAdaptiveDemux *demux = GST_ADAPTIVE_DEMUX_CAST (hlsdemux);
+  guint min_bitrate, max_width, max_height;
+  gint max_fps_n, max_fps_d;
+
+  GST_OBJECT_LOCK (demux);
+  min_bitrate = demux->min_bitrate;
+  max_width = demux->max_video_width;
+  max_height = demux->max_video_height;
+  max_fps_n = demux->max_video_framerate_n;
+  max_fps_d = demux->max_video_framerate_d;
+  GST_OBJECT_UNLOCK (demux);
+
+  return gst_hls_master_playlist_get_variant_for_bitrate (hlsdemux->master,
+      iframe_variant, bitrate, min_bitrate, hlsdemux->failed_variants,
+      max_width, max_height, max_fps_n, max_fps_d);
+}
+
+/* Whether @variant is within the max-video-width/height/framerate
+ * properties */
+static gboolean
+gst_hls_demux_variant_within_video_limits (GstHLSDemux * hlsdemux,
+    GstHLSVariantStream * variant)
+{
+  GstAdaptiveDemux *demux = GST_ADAPTIVE_DEMUX_CAST (hlsdemux);
+  guint max_width, max_height;
+  gint max_fps_n, max_fps_d;
+
+  GST_OBJECT_LOCK (demux);
+  max_width = demux->max_video_width;
+  max_height = demux->max_video_height;
+  max_fps_n = demux->max_video_framerate_n;
+  max_fps_d = demux->max_video_framerate_d;
+  GST_OBJECT_UNLOCK (demux);
+
+  return gst_hls_variant_stream_within_video_limits (variant, max_width,
+      max_height, max_fps_n, max_fps_d);
+}
+
+static void
+gst_hls_demux_check_video_limits (GstHLSDemux * hlsdemux,
+    GstHLSVariantStream * variant)
+{
+  if (gst_hls_demux_variant_within_video_limits (hlsdemux, variant))
+    return;
+
+  GST_ELEMENT_WARNING (hlsdemux, STREAM, FORMAT, (NULL),
+      ("No variant within max-video-width/height/framerate, using %s "
+          "(%dx%d)", variant->name, variant->width, variant->height));
+}
+
 /* Called to process the initial multi-variant (or simple playlist)
  * received on the element's sinkpad */
 static gboolean
@@ -724,27 +780,31 @@ gst_hls_demux_process_initial_manifest (GstAdaptiveDemux * demux,
   /* select the initial variant stream */
   if (start_bitrate > 0) {
     start_bitrate = gst_adaptive_demux_clamp_bitrate (demux, start_bitrate);
-    variant =
-        gst_hls_master_playlist_get_variant_for_bitrate (hlsdemux->master,
-        FALSE, start_bitrate, demux->min_bitrate, hlsdemux->failed_variants);
+    variant = gst_hls_demux_get_variant_for_bitrate (hlsdemux, FALSE,
+        start_bitrate);
   } else {
     guint clamped_bitrate;
 
     variant = hlsdemux->master->default_variant;
 
-    /* Only keep the default variant if it is within min/max-bitrate */
-    clamped_bitrate =
-        gst_adaptive_demux_clamp_bitrate (demux, variant->bandwidth);
-    if (clamped_bitrate != (guint) variant->bandwidth) {
-      GST_INFO_OBJECT (hlsdemux, "Default variant bitrate %d is outside "
-          "min/max-bitrate, selecting variant for %u", variant->bandwidth,
-          clamped_bitrate);
-      variant =
-          gst_hls_master_playlist_get_variant_for_bitrate (hlsdemux->master,
-          FALSE, clamped_bitrate, demux->min_bitrate,
-          hlsdemux->failed_variants);
+    /* Only keep the default variant if it is within min/max-bitrate and
+     * the video limits */
+    if (variant) {
+      clamped_bitrate =
+          gst_adaptive_demux_clamp_bitrate (demux, variant->bandwidth);
+      if (clamped_bitrate != (guint) variant->bandwidth
+          || !gst_hls_demux_variant_within_video_limits (hlsdemux, variant)) {
+        GST_INFO_OBJECT (hlsdemux, "Default variant %s (bitrate %d) is "
+            "outside min/max-bitrate or the video limits, selecting variant "
+            "for %u", variant->name, variant->bandwidth, clamped_bitrate);
+        variant = gst_hls_demux_get_variant_for_bitrate (hlsdemux, FALSE,
+            clamped_bitrate);
+      }
     }
   }
+
+  if (variant)
+    gst_hls_demux_check_video_limits (hlsdemux, variant);
 
   if (variant == NULL) {
     GST_ELEMENT_ERROR (demux, STREAM, FAILED,
@@ -1359,16 +1419,13 @@ gboolean
 gst_hls_demux_change_variant_playlist (GstHLSDemux * demux,
     gboolean iframe_variant, guint max_bitrate, gboolean * changed)
 {
-  GstAdaptiveDemux *adaptive_demux = GST_ADAPTIVE_DEMUX_CAST (demux);
-
   if (changed)
     *changed = FALSE;
 
   /* Make sure we keep a reference for the debug output below */
   GstHLSVariantStream *new_variant =
-      gst_hls_master_playlist_get_variant_for_bitrate (demux->master,
-      iframe_variant, max_bitrate, adaptive_demux->min_bitrate,
-      demux->failed_variants);
+      gst_hls_demux_get_variant_for_bitrate (demux, iframe_variant,
+      max_bitrate);
 
   /* We're out of available variants to use */
   if (new_variant == NULL) {
@@ -1387,6 +1444,7 @@ gst_hls_demux_change_variant_playlist (GstHLSDemux * demux,
   }
 
   gst_hls_demux_set_current_variant (demux, new_variant);
+  gst_hls_demux_check_video_limits (demux, new_variant);
 
   gint new_bandwidth = new_variant->bandwidth;
 

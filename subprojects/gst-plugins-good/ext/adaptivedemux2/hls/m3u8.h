@@ -500,7 +500,18 @@ GstHLSVariantStream *  hls_master_playlist_get_variant_for_bitrate (GstHLSMaster
 								    gboolean  iframe_variant,
 								    guint     bitrate,
 								    guint     min_bitrate,
-                    GList   * failed_variants);
+                    GList   * failed_variants,
+                    guint     max_width,
+                    guint     max_height,
+                    gint      max_framerate_n,
+                    gint      max_framerate_d);
+
+#define gst_hls_variant_stream_within_video_limits hls_variant_stream_within_video_limits
+gboolean hls_variant_stream_within_video_limits (GstHLSVariantStream * stream,
+                                                 guint max_width,
+                                                 guint max_height,
+                                                 gint  max_framerate_n,
+                                                 gint  max_framerate_d);
 
 #define gst_hls_master_playlist_get_common_caps hls_master_playlist_get_common_caps
 GstCaps *              hls_master_playlist_get_common_caps (GstHLSMasterPlaylist *playlist);

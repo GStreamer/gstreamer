@@ -3367,14 +3367,76 @@ hls_master_playlist_new_from_data (gchar * data, const gchar * base_uri)
   return playlist;
 }
 
+gboolean
+hls_variant_stream_within_video_limits (GstHLSVariantStream * stream,
+    guint max_width, guint max_height, gint max_framerate_n,
+    gint max_framerate_d)
+{
+  if (max_width > 0 && stream->width > 0 && (guint) stream->width > max_width)
+    return FALSE;
+
+  if (max_height > 0 && stream->height > 0
+      && (guint) stream->height > max_height)
+    return FALSE;
+
+  if (max_framerate_n > 0 && stream->framerate_n > 0
+      && gst_util_fraction_compare (stream->framerate_n, stream->framerate_d,
+          max_framerate_n, max_framerate_d) > 0)
+    return FALSE;
+
+  return TRUE;
+}
+
+static gboolean
+hls_variant_stream_has_video_info (GstHLSVariantStream * stream)
+{
+  return stream->width > 0 || stream->height > 0 || stream->framerate_n > 0;
+}
+
+static GstHLSVariantStream *hls_master_playlist_select_variant
+    (GstHLSMasterPlaylist * playlist, gboolean iframe_variant, guint bitrate,
+    guint min_bitrate, GList * failed_variants, guint max_width,
+    guint max_height, gint max_framerate_n, gint max_framerate_d,
+    gboolean video_only);
+
 GstHLSVariantStream *
 hls_master_playlist_get_variant_for_bitrate (GstHLSMasterPlaylist *
     playlist, gboolean iframe_variant, guint bitrate,
-    guint min_bitrate, GList * failed_variants)
+    guint min_bitrate, GList * failed_variants, guint max_width,
+    guint max_height, gint max_framerate_n, gint max_framerate_d)
+{
+  GstHLSVariantStream *variant, *unlimited;
+
+  variant = hls_master_playlist_select_variant (playlist, iframe_variant,
+      bitrate, min_bitrate, failed_variants, max_width, max_height,
+      max_framerate_n, max_framerate_d, FALSE);
+
+  if (variant == NULL || hls_variant_stream_has_video_info (variant))
+    return variant;
+
+  unlimited = hls_master_playlist_select_variant (playlist, iframe_variant,
+      bitrate, min_bitrate, failed_variants, 0, 0, 0, 1, FALSE);
+  if (unlimited == NULL || !hls_variant_stream_has_video_info (unlimited))
+    return variant;
+
+  GST_DEBUG ("Variant %s has no video information, selecting among variants "
+      "with video information", variant->name);
+
+  return hls_master_playlist_select_variant (playlist, iframe_variant,
+      bitrate, min_bitrate, failed_variants, max_width, max_height,
+      max_framerate_n, max_framerate_d, TRUE);
+}
+
+static GstHLSVariantStream *
+hls_master_playlist_select_variant (GstHLSMasterPlaylist * playlist,
+    gboolean iframe_variant, guint bitrate, guint min_bitrate,
+    GList * failed_variants, guint max_width, guint max_height,
+    gint max_framerate_n, gint max_framerate_d, gboolean video_only)
 {
   GstHLSVariantStream *variant = NULL;
   GstHLSVariantStream *variant_by_min = NULL;
   GstHLSVariantStream *highest_variant = NULL;
+  GstHLSVariantStream *lowest_variant = NULL;
   GList *l;
 
   /* variant lists are sorted low to high, so iterate from highest to lowest */
@@ -3383,26 +3445,43 @@ hls_master_playlist_get_variant_for_bitrate (GstHLSMasterPlaylist *
   else
     l = g_list_last (playlist->variants);
 
-  while (l != NULL) {
-    if (g_list_find (failed_variants, l->data) != NULL) {
+  for (; l != NULL; l = l->prev) {
+    GstHLSVariantStream *candidate = l->data;
+
+    if (g_list_find (failed_variants, candidate) != NULL) {
       /* Ignore all variants from the failed list */
-      l = l->prev;
       continue;
     }
 
-    variant = l->data;
+    if (video_only && !hls_variant_stream_has_video_info (candidate))
+      continue;
+
+    lowest_variant = candidate;
+
+    if (!hls_variant_stream_within_video_limits (candidate, max_width,
+            max_height, max_framerate_n, max_framerate_d)) {
+      GST_LOG ("Skipping variant %s (%dx%d @ %d/%d), above video limits",
+          candidate->name, candidate->width, candidate->height,
+          candidate->framerate_n, candidate->framerate_d);
+      continue;
+    }
+
+    variant = candidate;
     if (highest_variant == NULL)
       highest_variant = variant;
     if (variant->bandwidth >= min_bitrate)
       variant_by_min = variant;
     if (variant->bandwidth <= bitrate)
       break;
-    l = l->prev;
   }
+
+  /* No variant is within the video limits, use the lowest one */
+  if (variant == NULL)
+    return lowest_variant;
 
   /* If variant bitrate is above the min_bitrate (or min_bitrate == 0)
    * return it now */
-  if (variant && variant->bandwidth >= min_bitrate)
+  if (variant->bandwidth >= min_bitrate)
     return variant;
 
   /* Otherwise, return the last (lowest bitrate) variant we saw that
@@ -3410,7 +3489,8 @@ hls_master_playlist_get_variant_for_bitrate (GstHLSMasterPlaylist *
   if (variant_by_min)
     return variant_by_min;
 
-  /* No variant reaches min_bitrate, use the highest one available */
+  /* No variant reaches min_bitrate, use the highest one within the
+   * video limits */
   return highest_variant;
 }
 
