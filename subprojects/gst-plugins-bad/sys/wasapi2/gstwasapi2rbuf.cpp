@@ -593,7 +593,7 @@ initialize_audio_client (IAudioClient * client_handle,
      * like wasapi plugin does. Note that MS example code uses non-zero
      * buffer duration for event-driven shared-mode case as well.
      */
-    if (low_latency && latency_time > 0 && buffer_time > 0) {
+    if (!low_latency && latency_time > 0 && buffer_time > 0) {
       /* Ensure that the period (latency_time) used is an integral multiple of
        * either the default period or the minimum period */
       guint64 factor = (latency_time * 10) / default_period;
