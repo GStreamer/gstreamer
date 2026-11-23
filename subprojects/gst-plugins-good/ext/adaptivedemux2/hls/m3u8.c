@@ -2828,6 +2828,8 @@ gst_hls_variant_stream_new (void)
   stream = g_new0 (GstHLSVariantStream, 1);
   g_atomic_ref_count_init (&stream->refcount);
   stream->codecs_stream_type = 0;
+  stream->framerate_n = 0;
+  stream->framerate_d = 1;
   return stream;
 }
 
@@ -2900,6 +2902,15 @@ gst_hls_variant_parse (gchar * data, const gchar * base_uri)
         v = g_utf8_next_char (v);
         if (!int_from_string (v, NULL, &stream->height))
           GST_WARNING ("Error while reading RESOLUTION height");
+      }
+    } else if (g_str_equal (a, "FRAME-RATE")) {
+      gdouble framerate;
+
+      if (double_from_string (v, NULL, &framerate) && framerate > 0) {
+        gst_util_double_to_fraction (framerate, &stream->framerate_n,
+            &stream->framerate_d);
+      } else {
+        GST_WARNING ("Error while reading FRAME-RATE");
       }
     } else if (stream->iframe && g_str_equal (a, "URI")) {
       stream->uri = uri_join (base_uri, v);

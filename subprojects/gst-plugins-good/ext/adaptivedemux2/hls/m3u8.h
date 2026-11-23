@@ -431,6 +431,7 @@ struct _GstHLSVariantStream {
   gint program_id;
   gint width;
   gint height;
+  gint framerate_n, framerate_d;	/* 0/1 if unknown */
   gboolean iframe;
 
   gatomicrefcount refcount;

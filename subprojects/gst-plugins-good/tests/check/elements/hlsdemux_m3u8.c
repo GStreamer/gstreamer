@@ -852,6 +852,38 @@ GST_START_TEST (test_get_stream_for_bitrate_with_min)
 
 GST_END_TEST;
 
+GST_START_TEST (test_variant_framerate)
+{
+  static const gchar *MASTER_PLAYLIST = "#EXTM3U \n"
+      "#EXT-X-STREAM-INF:BANDWIDTH=128000,RESOLUTION=640x360,FRAME-RATE=25.000\n"
+      "low.m3u8\n"
+      "#EXT-X-STREAM-INF:BANDWIDTH=256000,RESOLUTION=1280x720,FRAME-RATE=59.940\n"
+      "mid.m3u8\n"
+      "#EXT-X-STREAM-INF:BANDWIDTH=768000,RESOLUTION=1920x1080\n" "hi.m3u8\n";
+  GstHLSMasterPlaylist *master;
+  GstHLSVariantStream *stream;
+
+  master = load_master_playlist (MASTER_PLAYLIST);
+  assert_equals_int (g_list_length (master->variants), 3);
+
+  stream = g_list_nth_data (master->variants, 0);
+  assert_equals_int (stream->framerate_n, 25);
+  assert_equals_int (stream->framerate_d, 1);
+
+  stream = g_list_nth_data (master->variants, 1);
+  fail_unless (gst_util_fraction_compare (stream->framerate_n,
+          stream->framerate_d, 5994, 100) == 0);
+
+  /* No FRAME-RATE attribute */
+  stream = g_list_nth_data (master->variants, 2);
+  assert_equals_int (stream->framerate_n, 0);
+  assert_equals_int (stream->framerate_d, 1);
+
+  gst_hls_master_playlist_unref (master);
+}
+
+GST_END_TEST;
+
 GST_START_TEST (test_url_with_slash_query_param)
 {
   static const gchar *MASTER_PLAYLIST = "#EXTM3U \n"
@@ -1043,6 +1075,7 @@ hlsdemux_suite (void)
   tcase_add_test (tc_m3u8, test_get_target_duration);
   tcase_add_test (tc_m3u8, test_get_stream_for_bitrate);
   tcase_add_test (tc_m3u8, test_get_stream_for_bitrate_with_min);
+  tcase_add_test (tc_m3u8, test_variant_framerate);
   tcase_add_test (tc_m3u8, test_url_with_slash_query_param);
   tcase_add_test (tc_m3u8, test_stream_inf_tag);
   tcase_add_test (tc_m3u8, test_map_tag);
