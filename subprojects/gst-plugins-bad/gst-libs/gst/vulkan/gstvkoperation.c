@@ -882,6 +882,10 @@ gst_vulkan_operation_add_dependency_frame (GstVulkanOperation * self,
     for (i = 0; i < n_mems; i++) {
       GstMemory *mem = gst_buffer_peek_memory (frame, i);
       GstVulkanImageMemory *vkmem = (GstVulkanImageMemory *) mem;
+
+      if (!vkmem->timeline_semaphore)
+        break;
+
       /* *INDENT-OFF* */
       g_array_append_vals (priv->deps.wait_semaphores, &(VkSemaphoreSubmitInfoKHR) {
           .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO_KHR,
