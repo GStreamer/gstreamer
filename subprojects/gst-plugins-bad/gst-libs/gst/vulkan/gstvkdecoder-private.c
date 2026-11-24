@@ -828,6 +828,17 @@ again:
   gst_vulkan_operation_end_query (priv->exec, 0);
   priv->vk.CmdEndVideoCoding (cmd_buf->cmd, &decode_end);
 
+  /* Release the video access of the output picture as consumers outside of
+   * the decoder do not use video stages. */
+  if (!gst_vulkan_operation_add_frame_barrier (priv->exec, pic->out,
+          VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR,
+          VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+          VK_ACCESS_2_MEMORY_READ_BIT, new_layout, NULL))
+    goto reset_and_error;
+
+  if (!gst_vulkan_barrier_state_pipeline_barrier (barriers, cmd_buf, 0))
+    goto reset_and_error;
+
   GError *error_internal = NULL;
   if (!(ret = gst_vulkan_operation_end (priv->exec, &error_internal))) {
     if (g_error_matches (error_internal, GST_VULKAN_ERROR,

@@ -152,6 +152,44 @@ get_output_buffer (GstVulkanDecoder * dec, VkFormat vk_format,
 }
 
 static void
+fail_if_video_access (GstBuffer * buffer)
+{
+  const VkAccessFlags2 video_access =
+#if defined(VK_KHR_video_decode_queue)
+      VK_ACCESS_2_VIDEO_DECODE_READ_BIT_KHR |
+      VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR |
+#endif
+#if defined(VK_KHR_video_encode_queue)
+      VK_ACCESS_2_VIDEO_ENCODE_READ_BIT_KHR |
+      VK_ACCESS_2_VIDEO_ENCODE_WRITE_BIT_KHR |
+#endif
+      0;
+  guint i, n_mems = gst_buffer_n_memory (buffer);
+
+  for (i = 0; i < n_mems; i++) {
+    GstMemory *mem = gst_buffer_peek_memory (buffer, i);
+    GstVulkanBarrierImageInfo info = { 0, };
+    GstVulkanImageMemory *img_mem;
+    VkAccessFlags2 access;
+
+    if (!gst_is_vulkan_image_memory (mem))
+      continue;
+
+    img_mem = (GstVulkanImageMemory *) mem;
+    gst_vulkan_image_memory_lock (img_mem);
+    gst_vulkan_image_memory_peek_barrier_unlocked (img_mem, &info);
+    gst_vulkan_image_memory_unlock (img_mem);
+
+    access = info.parent.access_flags & video_access;
+    fail_unless (access == 0,
+        "image memory %p retains video access flags 0x%" G_GINT64_MODIFIER "x",
+        img_mem, access);
+
+    gst_vulkan_barrier_image_info_clear (&info);
+  }
+}
+
+static void
 download_and_check_output_buffer (GstVulkanDecoder * dec, VkFormat vk_format,
     GstVulkanDecoderPicture * pic, int width, int height)
 {
@@ -170,6 +208,8 @@ download_and_check_output_buffer (GstVulkanDecoder * dec, VkFormat vk_format,
   GstVideoInfo info;
   GstMapInfo mapinfo;
   guint i, n_mems, n_planes;
+
+  fail_if_video_access (pic->out);
 
   gst_buffer_pool_config_set_params (config, caps, 1, 0, 0);
   gst_buffer_pool_set_config (out_pool, config);
@@ -882,6 +922,7 @@ GST_START_TEST (test_vp9_decoder)
     /* *INDENT-ON* */
 
     fail_unless (gst_vulkan_decoder_decode (dec, &pic2, &err));
+
     download_and_check_output_buffer (dec, format_prop.format, &pic2, 320, 240);
   }
 
