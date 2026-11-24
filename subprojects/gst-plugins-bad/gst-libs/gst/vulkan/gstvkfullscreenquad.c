@@ -1534,7 +1534,7 @@ fill_command_buffer_internal (GstVulkanFullScreenQuad * self,
 
   gst_vulkan_operation_add_frame_barrier (self->exec, priv->inbuf,
       VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-      VK_ACCESS_INPUT_ATTACHMENT_READ_BIT, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+      VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
       NULL);
 
   gst_vulkan_operation_add_frame_barrier (self->exec, priv->outbuf,
