@@ -2590,7 +2590,9 @@ only have an effect before the call to gst_vulkan_device_open().</doc>
       <method name="get_queue" c:identifier="gst_vulkan_device_get_queue" version="1.18">
         <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkdevice.h"/>
         <return-value transfer-ownership="full">
-          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkdevice.c">a new #GstVulkanQueue</doc>
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkdevice.c">the #GstVulkanQueue for @queue_family and
+    @queue_i. The same object is returned to all callers for as long as one
+    of them holds a reference to it.</doc>
           <type name="VulkanQueue" c:type="GstVulkanQueue*"/>
         </return-value>
         <parameters>

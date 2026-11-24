@@ -127,6 +127,49 @@ GST_START_TEST (test_get_queue_out_of_range)
 
 GST_END_TEST;
 
+GST_START_TEST (test_get_queue_shared)
+{
+  GstVulkanDevice *device;
+  GstVulkanQueue *queue, *other;
+  GArray *families;
+  guint32 family;
+  VkQueueFlags flags;
+
+  device = gst_vulkan_device_new_with_index (instance, 0);
+  fail_unless (gst_vulkan_device_open (device, NULL));
+
+  families = gst_vulkan_device_queue_family_indices (device);
+  fail_unless (families->len > 0);
+  family = g_array_index (families, uint32_t, 0);
+  g_array_unref (families);
+
+  queue = gst_vulkan_device_get_queue (device, family, 0);
+  fail_unless (queue != NULL);
+  other = gst_vulkan_device_get_queue (device, family, 0);
+  fail_unless (other == queue);
+  gst_object_unref (other);
+
+  /* the first created family is the first match for its own flags */
+  flags = device->physical_device->queue_family_props[family].queueFlags;
+  other = gst_vulkan_device_select_queue (device, flags);
+  fail_unless (other == queue);
+  gst_object_unref (other);
+  gst_object_unref (queue);
+
+  /* the device must not keep the queue, nor the queue the device, alive */
+  ASSERT_OBJECT_REFCOUNT (device, "device", 1);
+
+  /* the released queue must not be handed out again */
+  queue = gst_vulkan_device_get_queue (device, family, 0);
+  fail_unless (queue != NULL);
+  ASSERT_OBJECT_REFCOUNT (queue, "queue", 1);
+  gst_object_unref (queue);
+
+  gst_object_unref (device);
+}
+
+GST_END_TEST;
+
 static Suite *
 vkdevice_suite (void)
 {
@@ -144,6 +187,7 @@ vkdevice_suite (void)
     tcase_add_test (tc_basic, test_device_new);
     tcase_add_test (tc_basic, test_physical_device_version);
     tcase_add_test (tc_basic, test_get_queue_out_of_range);
+    tcase_add_test (tc_basic, test_get_queue_shared);
   }
 
   return s;

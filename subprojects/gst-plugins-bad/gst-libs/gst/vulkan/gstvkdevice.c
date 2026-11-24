@@ -63,6 +63,8 @@ struct _GstVulkanDevicePrivate
 
   gboolean opened;
   GArray *queues;
+  /* one array of queues[i].queueCount weak refs per entry of queues */
+  GWeakRef **queue_refs;
   GArray *queue_family_indices;
 
   GstVulkanFenceCache *fence_cache;
@@ -428,6 +430,21 @@ gst_vulkan_device_dispose (GObject * object)
     priv->queue_family_indices = NULL;
   }
 
+  if (priv->queue_refs) {
+    guint i, j;
+
+    for (i = 0; i < priv->queues->len; i++) {
+      VkDeviceQueueCreateInfo *qi =
+          &g_array_index (priv->queues, VkDeviceQueueCreateInfo, i);
+
+      for (j = 0; j < qi->queueCount; j++)
+        g_weak_ref_clear (&priv->queue_refs[i][j]);
+      g_free (priv->queue_refs[i]);
+    }
+    g_free (priv->queue_refs);
+    priv->queue_refs = NULL;
+  }
+
   if (priv->queues) {
     g_array_unref (priv->queues);
     priv->queues = NULL;
@@ -671,10 +688,17 @@ gst_vulkan_device_open (GstVulkanDevice * device, GError ** error)
   /* avoid reference loops between us and the fence cache */
   gst_object_unref (device);
 
+  priv->queue_refs = g_new0 (GWeakRef *, priv->queues->len);
   for (i = 0; i < priv->queues->len; i++) {
     VkDeviceQueueCreateInfo *qi =
         &g_array_index (priv->queues, VkDeviceQueueCreateInfo, i);
+    guint j;
+
     g_free ((gpointer) qi->pQueuePriorities);
+
+    priv->queue_refs[i] = g_new0 (GWeakRef, qi->queueCount);
+    for (j = 0; j < qi->queueCount; j++)
+      g_weak_ref_init (&priv->queue_refs[i][j], NULL);
   }
 
   priv->opened = TRUE;
@@ -694,7 +718,9 @@ error:
  * @queue_family: a queue family to retrieve
  * @queue_i: index of the family to retrieve
  *
- * Returns: (transfer full): a new #GstVulkanQueue
+ * Returns: (transfer full): the #GstVulkanQueue for @queue_family and
+ *     @queue_i. The same object is returned to all callers for as long as one
+ *     of them holds a reference to it.
  *
  * Since: 1.18
  */
@@ -719,13 +745,20 @@ gst_vulkan_device_get_queue (GstVulkanDevice * device, guint32 queue_family,
 
   g_return_val_if_fail (i < priv->queues->len, NULL);
 
-  ret = g_object_new (GST_TYPE_VULKAN_QUEUE, NULL);
-  gst_object_ref_sink (ret);
-  ret->device = gst_object_ref (device);
-  ret->family = queue_family;
-  ret->index = queue_i;
+  GST_OBJECT_LOCK (device);
+  ret = g_weak_ref_get (&priv->queue_refs[i][queue_i]);
+  if (!ret) {
+    ret = g_object_new (GST_TYPE_VULKAN_QUEUE, NULL);
+    gst_object_ref_sink (ret);
+    ret->device = gst_object_ref (device);
+    ret->family = queue_family;
+    ret->index = queue_i;
 
-  vkGetDeviceQueue (device->device, queue_family, queue_i, &ret->queue);
+    vkGetDeviceQueue (device->device, queue_family, queue_i, &ret->queue);
+
+    g_weak_ref_set (&priv->queue_refs[i][queue_i], ret);
+  }
+  GST_OBJECT_UNLOCK (device);
 
   return ret;
 }
