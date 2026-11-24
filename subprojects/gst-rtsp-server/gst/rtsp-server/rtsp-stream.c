@@ -6281,6 +6281,12 @@ mikey_apply_policy (GstCaps * caps, GstMIKEYMessage * msg, guint8 policy)
       const GstMIKEYPayloadSPParam *param =
           gst_mikey_payload_sp_get_param (sp, i);
 
+      if (G_UNLIKELY (param->len < 1)) {
+        GST_WARNING ("Invalid zero-length SP parameter of type %u, skipping",
+            param->type);
+        continue;
+      }
+
       switch (param->type) {
         case GST_MIKEY_SP_SRTP_ENC_ALG:
           enc_alg = param->val[0];
