@@ -2124,6 +2124,8 @@ payloads_from_bytes (ParseState state, GArray * payloads, const guint8 * d,
            */
           type = d[0];
           len = d[1];
+          if (G_UNLIKELY (plen < 2 || len + 2 > plen))
+            goto invalid_data;
           CHECK_SIZE (2 + len);
           gst_mikey_payload_sp_add_param (p, type, len, &d[2]);
           ADVANCE (2 + len);
