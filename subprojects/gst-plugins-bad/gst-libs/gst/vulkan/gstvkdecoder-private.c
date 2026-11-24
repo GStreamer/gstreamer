@@ -788,7 +788,24 @@ again:
     }
   }
 
-  /* change image layout */
+  /* Internal DPB images are queue-exclusive: one decode-stage memory barrier
+   * per submission orders all prior work, references included, so they need no
+   * semaphores or dependencies, and image barriers only for initial layout
+   * transitions. */
+  if (self->layered_dpb && self->dedicated_dpb) {
+    VkMemoryBarrier2KHR mem_bar = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2_KHR,
+      .srcStageMask = VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR,
+      .srcAccessMask = VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR,
+      .dstStageMask = VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR,
+      .dstAccessMask = VK_ACCESS_2_VIDEO_DECODE_READ_BIT_KHR |
+          VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR,
+    };
+
+    gst_vulkan_barrier_state_add_raw_barrier (barriers, &mem_bar, 0, 0);
+  }
+
+  /* change image layout, and synchronize the internal DPB if in use */
   gst_vulkan_barrier_state_pipeline_barrier (barriers, cmd_buf,
       VK_DEPENDENCY_BY_REGION_BIT);
 
