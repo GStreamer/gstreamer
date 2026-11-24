@@ -988,7 +988,7 @@ gst_dash_sink_write_mpd_file (GstDashSink * sink,
   if (!file_stream) {
     GST_DASHSINK_MPD_UNLOCK (sink);
     GST_ELEMENT_ERROR (sink, RESOURCE, OPEN_WRITE,
-        (("Got no output stream for fragment '%s'."), mpd_filepath), (NULL));
+        (("Got no output stream for playlist '%s'."), mpd_filepath), (NULL));
     goto done;
   }
 
@@ -999,9 +999,9 @@ gst_dash_sink_write_mpd_file (GstDashSink * sink,
   GST_DASHSINK_MPD_UNLOCK (sink);
 
   if (error) {
-    GST_ERROR ("Failed to write mpd content: %s", error->message);
-    GST_ELEMENT_ERROR (sink, RESOURCE, OPEN_WRITE,
-        (("Failed to write playlist '%s'."), error->message), (NULL));
+    GST_ELEMENT_ERROR (sink, RESOURCE, WRITE,
+        (("Failed to write playlist '%s'."), mpd_filepath),
+        ("%s", error->message));
     g_error_free (error);
     error = NULL;
   }
