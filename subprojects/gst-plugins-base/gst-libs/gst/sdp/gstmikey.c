@@ -1447,6 +1447,13 @@ G_STMT_START {                                  \
   g_byte_array_set_size (arr, offset + n);      \
   data = arr->data + offset;                    \
 } G_STMT_END
+
+/* Passing NULL to memcpy() is undefined behavior, even with a length of 0. */
+#define COPY_DATA(dst, src, len)                \
+G_STMT_START {                                  \
+  if (len)                                      \
+    memcpy ((dst), (src), (len));               \
+} G_STMT_END
 static guint
 payloads_to_bytes (GArray * payloads, GByteArray * arr, guint8 ** ptr,
     guint offset, GstMIKEYEncryptInfo * info, GError ** error)
@@ -1538,7 +1545,7 @@ payloads_to_bytes (GArray * payloads, GByteArray * arr, guint8 ** ptr,
         data[0] = next_payload ? next_payload->type : GST_MIKEY_PT_LAST;
         clen = (p->C << 14) || (p->data_len & 0x3fff);
         GST_WRITE_UINT16_BE (&data[1], clen);
-        memcpy (&data[3], p->data, p->data_len);
+        COPY_DATA (&data[3], p->data, p->data_len);
         data += 3 + p->data_len;
         break;
       }
@@ -1586,7 +1593,7 @@ payloads_to_bytes (GArray * payloads, GByteArray * arr, guint8 ** ptr,
            */
           data[0] = param->type;
           data[1] = param->len;
-          memcpy (&data[2], param->val, param->len);
+          COPY_DATA (&data[2], param->val, param->len);
           data += 2 + param->len;
         }
         break;
@@ -1603,7 +1610,7 @@ payloads_to_bytes (GArray * payloads, GByteArray * arr, guint8 ** ptr,
         ENSURE_SIZE (2 + p->len);
         data[0] = next_payload ? next_payload->type : GST_MIKEY_PT_LAST;
         data[1] = p->len;
-        memcpy (&data[2], p->rand, p->len);
+        COPY_DATA (&data[2], p->rand, p->len);
         data += 2 + p->len;
         break;
       }
@@ -1629,7 +1636,7 @@ payloads_to_bytes (GArray * payloads, GByteArray * arr, guint8 ** ptr,
         data[1] =
             ((p->key_type | (p->salt_len ? 1 : 0)) << 4) | (p->kv_type & 0xf);
         GST_WRITE_UINT16_BE (&data[2], p->key_len);
-        memcpy (&data[4], p->key_data, p->key_len);
+        COPY_DATA (&data[4], p->key_data, p->key_len);
         data += 4 + p->key_len;
 
         if (p->salt_len > 0) {
@@ -1648,7 +1655,7 @@ payloads_to_bytes (GArray * payloads, GByteArray * arr, guint8 ** ptr,
            */
           ENSURE_SIZE (1 + p->kv_len[0]);
           data[0] = p->kv_len[0];
-          memcpy (&data[1], p->kv_data[0], p->kv_len[0]);
+          COPY_DATA (&data[1], p->kv_data[0], p->kv_len[0]);
           data += 1 + p->kv_len[0];
         } else if (p->kv_type == GST_MIKEY_KV_INTERVAL) {
           /*
@@ -1662,11 +1669,11 @@ payloads_to_bytes (GArray * payloads, GByteArray * arr, guint8 ** ptr,
            */
           ENSURE_SIZE (1 + p->kv_len[0]);
           data[0] = p->kv_len[0];
-          memcpy (&data[1], p->kv_data[0], p->kv_len[0]);
+          COPY_DATA (&data[1], p->kv_data[0], p->kv_len[0]);
           data += 1 + p->kv_len[0];
           ENSURE_SIZE (1 + p->kv_len[1]);
           data[0] = p->kv_len[1];
-          memcpy (&data[1], p->kv_data[1], p->kv_len[1]);
+          COPY_DATA (&data[1], p->kv_data[1], p->kv_len[1]);
           data += 1 + p->kv_len[1];
         }
         break;
