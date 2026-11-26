@@ -58,9 +58,6 @@ struct _GstVulkanWindowXCBPrivate
   gboolean activate;
   gboolean activate_result;
 
-  gint preferred_width;
-  gint preferred_height;
-
   xcb_intern_atom_reply_t *atom_wm_delete_window;
   gboolean handle_events;
 
@@ -215,14 +212,20 @@ gst_vulkan_window_xcb_create_window (GstVulkanWindowXCB * window_xcb)
   uint32_t value_mask, value_list[32];
   xcb_intern_atom_cookie_t cookie, cookie2;
   xcb_intern_atom_reply_t *reply, *reply2;
-//  const gchar *title = "OpenGL renderer";
-  gint x = 0, y = 0, width = 320, height = 240;
+  GstVulkanWindow *window = GST_VULKAN_WINDOW (window_xcb);
+  gint x = 0, y = 0;
+  guint width = 320, height = 240;
 
-  display_xcb =
-      GST_VULKAN_DISPLAY_XCB (GST_VULKAN_WINDOW (window_xcb)->display);
+  display_xcb = GST_VULKAN_DISPLAY_XCB (window->display);
   connection = GST_VULKAN_DISPLAY_XCB_CONNECTION (display_xcb);
   root_window = GST_VULKAN_DISPLAY_XCB_ROOT_WINDOW (display_xcb);
   screen = GST_VULKAN_DISPLAY_XCB_SCREEN (display_xcb);
+
+  gst_vulkan_window_get_surface_dimensions (window, &width, &height);
+  if (width == 0 || width > G_MAXUINT16 || height == 0 || height > G_MAXUINT16) {
+    width = 320;
+    height = 240;
+  }
 
   window_xcb->win_id = xcb_generate_id (connection);
 
@@ -257,7 +260,12 @@ gst_vulkan_window_xcb_create_window (GstVulkanWindowXCB * window_xcb)
 
   init_keyboard (window_xcb);
 
-  gst_vulkan_window_xcb_show (GST_VULKAN_WINDOW (window_xcb));
+  /* Seed the base surface dimensions before mapping.  This uses the public
+   * API and therefore emits ::resize, which handlers connected before open
+   * can observe. */
+  gst_vulkan_window_resize (window, width, height);
+
+  gst_vulkan_window_xcb_show (window);
 
   return TRUE;
 }
@@ -385,6 +393,24 @@ gst_vulkan_window_xcb_close (GstVulkanWindow * window)
   GST_VULKAN_WINDOW_CLASS (parent_class)->close (window);
 }
 
+static void
+apply_window_resize (GstVulkanWindowXCB * window_xcb, gint width, gint height)
+{
+  GstVulkanWindow *window = GST_VULKAN_WINDOW (window_xcb);
+  guint old_width, old_height;
+
+  if (width <= 0 || height <= 0)
+    return;
+
+  gst_vulkan_window_get_surface_dimensions (window, &old_width, &old_height);
+  if (old_width == (guint) width && old_height == (guint) height)
+    return;
+
+  GST_DEBUG_OBJECT (window_xcb, "resizing window to %ix%i", width, height);
+  gst_vulkan_window_resize (window, width, height);
+  gst_vulkan_window_redraw (window);
+}
+
 G_GNUC_INTERNAL
     gboolean
 gst_vulkan_window_xcb_handle_event (GstVulkanWindowXCB * window_xcb,
@@ -423,12 +449,11 @@ gst_vulkan_window_xcb_handle_event (GstVulkanWindowXCB * window_xcb,
       break;
     }
     case XCB_CONFIGURE_NOTIFY:{
-      xcb_configure_notify_event_t *configure_event;
+      xcb_configure_notify_event_t *configure_event =
+          (xcb_configure_notify_event_t *) event;
 
-      configure_event = (xcb_configure_notify_event_t *) event;
-
-      gst_vulkan_window_resize (GST_VULKAN_WINDOW (window_xcb),
-          configure_event->width, configure_event->height);
+      apply_window_resize (window_xcb, configure_event->width,
+          configure_event->height);
       break;
     }
     case XCB_EXPOSE:{
