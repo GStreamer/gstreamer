@@ -524,6 +524,18 @@ void GstQt6QuickRenderer::stopAfterGL ()
 {
     GST_DEBUG ("%p stop QOpenGLContext curent: %p stored: %p", this,
         QOpenGLContext::currentContext(), m_sharedRenderData->m_context);
+    /* Run pending Qt events (e.g. a queued QQmlAnimationTimer::stopTimer) on
+     * this (GL) thread *before* the shared render data and the thread's TLS
+     * are torn down. This lets any QML animation timer unregister from the
+     * QUnifiedTimer while it is still alive, avoiding the use-after-free in
+     * QUnifiedTimer::stopAnimationTimer at thread exit (Qt couples this to
+     * the ordering of thread_local QUnifiedTimer vs QThreadStorage
+     * QQmlAnimationTimer destruction). */
+    {
+        QEventLoop loop;
+        if (loop.processEvents())
+            GST_LOG ("%p pending QEvents processed", this);
+    }
     /* Our QRhi (see initializeGstGL()): released after the render control
      * and the window that used it are gone, and before its fallback surface
      * may be. Qt Quick does not own it, so unlike its own QRhi, invalidating
