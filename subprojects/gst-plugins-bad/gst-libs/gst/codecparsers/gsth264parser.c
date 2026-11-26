@@ -1588,7 +1588,13 @@ gst_h264_parser_identify_nalu (GstH264NalParser * nalparser,
     off2--;
 
   nalu->size = off2;
-  if (nalu->size < 2)
+  /* Other than the end of sequence and end of stream NAL units, which were
+   * handled above and consist only of their header, a NAL unit must contain
+   * at least one byte of payload after its header. That header is four bytes
+   * long for prefix and slice extension NAL units and one byte for all
+   * others. Callers compute the payload size as nalu->size -
+   * nalu->header_bytes, and that would underflow for a shorter NAL unit. */
+  if (nalu->size <= nalu->header_bytes)
     return GST_H264_PARSER_BROKEN_DATA;
 
   GST_DEBUG ("Complete nal found. Off: %d, Size: %d", nalu->offset, nalu->size);
