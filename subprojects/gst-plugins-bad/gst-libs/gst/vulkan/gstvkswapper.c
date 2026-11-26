@@ -583,6 +583,14 @@ _trash_notify_destroy_swapchain (GstVulkanDevice * device, gpointer user_data)
 }
 
 static void
+_trash_add (GstVulkanTrashList * trash_list, GstVulkanFence * fence,
+    GstVulkanTrashNotify notify, gpointer data)
+{
+  gst_vulkan_trash_list_add (trash_list,
+      gst_vulkan_trash_list_acquire (trash_list, fence, notify, data));
+}
+
+static void
 _retire_swapchain (GstVulkanSwapper * swapper)
 {
   GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
@@ -636,9 +644,8 @@ _gc_retired_swapchains (GstVulkanSwapper * swapper)
     _remove_signaled_fences (data->fences);
     if (!data->fences->len) {
       if (data->present_fence) {
-        gst_vulkan_trash_list_add (priv->trash_list,
-            gst_vulkan_trash_list_acquire (priv->trash_list,
-                data->present_fence, _trash_notify_destroy_swapchain, data));
+        _trash_add (priv->trash_list, data->present_fence,
+            _trash_notify_destroy_swapchain, data);
         destroy = TRUE;
       } else if (!data->presented) {
         /* No image was ever presented from this swapchain, so there is no
@@ -676,10 +683,8 @@ _swapchain_image_acquired (GstVulkanSwapper * swapper, guint32 index,
   /* A rendering fence does not cover the presentation engine's semaphore
    * wait. Only release the previous present semaphore after reacquisition. */
   if (priv->present_semaphores[index]) {
-    gst_vulkan_trash_list_add (priv->trash_list,
-        gst_vulkan_trash_list_acquire (priv->trash_list, fence,
-            gst_vulkan_trash_mini_object_unref,
-            (GstMiniObject *) priv->present_semaphores[index]));
+    _trash_add (priv->trash_list, fence, gst_vulkan_trash_mini_object_unref,
+        priv->present_semaphores[index]);
     priv->present_semaphores[index] = NULL;
   }
 }
@@ -724,18 +729,10 @@ gst_vulkan_swapper_finalize (GObject * object)
   _clear_swap_chain_images (swapper);
   _retire_swapchain (swapper);
 
-  for (GList * l = priv->retired_swapchains; l; l = l->next) {
-    struct _SwapchainDestroyData *data = l->data;
-
-    /* Acquisitions are not queue submissions, so wait for them explicitly. */
-    for (guint i = 0; i < data->fences->len; i++) {
-      GstVulkanFence *fence = g_ptr_array_index (data->fences, i);
-      if (!gst_vulkan_fence_is_signaled (fence))
-        vkWaitForFences (swapper->device->device, 1,
-            &fence->fence, VK_TRUE, G_MAXUINT64);
-    }
-    _trash_notify_destroy_swapchain (swapper->device, data);
-  }
+  /* The trash list wait covered every swapchain fence, including the
+   * acquisitions, which are not queue submissions. */
+  for (GList * l = priv->retired_swapchains; l; l = l->next)
+    _trash_notify_destroy_swapchain (swapper->device, l->data);
   g_list_free (priv->retired_swapchains);
   g_ptr_array_unref (priv->swap_chain_fences);
 
@@ -952,6 +949,7 @@ _allocate_swapchain (GstVulkanSwapper * swapper, GstCaps * caps,
   VkColorSpaceKHR color_space;
   VkImage *swap_chain_images = NULL;
   VkSwapchainKHR new_swap_chain = VK_NULL_HANDLE;
+  VkSwapchainCreateInfoKHR swap_chain_info;
   GstVulkanImageMemory **images = NULL;
   GstVulkanBarrierState *barriers;
   GstVulkanHandle **semaphores = NULL;
@@ -1078,40 +1076,33 @@ _allocate_swapchain (GstVulkanSwapper * swapper, GstCaps * caps,
     return FALSE;
   }
 
-  {
-    VkSwapchainCreateInfoKHR swap_chain_info = { 0, };
+  /* *INDENT-OFF* */
+  swap_chain_info = (VkSwapchainCreateInfoKHR) {
+    .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
+    .pNext = NULL,
+    .surface = priv->surface,
+    .minImageCount = n_images_wanted,
+    .imageFormat = format,
+    .imageColorSpace = color_space,
+    .imageExtent = swapchain_dims,
+    .imageArrayLayers = 1,
+    .imageUsage = usage,
+    .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
+    .queueFamilyIndexCount = 0,
+    .pQueueFamilyIndices = NULL,
+    .preTransform = preTransform,
+    .presentMode = present_mode,
+    .compositeAlpha = alpha_flags,
+    .clipped = TRUE,
+    .oldSwapchain = old_swap_chain
+  };
+  /* *INDENT-ON* */
 
-    /* *INDENT-OFF* */
-    swap_chain_info = (VkSwapchainCreateInfoKHR) {
-        .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
-        .pNext = NULL,
-        .surface = priv->surface,
-        .minImageCount = n_images_wanted,
-        .imageFormat = format,
-        .imageColorSpace = color_space,
-        .imageExtent = swapchain_dims,
-        .imageArrayLayers = 1,
-        .imageUsage = usage,
-        .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        .queueFamilyIndexCount = 0,
-        .pQueueFamilyIndices = NULL,
-        .preTransform = preTransform,
-        .presentMode = present_mode,
-        .compositeAlpha = alpha_flags,
-        .clipped = TRUE,
-        .oldSwapchain = old_swap_chain
-    };
-    /* *INDENT-ON* */
-
-    err =
-        priv->CreateSwapchainKHR (swapper->device->device,
-        &swap_chain_info, NULL, &new_swap_chain);
-    if (gst_vulkan_error_to_g_error (err, error, "vkCreateSwapchainKHR") < 0)
-      return FALSE;
-
-    /* _swapchain_resize retains the old swapchain until presentation and
-     * all outstanding acquisitions and rendering have completed. */
-  }
+  err =
+      priv->CreateSwapchainKHR (swapper->device->device,
+      &swap_chain_info, NULL, &new_swap_chain);
+  if (gst_vulkan_error_to_g_error (err, error, "vkCreateSwapchainKHR") < 0)
+    return FALSE;
 
   err =
       priv->GetSwapchainImagesKHR (swapper->device->device,
@@ -1498,10 +1489,9 @@ reacquire:
     g_ptr_array_add (priv->swap_chain_fences,
         gst_vulkan_fence_ref (acquire_fence));
     /* Even a suboptimal acquisition signals its semaphore asynchronously. */
-    gst_vulkan_trash_list_add (priv->trash_list,
-        gst_vulkan_trash_list_acquire (priv->trash_list, acquire_fence,
-            gst_vulkan_trash_mini_object_unref,
-            (GstMiniObject *) gst_vulkan_handle_ref (acquire_semaphore)));
+    _trash_add (priv->trash_list, acquire_fence,
+        gst_vulkan_trash_mini_object_unref,
+        (GstMiniObject *) gst_vulkan_handle_ref (acquire_semaphore));
     _swapchain_image_acquired (swapper, swap_idx, acquire_fence);
   }
   gst_vulkan_fence_unref (acquire_fence);
@@ -1534,10 +1524,9 @@ reacquire:
   gst_clear_vulkan_handle (&acquire_semaphore);
   render_fence = gst_vulkan_operation_get_last_fence (swapper->exec);
   g_ptr_array_add (priv->swap_chain_fences, render_fence);
-  gst_vulkan_trash_list_add (priv->trash_list,
-      gst_vulkan_trash_list_acquire (priv->trash_list, render_fence,
-          gst_vulkan_trash_mini_object_unref,
-          (GstMiniObject *) gst_buffer_ref (buffer)));
+  _trash_add (priv->trash_list, render_fence,
+      gst_vulkan_trash_mini_object_unref,
+      (GstMiniObject *) gst_buffer_ref (buffer));
 
   /* Retain the semaphore until this image is acquired again, or until the
    * retired swapchain's presentation has completed. */
@@ -1579,8 +1568,6 @@ reacquire:
   } else if (gst_vulkan_error_to_g_error (err, error, "vkQueuePresentKHR") < 0) {
     goto error;
   }
-
-  _gc_retired_swapchains (swapper);
 
   return TRUE;
 
