@@ -1382,7 +1382,9 @@ _on_window_resize (GstVulkanWindow * window, guint width, guint height,
   GError *error = NULL;
 
   RENDER_LOCK (swapper);
-  if (priv->any_current_extent) {
+  /* Fixed-extent surfaces can only be recreated after caps have been
+   * negotiated; resizes emitted before that must not allocate a swapchain. */
+  if (priv->any_current_extent || priv->caps) {
     if (!_swapchain_resize (swapper, &error))
       GST_ERROR_OBJECT (swapper, "Failed to resize swapchain: %s",
           error->message);
