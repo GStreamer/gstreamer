@@ -3195,10 +3195,11 @@ gst_h264_parse_create_pic_timing_sei (GstH264Parse * h264parse,
     return NULL;
   }
 
-  if (h264parse->align != GST_H264_PARSE_ALIGN_NAL && sei_end < 0) {
-    GST_ELEMENT_WARNING (h264parse, STREAM, NOT_IMPLEMENTED, (NULL),
-        ("timecode update was requested but end of pic_timing SEI not found"));
-  }
+  /* The end position is recorded from the start of the NAL that follows the
+   * SEI. An SEI that is the last NAL of the access unit has no such NAL, and
+   * the access unit then ends with the SEI itself. */
+  if (h264parse->align != GST_H264_PARSE_ALIGN_NAL && sei_end < 0)
+    sei_end = (gint) gst_buffer_get_size (buffer);
 
   g_assert (h264parse->sei_pic_struct <=
       GST_H264_SEI_PIC_STRUCT_FRAME_TRIPLING);
