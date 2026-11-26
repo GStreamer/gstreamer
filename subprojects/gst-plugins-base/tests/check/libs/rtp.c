@@ -1308,6 +1308,50 @@ GST_START_TEST (test_rtcp_buffer_xr)
 
 GST_END_TEST;
 
+GST_START_TEST (test_rtcp_buffer_xr_block_bounds)
+{
+  GstBuffer *buffer;
+  GstRTCPPacket packet;
+  GstRTCPBuffer rtcp = GST_RTCP_BUFFER_INIT;
+  /* first block claims 3 words but only 2 are in the packet */
+  guint8 rtcp_pkt_first[] = {
+    0x80, 0xCF, 0x00, 0x04,     /* Type XR, length = 4 */
+    0x97, 0x6d, 0x21, 0x6a,
+    0x05, 0x00, 0x00, 0x03,     /* DLRR, length = 3 */
+    0x97, 0x6d, 0x21, 0x6a,
+    0x00, 0x00, 0x00, 0x01,
+  };
+  /* second block claims 0xffff words but only 1 is in the packet */
+  guint8 rtcp_pkt_next[] = {
+    0x80, 0xCF, 0x00, 0x06,     /* Type XR, length = 6 */
+    0x97, 0x6d, 0x21, 0x6a,
+    0x04, 0x00, 0x00, 0x02,     /* RRT, length = 2 */
+    0x01, 0x23, 0x45, 0x67,
+    0x89, 0xab, 0xcd, 0xef,
+    0x01, 0x00, 0xff, 0xff,     /* Loss RLE, length = 0xffff */
+    0x97, 0x6d, 0x21, 0x6a,
+  };
+
+  buffer = gst_buffer_new_memdup (rtcp_pkt_first, sizeof (rtcp_pkt_first));
+  fail_unless (gst_rtcp_buffer_map (buffer, GST_MAP_READ, &rtcp));
+  fail_unless (gst_rtcp_buffer_get_first_packet (&rtcp, &packet));
+  fail_if (gst_rtcp_packet_xr_first_rb (&packet));
+  gst_rtcp_buffer_unmap (&rtcp);
+  gst_buffer_unref (buffer);
+
+  buffer = gst_buffer_new_memdup (rtcp_pkt_next, sizeof (rtcp_pkt_next));
+  fail_unless (gst_rtcp_buffer_map (buffer, GST_MAP_READ, &rtcp));
+  fail_unless (gst_rtcp_buffer_get_first_packet (&rtcp, &packet));
+  fail_unless (gst_rtcp_packet_xr_first_rb (&packet));
+  fail_unless (gst_rtcp_packet_xr_get_block_type (&packet) ==
+      GST_RTCP_XR_TYPE_RRT);
+  fail_if (gst_rtcp_packet_xr_next_rb (&packet));
+  gst_rtcp_buffer_unmap (&rtcp);
+  gst_buffer_unref (buffer);
+}
+
+GST_END_TEST;
+
 GST_START_TEST (test_rtcp_buffer_xr_rle)
 {
   GstBuffer *buffer;
@@ -1395,6 +1439,8 @@ GST_START_TEST (test_rtcp_buffer_xr_rle)
       GST_RTCP_XR_TYPE_LRLE);
   fail_if (gst_rtcp_packet_xr_get_rle_info (&packet, &ssrc, &thining,
           &begin_seq, &end_seq, &chunk_count));
+  /* get_rle_nth_chunk on the same too-short block must fail cleanly */
+  fail_if (gst_rtcp_packet_xr_get_rle_nth_chunk (&packet, 0, &chunk));
   gst_rtcp_buffer_unmap (&rtcp);
   gst_buffer_unref (buffer);
 }
@@ -1424,6 +1470,16 @@ GST_START_TEST (test_rtcp_buffer_xr_prt)
     0x03, 0x00, 0x00, 0x02,     /* Packet Receipt Times, No thining, length = 2 (but should be 4) */
     0x97, 0x6d, 0x21, 0x6a,     /* SSRC of source */
     0x00, 0x01, 0x00, 0x03,
+  };
+  /* block length = 3 stores a single receipt time (seq 1), but end_seq
+   * claims seqs 1..3 */
+  guint8 rtcp_pkt_seq_oob[] = {
+    0x80, 0xCF, 0x00, 0x05,     /* Type XR, length = 5 */
+    0x97, 0x6d, 0x21, 0x6a,
+    0x03, 0x00, 0x00, 0x03,     /* Packet Receipt Times, No thining, length = 3 */
+    0x97, 0x6d, 0x21, 0x6a,     /* SSRC of source */
+    0x00, 0x01, 0x00, 0x04,     /* begin_seq = 1, end_seq = 4 (only seq 1 fits) */
+    0x59, 0xf9, 0xdd, 0x7e,     /* receipt time for seq 1 */
   };
   buffer = gst_buffer_new_wrapped_full (GST_MEMORY_FLAG_READONLY,
       rtcp_pkt, sizeof (rtcp_pkt), 0, sizeof (rtcp_pkt), NULL, NULL);
@@ -1457,6 +1513,30 @@ GST_START_TEST (test_rtcp_buffer_xr_prt)
 
   fail_if (gst_rtcp_packet_xr_get_prt_info (&packet, &ssrc, &thining,
           &begin_seq, &end_seq));
+  /* get_prt_by_seq on the same too-short block must fail cleanly */
+  fail_if (gst_rtcp_packet_xr_get_prt_by_seq (&packet, 1, &receipt_time));
+  gst_rtcp_buffer_unmap (&rtcp);
+  gst_buffer_unref (buffer);
+
+  /* end_seq claims more receipt times than the block carries: an in-range seq
+   * reads, a seq past the block data is rejected even though it is < end_seq */
+  buffer = gst_buffer_new_wrapped_full (GST_MEMORY_FLAG_READONLY,
+      rtcp_pkt_seq_oob, sizeof (rtcp_pkt_seq_oob), 0,
+      sizeof (rtcp_pkt_seq_oob), NULL, NULL);
+  gst_rtcp_buffer_map (buffer, GST_MAP_READ, &rtcp);
+
+  fail_unless (gst_rtcp_buffer_get_first_packet (&rtcp, &packet));
+
+  fail_unless (gst_rtcp_packet_xr_first_rb (&packet));
+  fail_unless (gst_rtcp_packet_xr_get_block_type (&packet) ==
+      GST_RTCP_XR_TYPE_PRT);
+
+  fail_unless (gst_rtcp_packet_xr_get_prt_info (&packet, &ssrc, &thining,
+          &begin_seq, &end_seq));
+  fail_unless (gst_rtcp_packet_xr_get_prt_by_seq (&packet, 1, &receipt_time));
+  fail_unless_equals_int_hex (receipt_time, 0x59f9dd7eL);
+  fail_if (gst_rtcp_packet_xr_get_prt_by_seq (&packet, 2, &receipt_time));
+  fail_if (gst_rtcp_packet_xr_get_prt_by_seq (&packet, 3, &receipt_time));
   gst_rtcp_buffer_unmap (&rtcp);
   gst_buffer_unref (buffer);
 
@@ -1562,6 +1642,39 @@ GST_START_TEST (test_rtcp_buffer_xr_dlrr)
 
   gst_rtcp_buffer_unmap (&rtcp);
   gst_buffer_unref (buffer);
+
+  /* block length = 4 is not a whole number of 3-word sub-blocks: sub-block 0
+   * fits, sub-block 1 starts inside the block but runs past it */
+  {
+    guint8 rtcp_pkt_partial[] = {
+      0x80, 0xCF, 0x00, 0x06,   /* Type XR, length = 6 */
+      0x97, 0x6d, 0x21, 0x6a,
+      0x05, 0x00, 0x00, 0x04,   /* DLRR, length = 4 */
+      0x11, 0x11, 0x11, 0x11,   /* sub-block 0: ssrc */
+      0x22, 0x22, 0x22, 0x22,   /* last_rr */
+      0x33, 0x33, 0x33, 0x33,   /* delay */
+      0x44, 0x44, 0x44, 0x44,   /* stray 4th word */
+    };
+
+    buffer = gst_buffer_new_wrapped_full (GST_MEMORY_FLAG_READONLY,
+        rtcp_pkt_partial, sizeof (rtcp_pkt_partial), 0,
+        sizeof (rtcp_pkt_partial), NULL, NULL);
+    gst_rtcp_buffer_map (buffer, GST_MAP_READ, &rtcp);
+
+    fail_unless (gst_rtcp_buffer_get_first_packet (&rtcp, &packet));
+    fail_unless (gst_rtcp_packet_xr_first_rb (&packet));
+    fail_unless (gst_rtcp_packet_xr_get_block_type (&packet) ==
+        GST_RTCP_XR_TYPE_DLRR);
+
+    fail_unless (gst_rtcp_packet_xr_get_dlrr_block (&packet, 0, &ssrc, &last_rr,
+            &delay));
+    /* sub-block 1 would read past the block */
+    fail_if (gst_rtcp_packet_xr_get_dlrr_block (&packet, 1, &ssrc, &last_rr,
+            &delay));
+
+    gst_rtcp_buffer_unmap (&rtcp);
+    gst_buffer_unref (buffer);
+  }
 }
 
 GST_END_TEST;
@@ -3098,6 +3211,7 @@ rtp_suite (void)
   tcase_add_test (tc_chain, test_rtcp_buffer_profile_specific_extension);
   tcase_add_test (tc_chain, test_rtcp_buffer_app);
   tcase_add_test (tc_chain, test_rtcp_buffer_xr);
+  tcase_add_test (tc_chain, test_rtcp_buffer_xr_block_bounds);
   tcase_add_test (tc_chain, test_rtcp_buffer_xr_rle);
   tcase_add_test (tc_chain, test_rtcp_buffer_xr_prt);
   tcase_add_test (tc_chain, test_rtcp_buffer_xr_rrt);

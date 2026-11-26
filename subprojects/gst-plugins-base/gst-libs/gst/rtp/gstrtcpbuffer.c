@@ -2724,6 +2724,18 @@ gst_rtcp_packet_xr_get_ssrc (GstRTCPPacket * packet)
   return ssrc;
 }
 
+/* Check that the XR block at @offset (header plus block length words) is
+ * inside the packet */
+static gboolean
+xr_block_fits (GstRTCPPacket * packet, guint offset)
+{
+  guint len = (packet->length + 1) * 4;
+  guint8 *data = packet->rtcp->map.data + packet->offset + offset;
+
+  return offset + 4 <= len &&
+      offset + (GST_READ_UINT16_BE (data + 2) + 1) * 4 <= len;
+}
+
 /**
  * gst_rtcp_packet_xr_first_rb:
  * @packet: a valid XR #GstRTCPPacket
@@ -2737,28 +2749,18 @@ gst_rtcp_packet_xr_get_ssrc (GstRTCPPacket * packet)
 gboolean
 gst_rtcp_packet_xr_first_rb (GstRTCPPacket * packet)
 {
-  guint16 block_len;
-  guint offset, len;
-
   g_return_val_if_fail (packet != NULL, FALSE);
   g_return_val_if_fail (packet->type == GST_RTCP_TYPE_XR, FALSE);
-
-  if (packet->length < 2)
-    return FALSE;
+  g_return_val_if_fail (packet->rtcp != NULL, FALSE);
+  g_return_val_if_fail (packet->rtcp->map.flags & GST_MAP_READ, FALSE);
 
   /* skip header + ssrc */
-  packet->item_offset = 8;
-
-  /* Validate the block's length */
-  block_len = gst_rtcp_packet_xr_get_block_length (packet);
-  offset = 8 + (block_len * 1) + 4;
-
-  len = packet->length << 2;
-
-  if (offset >= len) {
+  if (!xr_block_fits (packet, 8)) {
     packet->item_offset = 0;
     return FALSE;
   }
+
+  packet->item_offset = 8;
 
   return TRUE;
 }
@@ -2778,7 +2780,6 @@ gst_rtcp_packet_xr_next_rb (GstRTCPPacket * packet)
 {
   guint16 block_len;
   guint offset;
-  guint len;
 
   g_return_val_if_fail (packet != NULL, FALSE);
   g_return_val_if_fail (packet->type == GST_RTCP_TYPE_XR, FALSE);
@@ -2791,9 +2792,7 @@ gst_rtcp_packet_xr_next_rb (GstRTCPPacket * packet)
   offset += (block_len + 1) * 4;
 
   /* don't overrun */
-  len = (packet->length << 2);
-
-  if (offset >= len)
+  if (!xr_block_fits (packet, offset))
     return FALSE;
 
   packet->item_offset = offset;
@@ -2962,7 +2961,7 @@ gst_rtcp_packet_xr_get_rle_nth_chunk (GstRTCPPacket * packet,
 
   if (!gst_rtcp_packet_xr_get_rle_info (packet, NULL, NULL, NULL, NULL,
           &chunk_count))
-    g_return_val_if_reached (FALSE);
+    return FALSE;
 
   if (nth >= chunk_count)
     return FALSE;
@@ -3050,14 +3049,22 @@ gboolean
 gst_rtcp_packet_xr_get_prt_by_seq (GstRTCPPacket * packet,
     guint16 seq, guint32 * receipt_time)
 {
-  guint16 begin_seq, end_seq;
+  guint16 begin_seq, end_seq, block_len;
   guint8 *data;
 
   if (!gst_rtcp_packet_xr_get_prt_info (packet, NULL, NULL, &begin_seq,
           &end_seq))
-    g_return_val_if_reached (FALSE);
+    return FALSE;
 
   if (seq >= end_seq || seq < begin_seq)
+    return FALSE;
+
+  /* the receipt time array holds (block_len - 2) entries (block_len words
+   * minus the ssrc and begin/end-seq words); reject a seq the block does not
+   * actually carry, even when end_seq claims it. block_len is >= 3 here, so
+   * block_len - 2 does not underflow */
+  block_len = gst_rtcp_packet_xr_get_block_length (packet);
+  if (seq - begin_seq >= block_len - 2)
     return FALSE;
 
   data = packet->rtcp->map.data;
@@ -3133,7 +3140,8 @@ gst_rtcp_packet_xr_get_dlrr_block (GstRTCPPacket * packet,
 
   block_len = gst_rtcp_packet_xr_get_block_length (packet);
 
-  if (nth * 3 >= block_len)
+  /* each DLRR sub-block is 3 words; require the whole sub-block to fit */
+  if (nth * 3 + 3 > block_len)
     return FALSE;
 
   data = packet->rtcp->map.data;
