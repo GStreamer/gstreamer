@@ -637,8 +637,8 @@ _gc_retired_swapchains (GstVulkanSwapper * swapper)
     if (!data->fences->len) {
       if (data->present_fence) {
         gst_vulkan_trash_list_add (priv->trash_list,
-            gst_vulkan_trash_new (data->present_fence,
-                _trash_notify_destroy_swapchain, data));
+            gst_vulkan_trash_list_acquire (priv->trash_list,
+                data->present_fence, _trash_notify_destroy_swapchain, data));
         destroy = TRUE;
       } else if (!data->presented) {
         /* No image was ever presented from this swapchain, so there is no
@@ -677,7 +677,8 @@ _swapchain_image_acquired (GstVulkanSwapper * swapper, guint32 index,
    * wait. Only release the previous present semaphore after reacquisition. */
   if (priv->present_semaphores[index]) {
     gst_vulkan_trash_list_add (priv->trash_list,
-        gst_vulkan_trash_new_mini_object_unref (fence,
+        gst_vulkan_trash_list_acquire (priv->trash_list, fence,
+            gst_vulkan_trash_mini_object_unref,
             (GstMiniObject *) priv->present_semaphores[index]));
     priv->present_semaphores[index] = NULL;
   }
@@ -1498,7 +1499,8 @@ reacquire:
         gst_vulkan_fence_ref (acquire_fence));
     /* Even a suboptimal acquisition signals its semaphore asynchronously. */
     gst_vulkan_trash_list_add (priv->trash_list,
-        gst_vulkan_trash_new_mini_object_unref (acquire_fence,
+        gst_vulkan_trash_list_acquire (priv->trash_list, acquire_fence,
+            gst_vulkan_trash_mini_object_unref,
             (GstMiniObject *) gst_vulkan_handle_ref (acquire_semaphore)));
     _swapchain_image_acquired (swapper, swap_idx, acquire_fence);
   }
@@ -1533,7 +1535,8 @@ reacquire:
   render_fence = gst_vulkan_operation_get_last_fence (swapper->exec);
   g_ptr_array_add (priv->swap_chain_fences, render_fence);
   gst_vulkan_trash_list_add (priv->trash_list,
-      gst_vulkan_trash_new_mini_object_unref (render_fence,
+      gst_vulkan_trash_list_acquire (priv->trash_list, render_fence,
+          gst_vulkan_trash_mini_object_unref,
           (GstMiniObject *) gst_buffer_ref (buffer)));
 
   /* Retain the semaphore until this image is acquired again, or until the
