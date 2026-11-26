@@ -557,6 +557,7 @@ struct _SwapchainDestroyData
   guint32 n_images;
   GPtrArray *fences;
   GstVulkanFence *present_fence;
+  gboolean presented;
 };
 
 static void
@@ -597,6 +598,7 @@ _retire_swapchain (GstVulkanSwapper * swapper)
   data->present_semaphores = priv->present_semaphores;
   data->n_images = priv->n_swap_chain_images;
   data->fences = priv->swap_chain_fences;
+  data->presented = priv->first_presented_image != G_MAXUINT32;
   priv->retired_swapchains = g_list_prepend (priv->retired_swapchains, data);
 
   priv->swap_chain = VK_NULL_HANDLE;
@@ -629,15 +631,25 @@ _gc_retired_swapchains (GstVulkanSwapper * swapper)
   while (l) {
     struct _SwapchainDestroyData *data = l->data;
     GList *next = l->next;
+    gboolean destroy = FALSE;
 
     _remove_signaled_fences (data->fences);
-    if (!data->fences->len && data->present_fence) {
-      gst_vulkan_trash_list_add (priv->trash_list,
-          gst_vulkan_trash_new (data->present_fence,
-              _trash_notify_destroy_swapchain, data));
+    if (!data->fences->len) {
+      if (data->present_fence) {
+        gst_vulkan_trash_list_add (priv->trash_list,
+            gst_vulkan_trash_new (data->present_fence,
+                _trash_notify_destroy_swapchain, data));
+        destroy = TRUE;
+      } else if (!data->presented) {
+        /* No image was ever presented from this swapchain, so there is no
+         * presentation engine reference to wait for. */
+        _trash_notify_destroy_swapchain (swapper->device, data);
+        destroy = TRUE;
+      }
+    }
+    if (destroy)
       priv->retired_swapchains =
           g_list_delete_link (priv->retired_swapchains, l);
-    }
     l = next;
   }
   gst_vulkan_trash_list_gc (priv->trash_list);
@@ -1172,7 +1184,13 @@ _swapchain_resize (GstVulkanSwapper * swapper, GError ** error)
   old_swap_chain = priv->swap_chain;
   _retire_swapchain (swapper);
 
-  return _allocate_swapchain (swapper, priv->caps, old_swap_chain, error);
+  if (!_allocate_swapchain (swapper, priv->caps, old_swap_chain, error))
+    return FALSE;
+
+  /* Free swapchains that were retired without ever presenting. */
+  _gc_retired_swapchains (swapper);
+
+  return TRUE;
 }
 
 
