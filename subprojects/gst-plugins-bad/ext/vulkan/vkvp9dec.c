@@ -255,37 +255,32 @@ _query_context (GstVulkanVp9Decoder * self, GstQuery * query,
 static gboolean
 gst_vulkan_vp9_decoder_src_query (GstVideoDecoder * decoder, GstQuery * query)
 {
-  gboolean ret = FALSE;
-
   switch (GST_QUERY_TYPE (query)) {
     case GST_QUERY_CONTEXT:
-      ret = _query_context (GST_VULKAN_VP9_DECODER (decoder), query,
-          GST_PAD_SINK);
+      if (_query_context (GST_VULKAN_VP9_DECODER (decoder), query,
+              GST_PAD_SINK))
+        return TRUE;
       break;
     default:
-      ret = GST_VIDEO_DECODER_CLASS (parent_class)->src_query (decoder, query);
       break;
   }
 
-  return ret;
+  return GST_VIDEO_DECODER_CLASS (parent_class)->src_query (decoder, query);
 }
 
 static gboolean
 gst_vulkan_vp9_decoder_sink_query (GstVideoDecoder * decoder, GstQuery * query)
 {
-  gboolean ret = FALSE;
-
   switch (GST_QUERY_TYPE (query)) {
     case GST_QUERY_CONTEXT:
-      ret = _query_context (GST_VULKAN_VP9_DECODER (decoder), query,
-          GST_PAD_SRC);
+      if (_query_context (GST_VULKAN_VP9_DECODER (decoder), query, GST_PAD_SRC))
+        return TRUE;
       break;
     default:
-      ret = GST_VIDEO_DECODER_CLASS (parent_class)->sink_query (decoder, query);
       break;
   }
 
-  return ret;
+  return GST_VIDEO_DECODER_CLASS (parent_class)->sink_query (decoder, query);
 }
 
 static gboolean
