@@ -829,7 +829,8 @@ rtp_twcc_manager_recv_packet (RTPTWCCManager * twcc, RTPPacketInfo * pinfo)
     twcc->packet_count_no_marker++;
 
   /* are we sending on an interval, or based on marker bit */
-  if (GST_CLOCK_TIME_IS_VALID (twcc->feedback_interval)) {
+  if (GST_CLOCK_TIME_IS_VALID (twcc->feedback_interval) &&
+      twcc->feedback_interval >= RTP_TWCC_MIN_FEEDBACK_INTERVAL) {
     if (!GST_CLOCK_TIME_IS_VALID (twcc->next_feedback_send_time))
       twcc->next_feedback_send_time =
           pinfo->running_time + twcc->feedback_interval;

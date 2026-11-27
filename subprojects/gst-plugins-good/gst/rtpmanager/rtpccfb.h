@@ -26,6 +26,8 @@
 G_DECLARE_FINAL_TYPE (RTPCCFBManager, rtp_ccfb_manager, RTP, CCFB_MANAGER, GObject)
 #define RTP_TYPE_CCFB_MANAGER (rtp_ccfb_manager_get_type())
 
+#define RTP_CCFB_MIN_FEEDBACK_INTERVAL (1 * GST_MSECOND)
+
 typedef struct
 {
   guint32 ssrc;

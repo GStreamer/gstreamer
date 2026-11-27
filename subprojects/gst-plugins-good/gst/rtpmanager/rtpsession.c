@@ -655,7 +655,8 @@ rtp_session_class_init (RTPSessionClass * klass)
       g_param_spec_uint64 ("twcc-feedback-interval",
       "TWCC Feedback Interval",
       "The interval to send TWCC reports on",
-      0, G_MAXUINT64, DEFAULT_TWCC_FEEDBACK_INTERVAL,
+      RTP_TWCC_MIN_FEEDBACK_INTERVAL, G_MAXUINT64,
+      DEFAULT_TWCC_FEEDBACK_INTERVAL,
       G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
   /**
@@ -751,7 +752,8 @@ rtp_session_class_init (RTPSessionClass * klass)
       g_param_spec_uint64 ("ccfb-feedback-interval",
       "CCFB Feedback Interval",
       "The interval to send CCFB reports on",
-      0, G_MAXUINT64, DEFAULT_CCFB_FEEDBACK_INTERVAL,
+      RTP_CCFB_MIN_FEEDBACK_INTERVAL, G_MAXUINT64,
+      DEFAULT_CCFB_FEEDBACK_INTERVAL,
       G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_CONSTRUCT);
 
   g_object_class_install_properties (gobject_class, PROP_LAST, properties);
