@@ -33,7 +33,6 @@ typedef enum _SwitchType
   SWITCH_TRUE = 1
 } SwitchType;
 
-static guint audio_buffer_count, video_buffer_count;
 static SwitchType switch_after_2s;
 static GstVideoTimeCode *target_tc;
 static GstVideoTimeCode *end_tc;
@@ -96,7 +95,6 @@ output_achain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
 
   last_audio_timestamp = timestamp + duration;
 
-  audio_buffer_count++;
   gst_buffer_unref (buffer);
   return GST_FLOW_OK;
 }
@@ -113,7 +111,6 @@ output_vchain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
 
   last_video_timestamp = timestamp + GST_BUFFER_DURATION (buffer);
 
-  video_buffer_count++;
   gst_buffer_unref (buffer);
   return GST_FLOW_OK;
 }
@@ -212,9 +209,6 @@ test_avwait_generic (void)
   GstBus *bus;
   ElementPadAndSwitchType *e;
   PadAndBoolean *pb;
-
-  audio_buffer_count = 0;
-  video_buffer_count = 0;
 
   avwait = gst_element_factory_make ("avwait", NULL);
   fail_unless (avwait != NULL);

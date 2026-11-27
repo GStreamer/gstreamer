@@ -193,8 +193,6 @@ capture_timing_stats_div (CaptureTimingStats * stats, gint div)
  */
 static GstElement *camerabin = NULL;
 static GstElement *viewfinder_sink = NULL;
-static gulong camera_probe_id = 0;
-static gulong viewfinder_probe_id = 0;
 static GMainLoop *loop = NULL;
 
 /* commandline options */
@@ -369,8 +367,7 @@ sync_bus_callback (GstBus * bus, GstMessage * message, gpointer data)
             /* set up probe to check when the viewfinder gets data */
             GstPad *pad = gst_element_get_static_pad (viewfinder_sink, "sink");
 
-            viewfinder_probe_id =
-                gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER,
+            gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER,
                 viewfinder_get_timestamp_probe, NULL, NULL);
 
             gst_object_unref (pad);
@@ -939,7 +936,7 @@ run_pipeline (gpointer user_data)
     GstPad *pad;
 
     pad = gst_element_get_static_pad (video_source, "imgsrc");
-    camera_probe_id = gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER,
+    gst_pad_add_probe (pad, GST_PAD_PROBE_TYPE_BUFFER,
         camera_src_get_timestamp_probe, NULL, NULL);
 
     gst_object_unref (pad);

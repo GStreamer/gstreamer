@@ -52,7 +52,6 @@ GstStaticPadTemplate srctemplate = GST_STATIC_PAD_TEMPLATE ("src",
     GST_STATIC_CAPS (SRC_CAPS_TMPL));
 
 static const gchar *ctx_suite;
-static gboolean ctx_codec_data;
 
 /* Extract from standard ITU stream VPS_A_4.bit. */
 static const guint8 h266_vps[] = {
@@ -1868,7 +1867,6 @@ main (int argc, char **argv)
   ctx_discard = 0;
   /* no timing info to parse */
   ctx_no_metadata = TRUE;
-  ctx_codec_data = FALSE;
 
   ctx_suite = "h266parse_to_bs_au";
   s = h266parse_suite ();

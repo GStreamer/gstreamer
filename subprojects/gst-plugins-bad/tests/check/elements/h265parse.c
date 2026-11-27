@@ -231,7 +231,6 @@ static const guint8 h265_128x128_slice_2_idr_n_lp[] = {
 };
 
 static const gchar *ctx_suite;
-static gboolean ctx_codec_data;
 
 /* A single access unit comprising of VPS, SPS, PPS and IDR frame */
 static gboolean
@@ -2085,7 +2084,6 @@ main (int argc, char **argv)
   ctx_discard = 0;
   /* no timing info to parse */
   ctx_no_metadata = TRUE;
-  ctx_codec_data = FALSE;
 
   ctx_suite = "h265parse_to_bs_au";
   s = h265parse_suite ();

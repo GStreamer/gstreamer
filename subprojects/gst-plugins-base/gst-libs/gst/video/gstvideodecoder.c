@@ -482,10 +482,6 @@ struct _GstVideoDecoderPrivate
 static GstElementClass *parent_class = NULL;
 static gint private_offset = 0;
 
-/* cached quark to avoid contention on the global quark table lock */
-#define META_TAG_VIDEO meta_tag_video_quark
-static GQuark meta_tag_video_quark;
-
 static void gst_video_decoder_class_init (GstVideoDecoderClass * klass);
 static void gst_video_decoder_init (GstVideoDecoder * dec,
     GstVideoDecoderClass * klass);
@@ -768,8 +764,6 @@ gst_video_decoder_class_init (GstVideoDecoderClass * klass)
           "Post ERROR message if no valid frames were produced before EOS (FALSE: Post a WARNING message instead)",
           DEFAULT_ERROR_NO_VALID_FRAMES,
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
-
-  meta_tag_video_quark = g_quark_from_static_string (GST_META_TAG_VIDEO_STR);
 }
 
 static void

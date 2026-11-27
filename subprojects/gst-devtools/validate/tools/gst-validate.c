@@ -48,8 +48,6 @@ static GstElement *pipeline;
 static gboolean is_testfile;
 static gboolean buffering = FALSE;
 
-static gboolean is_live = FALSE;
-
 #ifdef G_OS_UNIX
 static gboolean
 intr_handler (gpointer user_data)
@@ -168,7 +166,6 @@ bus_callback (GstBus * bus, GstMessage * message, gpointer data)
 
       /* no state management needed for live pipelines */
       if (mode == GST_BUFFERING_LIVE) {
-        is_live = TRUE;
         break;
       }
 
@@ -584,7 +581,6 @@ real_main (int argc, gchar ** argv)
         goto exit;
       case GST_STATE_CHANGE_NO_PREROLL:
         gst_validate_printf (NULL, "Pipeline is live.\n");
-        is_live = TRUE;
         break;
       case GST_STATE_CHANGE_ASYNC:
         gst_validate_printf (NULL, "Prerolling...\r");
