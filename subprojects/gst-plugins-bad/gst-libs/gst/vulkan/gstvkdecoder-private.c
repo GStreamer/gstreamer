@@ -707,6 +707,18 @@ again:
   GstVulkanBarrierState *barriers =
       gst_vulkan_operation_get_barriers (priv->exec);
 
+  /* The bitstream buffer is written by the host, so make the host writes
+   * visible to the video decode stage. */
+  GstVulkanBufferMemory *input_mem = (GstVulkanBufferMemory *) mem;
+
+  gst_vulkan_barrier_state_update_buffer_barrier (barriers, input_mem,
+      VK_PIPELINE_STAGE_2_HOST_BIT_KHR, VK_ACCESS_2_HOST_WRITE_BIT_KHR, NULL);
+  if (!gst_vulkan_barrier_state_add_buffer_barrier (barriers, input_mem,
+          VK_PIPELINE_STAGE_2_HOST_BIT_KHR,
+          VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR,
+          VK_ACCESS_2_VIDEO_DECODE_READ_BIT_KHR, NULL))
+    goto reset_and_error;
+
   if (!gst_vulkan_operation_add_dependency_frame (priv->exec, pic->out,
           VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR,
           VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR)) {
