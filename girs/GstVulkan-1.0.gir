@@ -8320,7 +8320,16 @@ image without the video usage flags. The image data is copied with
 `vkCmdCopyImage` after the pending work signalled on the timeline semaphore
 of the source image, and gst_memory_copy() waits for the copy to complete.
 The copy keeps the external memory handle types of the source image and the
-export handle types of its timeline semaphore.</doc>
+export handle types of its timeline semaphore.
+
+Producers that publish images after Vulkan Video operations are expected to
+add a synchronization handoff that removes the video access flags
+(`VK_ACCESS_2_VIDEO_DECODE_*_BIT_KHR` and
+`VK_ACCESS_2_VIDEO_ENCODE_*_BIT_KHR`) before exposing the image downstream,
+so the rest of the system does not have to deal with them. This is done by
+transitioning the image to a non-video stage, typically with
+gst_vulkan_operation_add_frame_barrier(). Third-party producers of Vulkan
+images should follow the same contract.</doc>
     </docsection>
     <docsection name="vkimageview">
       <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkimageview.c">#GstVulkanImageView is a wrapper around a `VkImageView` mostly for

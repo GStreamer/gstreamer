@@ -43,6 +43,15 @@
  * of the source image, and gst_memory_copy() waits for the copy to complete.
  * The copy keeps the external memory handle types of the source image and the
  * export handle types of its timeline semaphore.
+ *
+ * Producers that publish images after Vulkan Video operations are expected to
+ * add a synchronization handoff that removes the video access flags
+ * (`VK_ACCESS_2_VIDEO_DECODE_*_BIT_KHR` and
+ * `VK_ACCESS_2_VIDEO_ENCODE_*_BIT_KHR`) before exposing the image downstream,
+ * so the rest of the system does not have to deal with them. This is done by
+ * transitioning the image to a non-video stage, typically with
+ * gst_vulkan_operation_add_frame_barrier(). Third-party producers of Vulkan
+ * images should follow the same contract.
  */
 
 #define GST_CAT_DEFUALT GST_CAT_VULKAN_IMAGE_MEMORY
@@ -534,51 +543,6 @@ _fill_copy_regions (GstVulkanImageMemory * mem, VkImageCopy * regions)
   return n_planes;
 }
 
-static gboolean
-_drop_video_access (GstVulkanBarrierState * barriers,
-    GstVulkanImageMemory * mem)
-{
-  GstVulkanBarrierImageInfo before = { 0, }, after = { 0, };
-  guint64 video_access = 0;
-  gboolean ret;
-
-#if defined(VK_KHR_synchronization2)
-#if defined(VK_KHR_video_decode_queue)
-  video_access |= VK_ACCESS_2_VIDEO_DECODE_READ_BIT_KHR
-      | VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR;
-#endif
-#if defined(VK_KHR_video_encode_queue)
-  video_access |= VK_ACCESS_2_VIDEO_ENCODE_READ_BIT_KHR
-      | VK_ACCESS_2_VIDEO_ENCODE_WRITE_BIT_KHR;
-#endif
-#endif
-
-  gst_vulkan_image_memory_lock (mem);
-  gst_vulkan_image_memory_peek_barrier_unlocked (mem, &before);
-  gst_vulkan_image_memory_unlock (mem);
-
-  if (!(before.parent.access_flags & video_access)) {
-    gst_vulkan_barrier_image_info_clear (&before);
-    return TRUE;
-  }
-
-  gst_vulkan_barrier_state_update_image_barrier (barriers, mem,
-      before.parent.pipeline_stages,
-      before.parent.access_flags & ~video_access, before.image_layout,
-      before.parent.queue);
-
-  gst_vulkan_image_memory_lock (mem);
-  gst_vulkan_image_memory_peek_barrier_unlocked (mem, &after);
-  gst_vulkan_image_memory_unlock (mem);
-
-  ret = gst_vulkan_barrier_image_info_is_equal (&before, &after);
-
-  gst_vulkan_barrier_image_info_clear (&before);
-  gst_vulkan_barrier_image_info_clear (&after);
-
-  return ret;
-}
-
 static GstMemory *
 _vk_image_mem_copy (GstVulkanImageMemory * src, gssize offset, gssize size)
 {
@@ -711,12 +675,6 @@ again:
   }
 
   barriers = gst_vulkan_operation_get_barriers (exec);
-  if (!_drop_video_access (barriers, src)) {
-    GST_CAT_DEBUG (GST_CAT_VULKAN_IMAGE_MEMORY, "image memory %p: barrier "
-        "state changed while dropping the video access, retrying", src);
-    gst_vulkan_operation_reset (exec);
-    goto again;
-  }
   if (!gst_vulkan_barrier_state_add_image_barrier (barriers, src,
           VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
           VK_ACCESS_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,

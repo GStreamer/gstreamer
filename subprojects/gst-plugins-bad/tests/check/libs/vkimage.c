@@ -792,61 +792,6 @@ GST_START_TEST (test_image_copy_after_write)
 
 GST_END_TEST;
 
-#if defined(VK_KHR_synchronization2) && defined(VK_KHR_video_decode_queue)
-GST_START_TEST (test_image_copy_video_access)
-{
-  GstVulkanBarrierImageInfo old_info = { 0, }, new_info = { 0, };
-  GstVulkanImageMemory *img;
-  GstVulkanOperation *exec;
-  GstVulkanQueue *queue;
-  GstMemory *mem, *copy, *staging;
-
-  mem = create_copy_image (&nv12_format, 64, 32,
-      VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
-      | VK_IMAGE_USAGE_SAMPLED_BIT);
-  img = (GstVulkanImageMemory *) mem;
-
-  queue = gst_vulkan_device_select_queue (device, VK_QUEUE_GRAPHICS_BIT);
-  fail_unless (queue);
-  exec = new_operation (queue);
-  staging = upload_image (exec, &nv12_format, mem, 41);
-  fail_unless (gst_vulkan_operation_wait (exec));
-
-  gst_vulkan_image_memory_lock (img);
-  gst_vulkan_image_memory_peek_barrier_unlocked (img, &old_info);
-  gst_vulkan_barrier_image_info_copy_into (&old_info, &new_info);
-  new_info.parent.access_flags = VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR;
-  fail_unless (gst_vulkan_image_memory_compare_exchange_barrier_unlocked (img,
-          &old_info, &new_info));
-  gst_vulkan_image_memory_unlock (img);
-  gst_vulkan_barrier_image_info_clear (&old_info);
-  gst_vulkan_barrier_image_info_clear (&new_info);
-
-  copy = gst_memory_copy (mem, 0, -1);
-  fail_unless (copy);
-  check_image_copy (mem, copy);
-
-  gst_vulkan_image_memory_lock (img);
-  gst_vulkan_image_memory_peek_barrier_unlocked (img, &old_info);
-  gst_vulkan_image_memory_unlock (img);
-  fail_unless_equals_int (old_info.image_layout,
-      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-  fail_unless_equals_int (old_info.parent.access_flags,
-      VK_ACCESS_TRANSFER_READ_BIT);
-  gst_vulkan_barrier_image_info_clear (&old_info);
-
-  check_image (&nv12_format, copy, 41);
-
-  gst_object_unref (exec);
-  gst_object_unref (queue);
-  gst_memory_unref (staging);
-  gst_memory_unref (copy);
-  gst_memory_unref (mem);
-}
-
-GST_END_TEST;
-#endif
-
 GST_START_TEST (test_image_buffer_copy_deep)
 {
   GstVulkanOperation *exec;
@@ -1005,9 +950,6 @@ vkimage_suite (void)
     tcase_add_test (tc_basic, test_image_copy_rgba);
     tcase_add_test (tc_basic, test_image_copy_nv12);
     tcase_add_test (tc_basic, test_image_copy_after_write);
-#if defined(VK_KHR_synchronization2) && defined(VK_KHR_video_decode_queue)
-    tcase_add_test (tc_basic, test_image_copy_video_access);
-#endif
     tcase_add_test (tc_basic, test_image_buffer_copy_deep);
     tcase_add_test (tc_basic, test_image_copy_exportable);
     tcase_add_test (tc_basic, test_image_copy_unsupported);
