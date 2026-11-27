@@ -438,6 +438,12 @@ rtp_ccfb_manager_recv_packet (RTPCCFBManager * ccfb, RTPPacketInfo * pinfo)
 
   if (GST_CLOCK_TIME_IS_VALID (ccfb->feedback_interval) &&
       ccfb->feedback_interval >= RTP_CCFB_MIN_FEEDBACK_INTERVAL) {
+    if (!GST_CLOCK_TIME_IS_VALID (pinfo->running_time)) {
+      GST_LOG
+          ("RTP packet without running time. Skipping interval-based feedback");
+      goto out;
+    }
+
     if (!GST_CLOCK_TIME_IS_VALID (ccfb->next_feedback_send_time)) {
       ccfb->next_feedback_send_time =
           pinfo->running_time + ccfb->feedback_interval;
@@ -459,6 +465,7 @@ rtp_ccfb_manager_recv_packet (RTPCCFBManager * ccfb, RTPPacketInfo * pinfo)
     send_feedback = TRUE;
   }
 
+out:
   return send_feedback;
 }
 
