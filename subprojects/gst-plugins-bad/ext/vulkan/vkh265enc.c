@@ -2856,37 +2856,33 @@ _query_context (GstVulkanH265Encoder * self, GstQuery * query,
 static gboolean
 gst_vulkan_h265_encoder_src_query (GstVideoEncoder * encoder, GstQuery * query)
 {
-  gboolean ret = FALSE;
-
   switch (GST_QUERY_TYPE (query)) {
     case GST_QUERY_CONTEXT:
-      ret = _query_context (GST_VULKAN_H265_ENCODER (encoder), query,
-          GST_PAD_SINK);
+      if (_query_context (GST_VULKAN_H265_ENCODER (encoder), query,
+              GST_PAD_SINK))
+        return TRUE;
       break;
     default:
-      ret = GST_VIDEO_ENCODER_CLASS (parent_class)->src_query (encoder, query);
       break;
   }
 
-  return ret;
+  return GST_VIDEO_ENCODER_CLASS (parent_class)->src_query (encoder, query);
 }
 
 static gboolean
 gst_vulkan_h265_encoder_sink_query (GstVideoEncoder * encoder, GstQuery * query)
 {
-  gboolean ret = FALSE;
-
   switch (GST_QUERY_TYPE (query)) {
     case GST_QUERY_CONTEXT:
-      ret = _query_context (GST_VULKAN_H265_ENCODER (encoder), query,
-          GST_PAD_SRC);
+      if (_query_context (GST_VULKAN_H265_ENCODER (encoder), query,
+              GST_PAD_SRC))
+        return TRUE;
       break;
     default:
-      ret = GST_VIDEO_ENCODER_CLASS (parent_class)->sink_query (encoder, query);
       break;
   }
 
-  return ret;
+  return GST_VIDEO_ENCODER_CLASS (parent_class)->sink_query (encoder, query);
 }
 
 static gboolean
