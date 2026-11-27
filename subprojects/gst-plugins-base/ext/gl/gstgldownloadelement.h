@@ -53,6 +53,7 @@ struct _GstGLDownloadElement
 
   GstGlDownloadMode mode;
   gboolean try_dmabuf_exports;
+  gboolean export_linear_only;
   GstAllocator * dmabuf_allocator;
   GstBufferPool * foreign_dmabuf_pool;
   GstCaps * foreign_dmabuf_caps;
