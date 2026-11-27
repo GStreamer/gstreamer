@@ -275,6 +275,8 @@ encode_frame (GstVulkanEncoder * enc, GstVulkanH264EncodeFrame * frame,
 
   fail_unless (gst_vulkan_encoder_encode (enc, &in_info, picture, ref_pics_num,
           ref_pics));
+
+  assert_no_video_access (picture->in_buffer);
 }
 
 static void

@@ -1339,6 +1339,18 @@ again:
    * Vulkan Video Context, as established by vkCmdBeginVideoCodingKHR. */
   priv->vk.CmdEndVideoCoding (cmd_buf->cmd, &end_coding);
 
+  /* Release the video access of the input picture as consumers outside of
+   * the encoder do not use video stages. */
+  if (!gst_vulkan_operation_add_frame_barrier (priv->exec, pic->in_buffer,
+          VK_PIPELINE_STAGE_2_VIDEO_ENCODE_BIT_KHR,
+          VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+          VK_ACCESS_2_MEMORY_READ_BIT, VK_IMAGE_LAYOUT_VIDEO_ENCODE_SRC_KHR,
+          NULL))
+    goto reset_and_error;
+
+  if (!gst_vulkan_barrier_state_pipeline_barrier (barriers, cmd_buf, 0))
+    goto reset_and_error;
+
   if (!gst_vulkan_operation_end (priv->exec, &err)) {
     if (g_error_matches (err, GST_VULKAN_ERROR, VK_ERROR_OUT_OF_DATE_KHR)) {
       GST_DEBUG_OBJECT (self, "Detected a synchronisation hazard, retrying");
