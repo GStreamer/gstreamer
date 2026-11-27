@@ -166,6 +166,13 @@ run_target('release',
   depends: [gstreamer_doc]
 )
 
+install_local_cmd = [find_program('scripts/install-doc-local.py'),
+                     gstreamer_doc.full_path() / 'devhelp' / 'books' / 'GStreamer']
+run_target('install-local',
+  command: install_local_cmd,
+  depends: gstreamer_doc
+)
+
 meson.add_dist_script('scripts/gen-changelog.py', meson.project_name(), '1.28.0', meson.project_version())
 
 # dist common files from monorepo root

@@ -297,6 +297,10 @@ $ meson compile -C builddir gst-doc
 NOTE: To visualize the documentation, `devhelp` can be run inside the development
 environment (see below).
 
+Alternatively, `meson compile -C builddir gst-doc-install-local` installs the
+devhelp book into `~/.local/share/devhelp/books/GStreamer` so it can be browsed
+with the system `devhelp`.
+
 ## Development environment
 
 ### Development environment target

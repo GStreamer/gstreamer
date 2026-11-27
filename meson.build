@@ -346,13 +346,30 @@ configure_file(
              documented_projects]
 )
 
+doc_built = false
 if documented_projects != ''
   gst_doc = subproject('gst-docs', required: get_option('doc').enabled())
   if gst_doc.found()
+    doc_built = true
     gst_doc_target = gst_doc.get_variable('gstreamer_doc')
     alias_target('gst-doc', gst_doc_target)
+    # alias_target() to a subproject run_target generates a broken ninja rule
+    run_target('gst-doc-install-local',
+      command: gst_doc.get_variable('install_local_cmd'),
+      depends: gst_doc_target)
   endif
   message('Gst docs subprojects: ' + documented_projects)
+endif
+
+if not doc_built
+  msg = '''
+  Documentation not built.
+
+  Make sure you have configured the build with -Ddoc=enabled.
+  '''
+  run_target('gst-doc-install-local',
+    command: [python3, '-c', f'print("""@msg@""");exit(1)'],
+  )
 endif
 
 all_plugins_paths = []
