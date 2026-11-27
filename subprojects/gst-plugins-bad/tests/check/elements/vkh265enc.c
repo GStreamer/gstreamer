@@ -27,21 +27,7 @@
 #include <gst/check/check.h>
 #include <gst/check/gstharness.h>
 
-static gboolean
-check_enc_available (void)
-{
-  gboolean ret = TRUE;
-  GstElement *encoder;
-
-  encoder = gst_element_factory_make ("vulkanh265enc", NULL);
-  if (!encoder) {
-    GST_WARNING ("vulkanh265enc is not available");
-    return FALSE;
-  }
-
-  gst_object_unref (encoder);
-  return ret;
-}
+#include "vkbase.c"
 
 GST_START_TEST (test_encode_single_frame)
 {
@@ -109,6 +95,22 @@ GST_START_TEST (test_encode_b_pyramid)
 
 GST_END_TEST;
 
+GST_START_TEST (test_queue_context_query_is_answered)
+{
+  vulkan_check_queue_context_query_answered ("vulkanh265enc",
+      VK_QUEUE_VIDEO_ENCODE_BIT_KHR);
+}
+
+GST_END_TEST;
+
+GST_START_TEST (test_unknown_context_query_is_forwarded)
+{
+  vulkan_check_context_query_forwarded ("vulkanh265enc",
+      VULKAN_TEST_UNKNOWN_CONTEXT_TYPE);
+}
+
+GST_END_TEST;
+
 static Suite *
 vkh265enc_suite (void)
 {
@@ -117,13 +119,15 @@ vkh265enc_suite (void)
 
   suite_add_tcase (s, tc_chain);
 
-  if (!check_enc_available ()) {
+  if (!vulkan_check_enc_available ("vulkanh265enc", NULL)) {
     GST_DEBUG ("Vulkan H.265 encoder not available, skipping tests");
     return s;
   }
 
   tcase_add_test (tc_chain, test_encode_single_frame);
   tcase_add_test (tc_chain, test_encode_b_pyramid);
+  tcase_add_test (tc_chain, test_queue_context_query_is_answered);
+  tcase_add_test (tc_chain, test_unknown_context_query_is_forwarded);
 
   return s;
 }

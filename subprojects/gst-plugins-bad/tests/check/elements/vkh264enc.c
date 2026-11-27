@@ -27,6 +27,8 @@
 #include <gst/check/check.h>
 #include <gst/check/gstharness.h>
 
+#include "vkbase.c"
+
 gboolean has_profile_main = FALSE;
 gboolean has_profile_constrained_baseline = FALSE;
 gboolean has_profile_constrained_high = FALSE;
@@ -47,39 +49,6 @@ check_for_profiles (const GValue * value)
     has_profile_constrained_high = TRUE;
     return;
   }
-}
-
-static gboolean
-check_enc_available (void)
-{
-  GstElement *encoder;
-
-  encoder = gst_element_factory_make ("vulkanh264enc", NULL);
-  if (!encoder) {
-    GST_WARNING ("vulkanh264enc is not available");
-    return FALSE;
-  }
-
-  GstPadTemplate *tmpl =
-      gst_element_class_get_pad_template (GST_ELEMENT_GET_CLASS (encoder),
-      "src");
-  GstCaps *caps = gst_pad_template_get_caps (tmpl);
-  const GstStructure *s = gst_caps_get_structure (caps, 0);
-  const GValue *profiles = gst_structure_get_value (s, "profile");
-  if (!profiles)
-    return FALSE;
-  if (G_VALUE_HOLDS_STRING (profiles))
-    check_for_profiles (profiles);
-  else if (GST_VALUE_HOLDS_LIST (profiles)) {
-    for (guint i = 0; i < gst_value_list_get_size (profiles); i++) {
-      const GValue *profile = gst_value_list_get_value (profiles, i);
-      check_for_profiles (profile);
-    }
-  }
-  gst_caps_unref (caps);
-
-  gst_object_unref (encoder);
-  return TRUE;
 }
 
 static inline GstHarness *
@@ -175,6 +144,22 @@ GST_START_TEST (test_encode_constrained_high)
 GST_END_TEST;
 
 
+GST_START_TEST (test_queue_context_query_is_answered)
+{
+  vulkan_check_queue_context_query_answered ("vulkanh264enc",
+      VK_QUEUE_VIDEO_ENCODE_BIT_KHR);
+}
+
+GST_END_TEST;
+
+GST_START_TEST (test_unknown_context_query_is_forwarded)
+{
+  vulkan_check_context_query_forwarded ("vulkanh264enc",
+      VULKAN_TEST_UNKNOWN_CONTEXT_TYPE);
+}
+
+GST_END_TEST;
+
 static Suite *
 vkh264enc_suite (void)
 {
@@ -183,10 +168,12 @@ vkh264enc_suite (void)
 
   suite_add_tcase (s, tc_chain);
 
-  if (check_enc_available ()) {
+  if (vulkan_check_enc_available ("vulkanh264enc", check_for_profiles)) {
     tcase_add_test (tc_chain, test_encode_main_single_frame);
     tcase_add_test (tc_chain, test_encode_constrained_baseline);
     tcase_add_test (tc_chain, test_encode_constrained_high);
+    tcase_add_test (tc_chain, test_queue_context_query_is_answered);
+    tcase_add_test (tc_chain, test_unknown_context_query_is_forwarded);
   }
 
   return s;
