@@ -1060,6 +1060,15 @@ gst_gl_download_element_transform_caps (GstBaseTransform * bt,
 
     tmp = _set_caps_features (context, sys_caps,
         GST_CAPS_FEATURE_MEMORY_GL_MEMORY);
+
+    /* External OES textures can neither be mapped nor exported, ask
+     * upstream for a 2D texture unless downstream asked for a target */
+    for (guint i = 0; i < gst_caps_get_size (tmp); i++) {
+      GstStructure *s = gst_caps_get_structure (tmp, i);
+      if (!gst_structure_has_field (s, "texture-target"))
+        gst_structure_set (s, "texture-target", G_TYPE_STRING,
+            GST_GL_TEXTURE_TARGET_2D_STR, NULL);
+    }
     tmp = gst_caps_merge (tmp, sys_caps);
   } else {
     GstCaps *newcaps;
