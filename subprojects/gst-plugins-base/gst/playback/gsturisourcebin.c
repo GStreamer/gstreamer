@@ -2172,9 +2172,14 @@ setup_parsebin_for_slot (ChildSrcPadInfo * info, GstPad * originating_pad)
   if (info->pre_parse_queue) {
     gst_element_sync_state_with_parent (info->pre_parse_queue);
   }
-  /* `parsebin` can be synchronized */
+  /* `parsebin` can be synchronized. Hold its state lock from the moment it is
+   * unlocked until it is synchronized: otherwise a state change of the bin
+   * running in between can activate it while the calling thread holds the
+   * stream lock that activation waits for (when called from have-type). */
+  GST_STATE_LOCK (info->demuxer);
   gst_element_set_locked_state (info->demuxer, FALSE);
   gst_element_sync_state_with_parent (info->demuxer);
+  GST_STATE_UNLOCK (info->demuxer);
   GST_URI_SOURCE_BIN_UNLOCK (urisrc);
   return TRUE;
 
