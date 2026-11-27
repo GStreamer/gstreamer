@@ -1867,10 +1867,16 @@ gst_wl_window_register_buffer (GstWlWindow * self, gpointer gstmem,
       wlbuffer, gstmem);
 
   g_rec_mutex_lock (&priv->buffers_mutex);
+
+  /* Protect against an already cached buffer, this occures during shutdown. */
+  if (!g_hash_table_contains (priv->buffers, gstmem)) {
+    gst_mini_object_weak_ref (GST_MINI_OBJECT (gstmem),
+        (GstMiniObjectNotify) gstmemory_disposed, self);
+  }
+
   gst_object_ref (wlbuffer);
   g_hash_table_replace (priv->buffers, gstmem, wlbuffer);
-  gst_mini_object_weak_ref (GST_MINI_OBJECT (gstmem),
-      (GstMiniObjectNotify) gstmemory_disposed, self);
+
   g_rec_mutex_unlock (&priv->buffers_mutex);
 }
 
