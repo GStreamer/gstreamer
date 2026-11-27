@@ -20552,6 +20552,20 @@
                         "type": "gdouble",
                         "writable": true
                     },
+                    "ccfb-feedback-interval": {
+                        "blurb": "The interval to send CCFB reports on",
+                        "conditionally-available": false,
+                        "construct": true,
+                        "construct-only": false,
+                        "controllable": false,
+                        "default": "100000000",
+                        "max": "18446744073709551615",
+                        "min": "1000000",
+                        "mutable": "null",
+                        "readable": true,
+                        "type": "guint64",
+                        "writable": true
+                    },
                     "disable-sr-timestamp": {
                         "blurb": "Whether sender reports should be timestamped",
                         "conditionally-available": false,
@@ -20889,7 +20903,7 @@
                         "controllable": false,
                         "default": "18446744073709551615",
                         "max": "18446744073709551615",
-                        "min": "0",
+                        "min": "1000000",
                         "mutable": "null",
                         "readable": true,
                         "type": "guint64",
