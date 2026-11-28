@@ -105,6 +105,7 @@ struct _GstVulkanH264Encoder
   /* sequence configuration */
   GstVulkanVideoProfile profile;
   StdVideoH264LevelIdc level;
+  guint level_max_bitrate;
   GstH264SPS sps;
   GstH264PPS pps;
   gsize coded_buffer_size;
@@ -480,8 +481,13 @@ static inline void
 _configure_rate_control (GstVulkanH264Encoder * self,
     GstVulkanVideoCapabilities * vk_caps)
 {
-  self->rc.bitrate =
-      CLAMP (self->rc.bitrate, 1, vk_caps->encoder.caps.maxBitrate / 1024);
+  guint max_bitrate = vk_caps->encoder.caps.maxBitrate / 1024;
+
+  if (self->level_max_bitrate > 0)
+    max_bitrate = MIN (max_bitrate, self->level_max_bitrate);
+
+  self->rc.bitrate = CLAMP (self->rc.bitrate, 1, max_bitrate);
+
   update_property_uint (self, &self->prop.bitrate, self->rc.bitrate,
       PROP_BITRATE);
 
@@ -494,9 +500,7 @@ _configure_rate_control (GstVulkanH264Encoder * self,
       /* by default max bitrate is 66% from vah264enc (target_percentage) */
       self->rc.max_bitrate = (guint)
           gst_util_uint64_scale_int (self->rc.bitrate, 100, 66);
-      self->rc.max_bitrate =
-          CLAMP (self->rc.max_bitrate, 1,
-          vk_caps->encoder.caps.maxBitrate / 1024);
+      self->rc.max_bitrate = CLAMP (self->rc.max_bitrate, 1, max_bitrate);
       break;
     default:
       break;
@@ -807,6 +811,14 @@ _build_profile (StdVideoH264ProfileIdc vk_profile,
   /* *INDENT-ON* */
 }
 
+static inline guint
+_h264_level_max_bitrate (GstH264Profile profile,
+    const GstH264LevelLimits * limits)
+{
+  return (guint) ((guint64) limits->max_br *
+      gst_h264_get_cpb_nal_factor (profile) / 1024);
+}
+
 static GstFlowReturn
 gst_vulkan_h264_encoder_new_sequence (GstH264Encoder * encoder,
     GstVideoCodecState * in_state, GstH264Profile profile,
@@ -864,6 +876,8 @@ gst_vulkan_h264_encoder_new_sequence (GstH264Encoder * encoder,
     return GST_FLOW_ERROR;
   }
 
+  const GstH264LevelLimits *level_limits = NULL;
+
   if (self->rc.bitrate == 0) {
     const GstH264LevelLimits *limits;
 
@@ -874,23 +888,20 @@ gst_vulkan_h264_encoder_new_sequence (GstH264Encoder * encoder,
     if (!limits)
       return GST_FLOW_ERROR;
 
-    self->rc.bitrate =
-        (limits->max_br / 1024) * (gst_h264_get_cpb_nal_factor (profile) /
-        1024);
+    self->rc.bitrate = _h264_level_max_bitrate (profile, limits);
   }
 
   if (*level == 0) {
-    const GstH264LevelLimits *limits;
     guint bitrate = (guint) MIN ((guint64) self->rc.bitrate * 1024, G_MAXUINT);
 
-    limits = gst_codec_utils_h264_get_level_limits (GST_VIDEO_INFO_WIDTH
+    level_limits = gst_codec_utils_h264_get_level_limits (GST_VIDEO_INFO_WIDTH
         (&in_state->info), GST_VIDEO_INFO_HEIGHT (&in_state->info),
         GST_VIDEO_INFO_FPS_N (&in_state->info), GST_VIDEO_INFO_FPS_D
         (&in_state->info), bitrate, dpb_size, (guint8) profile);
-    if (!limits)
+    if (!level_limits)
       return GST_FLOW_ERROR;
 
-    *level = limits->level_idc;
+    *level = level_limits->level_idc;
   }
 
   vk_max_level = vk_caps.encoder.codec.h264.maxLevelIdc;
@@ -901,6 +912,10 @@ gst_vulkan_h264_encoder_new_sequence (GstH264Encoder * encoder,
   }
 
   vk_max_level = gst_vulkan_h264_level_idc (*level);
+
+  self->level_max_bitrate = level_limits
+      ? _h264_level_max_bitrate (profile, level_limits) : 0;
+
   skip_start &= self->level == vk_max_level;
 
   /* update quality and rate control since they might changed */

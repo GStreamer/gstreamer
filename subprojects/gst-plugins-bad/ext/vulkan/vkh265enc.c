@@ -136,6 +136,7 @@ struct _GstVulkanH265Encoder
   /* sequence configuration */
   GstVulkanVideoProfile profile;
   StdVideoH265LevelIdc level_idc;
+  guint level_max_bitrate;
   VkVideoEncodeH265StdFlagBitsKHR std_syntax_flags;
   guint offset_alignment;
   GstH265VPS vps;
@@ -439,8 +440,13 @@ static inline void
 _configure_rate_control (GstVulkanH265Encoder * self,
     GstVulkanVideoCapabilities * vk_caps)
 {
-  self->rc.bitrate =
-      CLAMP (self->rc.bitrate, 1, vk_caps->encoder.caps.maxBitrate / 1024);
+  guint max_bitrate = vk_caps->encoder.caps.maxBitrate / 1024;
+
+  if (self->level_max_bitrate > 0)
+    max_bitrate = MIN (max_bitrate, self->level_max_bitrate);
+
+  self->rc.bitrate = CLAMP (self->rc.bitrate, 1, max_bitrate);
+
   update_property_uint (self, &self->prop.bitrate, self->rc.bitrate,
       PROP_BITRATE);
 
@@ -453,9 +459,7 @@ _configure_rate_control (GstVulkanH265Encoder * self,
       /* by default max bitrate is 66% from vah264enc (target_percentage) */
       self->rc.max_bitrate = (guint)
           gst_util_uint64_scale_int (self->rc.bitrate, 100, 66);
-      self->rc.max_bitrate =
-          CLAMP (self->rc.max_bitrate, 1,
-          vk_caps->encoder.caps.maxBitrate / 1024);
+      self->rc.max_bitrate = CLAMP (self->rc.max_bitrate, 1, max_bitrate);
       break;
     default:
       break;
@@ -1488,6 +1492,13 @@ _pick_level_desc (GstVulkanH265Encoder * self, GstH265ProfileTierLevel * ptl,
   return desc;
 }
 
+static inline guint
+_h265_tier_max_bitrate (const GstH265ProfileTierLevel * ptl,
+    const GstH265LevelDescriptor * desc)
+{
+  return ptl->tier_flag == 1 ? desc->max_br_tier_high : desc->max_br_tier_main;
+}
+
 static GstFlowReturn
 gst_vulkan_h265_encoder_new_sequence (GstH265Encoder * encoder,
     GstVideoCodecState * in_state, GstH265ProfileTierLevel * ptl)
@@ -1572,8 +1583,7 @@ gst_vulkan_h265_encoder_new_sequence (GstH265Encoder * encoder,
 
     _set_tier_flag (ptl, 0, desc);
 
-    self->rc.bitrate = (ptl->tier_flag == 1)
-        ? desc->max_br_tier_high / 1024 : desc->max_br_tier_main / 1024;
+    self->rc.bitrate = _h265_tier_max_bitrate (ptl, desc);
   }
 
   if (ptl->level_idc == 0) {
@@ -1635,6 +1645,16 @@ gst_vulkan_h265_encoder_new_sequence (GstH265Encoder * encoder,
       return GST_FLOW_ERROR;
     }
   }
+
+  /* Clamp both live and auto-calculated bitrates to the signaled level's
+   * maximum, keeping the signaled level valid. */
+  {
+    const GstH265LevelDescriptor *desc =
+        gst_h265_get_level_descriptor_by_idc (ptl->level_idc);
+
+    self->level_max_bitrate = desc ? _h265_tier_max_bitrate (ptl, desc) : 0;
+  }
+
   skip_start &= self->level_idc == vk_max_level;
 
   /* update quality and rate control since they might changed */
