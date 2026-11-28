@@ -168,6 +168,7 @@ struct _GstVulkanH265Encoder
   gboolean update_props;
 
   gboolean rc_dirty;
+  gboolean qp_bounds_dirty;
 
   struct
   {
@@ -2685,18 +2686,25 @@ update_properties_unlocked (GstVulkanH265Encoder * self)
 {
   gboolean update_props = self->update_props;
   gboolean rc_dirty = self->rc_dirty;
+  gboolean qp_bounds_dirty = self->qp_bounds_dirty;
 
   if (!update_props && !rc_dirty)
     return;
 
   self->update_props = FALSE;
   self->rc_dirty = FALSE;
+  self->qp_bounds_dirty = FALSE;
 
   GST_OBJECT_UNLOCK (self);
-  if (rc_dirty && _update_live_rate_control (self))
-    gst_vulkan_encoder_request_rate_control_update (self->encoder);
+  /* The rate control mode and the per-frame QP values must be refreshed
+   * before _configure_rate_control(), which depends on the resulting mode. */
   if (update_props)
     _reset_rc_props (self, NULL);
+  if ((rc_dirty && _update_live_rate_control (self)) ||
+      (qp_bounds_dirty
+          && self->rc.ratecontrol >
+          VK_VIDEO_ENCODE_RATE_CONTROL_MODE_DISABLED_BIT_KHR))
+    gst_vulkan_encoder_request_rate_control_update (self->encoder);
   GST_OBJECT_LOCK (self);
 }
 
@@ -3175,10 +3183,12 @@ gst_vulkan_h265_encoder_set_property (GObject * object, guint property_id,
     case PROP_MAX_QP:
       self->prop.max_qp = g_value_get_uint (value);
       self->update_props = TRUE;
+      self->qp_bounds_dirty = TRUE;
       break;
     case PROP_MIN_QP:
       self->prop.min_qp = g_value_get_uint (value);
       self->update_props = TRUE;
+      self->qp_bounds_dirty = TRUE;
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
