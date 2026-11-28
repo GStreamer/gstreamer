@@ -3165,6 +3165,10 @@ gst_vulkan_h265_encoder_set_property (GObject * object, guint property_id,
       reconfigure = TRUE;
       break;
     case PROP_RATECONTROL:
+      /* The H.265 PPS carries rate-control dependent fields
+       * (init_qp_minus26 and cu_qp_delta_enabled_flag), which are set in
+       * _fill_pps() only when the video session parameters are created.
+       * Keep the reconfiguration path to refresh them. */
       self->prop.ratecontrol = g_value_get_enum (value);
       reconfigure = TRUE;
       break;
