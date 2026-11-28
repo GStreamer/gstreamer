@@ -2274,7 +2274,13 @@ gst_vulkan_h264_encoder_set_property (GObject * object, guint property_id,
       break;
     case PROP_RATECONTROL:
       self->prop.ratecontrol = g_value_get_enum (value);
-      reconfigure = TRUE;
+      self->update_props = TRUE;
+      /* Recompute the rate control bitrate and buffer values for the new
+       * mode, and send them with a rate-control-only update. The automatic
+       * bitrate (0) still requires the reconfiguration path. */
+      self->rc_dirty = TRUE;
+      if (self->prop.bitrate == 0)
+        reconfigure = TRUE;
       break;
     case PROP_QP_I:
       self->prop.qp_i = g_value_get_uint (value);
