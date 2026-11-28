@@ -307,6 +307,9 @@ const GstH265LevelDescriptor *
                                                               int tile_cols,
                                                               int max_dec_frame_buffering);
 
+const GstH265LevelDescriptor *
+                     gst_h265_get_level_descriptor_by_idc    (GstH265Level level_idc);
+
 gsize                gst_h265_calculate_coded_size           (const GstH265SPS * sps,
                                                               guint num_slices);
 

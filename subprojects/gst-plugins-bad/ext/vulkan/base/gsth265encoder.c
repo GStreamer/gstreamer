@@ -4497,6 +4497,26 @@ gst_h265_get_level_descriptor (const GstH265ProfileTierLevel * ptl,
   return NULL;
 }
 
+/**
+ * gst_h265_get_level_descriptor_by_idc:
+ * @level_idc: a #GstH265Level
+ *
+ * Returns: the #GstH265LevelDescriptor for @level_idc, or %NULL if the level
+ *   is unknown.
+ *
+ * Since: 1.30
+ */
+const GstH265LevelDescriptor *
+gst_h265_get_level_descriptor_by_idc (GstH265Level level_idc)
+{
+  for (guint i = 0; i < G_N_ELEMENTS (_h265_levels); i++) {
+    if (_h265_levels[i].level_idc == level_idc)
+      return &_h265_levels[i];
+  }
+
+  return NULL;
+}
+
 /* Maximum sizes for common headers (in bits) */
 #define GST_H265_MAX_PROFILE_TIER_LEVEL_SIZE 684
 #define GST_H265_MAX_VPS_HDR_SIZE 13781
@@ -4520,7 +4540,6 @@ gsize
 gst_h265_calculate_coded_size (const GstH265SPS * sps, guint num_slices)
 {
   gsize codedbuf_size = 0;
-  guint i;
 
   g_return_val_if_fail (sps && num_slices >= 1, 0);
 
@@ -4542,13 +4561,10 @@ gst_h265_calculate_coded_size (const GstH265SPS * sps, guint num_slices)
       g_assert_not_reached ();
   }
 
-  for (i = 0; i < G_N_ELEMENTS (_h265_levels); i++) {
-    const GstH265LevelDescriptor *level = &_h265_levels[i];
-    if (level->level_idc == sps->profile_tier_level.level_idc)
-      break;
-  }
+  const GstH265LevelDescriptor *level =
+      gst_h265_get_level_descriptor_by_idc (sps->profile_tier_level.level_idc);
 
-  if (i == G_N_ELEMENTS (_h265_levels)) {
+  if (!level) {
     GST_ERROR ("Invalid level IDC %d", sps->profile_tier_level.level_idc);
     return 0;
   }
@@ -4556,9 +4572,8 @@ gst_h265_calculate_coded_size (const GstH265SPS * sps, guint num_slices)
   /* overflow chances are very low */
   codedbuf_size = gst_util_uint64_scale (codedbuf_size,
       8 + sps->bit_depth_luma_minus8, 8);
-  g_assert (_h265_levels[i].min_cr_main >= 2);
-  codedbuf_size =
-      codedbuf_size / (_h265_levels[i].min_cr_main / 2 /* for safety */ );
+  g_assert (level->min_cr_main >= 2);
+  codedbuf_size = codedbuf_size / (level->min_cr_main / 2 /* for safety */ );
 
   /* FIXME: Using only a rough approximation for bitstream headers.
    * Not taken into account: ScalingList, RefPicListModification,
