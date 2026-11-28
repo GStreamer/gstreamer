@@ -133,6 +133,8 @@ struct _GstVulkanH264Encoder
 
   gboolean update_props;
 
+  gboolean rc_dirty;
+
   struct
   {
     guint bitrate;
@@ -532,6 +534,34 @@ _configure_rate_control (GstVulkanH264Encoder * self,
         GST_TAG_MERGE_REPLACE);
     gst_tag_list_unref (tags);
   }
+}
+
+static gboolean
+_update_live_rate_control (GstVulkanH264Encoder * self)
+{
+  GstVulkanVideoCapabilities vk_caps;
+  guint bitrate;
+
+  if (!gst_vulkan_encoder_is_started (self->encoder))
+    return FALSE;
+
+  GST_OBJECT_LOCK (self);
+  bitrate = self->prop.bitrate;
+  if (bitrate != 0)
+    self->rc.bitrate = bitrate;
+  GST_OBJECT_UNLOCK (self);
+
+  /* The auto-calculated bitrate needs a level and session parameters
+   * recalculation, which is done by the reconfiguration path. */
+  if (bitrate == 0)
+    return FALSE;
+
+  if (!gst_vulkan_encoder_caps (self->encoder, &vk_caps))
+    return FALSE;
+
+  _configure_rate_control (self, &vk_caps);
+
+  return TRUE;
 }
 
 static gboolean
@@ -1791,14 +1821,21 @@ _gst_slice_type_2_vk_pic_type (GstH26XGOP * frame)
 static void
 update_properties_unlocked (GstVulkanH264Encoder * self)
 {
-  if (!self->update_props)
+  gboolean update_props = self->update_props;
+  gboolean rc_dirty = self->rc_dirty;
+
+  if (!update_props && !rc_dirty)
     return;
 
-  GST_OBJECT_UNLOCK (self);
-  _reset_rc_props (self, NULL);
-  GST_OBJECT_LOCK (self);
-
   self->update_props = FALSE;
+  self->rc_dirty = FALSE;
+
+  GST_OBJECT_UNLOCK (self);
+  if (rc_dirty && _update_live_rate_control (self))
+    gst_vulkan_encoder_request_rate_control_update (self->encoder);
+  if (update_props)
+    _reset_rc_props (self, NULL);
+  GST_OBJECT_LOCK (self);
 }
 
 static GstFlowReturn
@@ -2208,8 +2245,17 @@ gst_vulkan_h264_encoder_set_property (GObject * object, guint property_id,
   GST_OBJECT_LOCK (self);
   switch (property_id) {
     case PROP_BITRATE:
-      self->prop.bitrate = g_value_get_uint (value);
-      reconfigure = TRUE;
+    {
+      guint bitrate = g_value_get_uint (value);
+
+      if (self->prop.bitrate == bitrate)
+        break;
+
+      self->prop.bitrate = bitrate;
+      self->rc_dirty = TRUE;
+      if (bitrate == 0)
+        reconfigure = TRUE;
+    }
       break;
     case PROP_AUD:
       self->prop.aud = g_value_get_boolean (value);
