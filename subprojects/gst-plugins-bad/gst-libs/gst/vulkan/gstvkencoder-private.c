@@ -58,6 +58,13 @@ struct _GstVulkanEncoderPrivate
   gboolean started;
   gboolean session_reset;
 
+  /* Rate control state currently configured in the video session. It is
+   * sent to the driver either through the reset control command or through a
+   * rate-control-only control command. */
+  gboolean rc_update;
+  VkVideoEncodeRateControlInfoKHR active_rc_info;
+  VkVideoEncodeRateControlLayerInfoKHR active_rc_layer;
+
   gboolean layered_dpb;
   GstBufferPool *dpb_pool;
   GstBuffer *layered_buffer;
@@ -460,8 +467,31 @@ gst_vulkan_encoder_stop (GstVulkanEncoder * self)
   gst_clear_object (&priv->exec);
 
   priv->started = FALSE;
+  priv->rc_update = FALSE;
 
   return TRUE;
+}
+
+/**
+ * gst_vulkan_encoder_request_rate_control_update:
+ * @self: a #GstVulkanEncoder
+ *
+ * Requests the current rate control configuration to be sent to the driver
+ * with a rate-control-only vkCmdControlVideoCodingKHR() on the next frame.
+ *
+ * This does not reset the video session, so it does not invalidate the DPB
+ * or force an IDR.
+ */
+void
+gst_vulkan_encoder_request_rate_control_update (GstVulkanEncoder * self)
+{
+  GstVulkanEncoderPrivate *priv;
+
+  g_return_if_fail (GST_IS_VULKAN_ENCODER (self));
+
+  priv = gst_vulkan_encoder_get_instance_private (self);
+
+  priv->rc_update = TRUE;
 }
 
 #ifndef GST_DISABLE_GST_DEBUG
@@ -754,6 +784,7 @@ gst_vulkan_encoder_start (GstVulkanEncoder * self,
   _rate_control_mode_validate (self, &priv->caps, &priv->rc_mode);
 
   priv->session_reset = TRUE;
+  priv->rc_update = FALSE;
   priv->started = TRUE;
 
   return TRUE;
@@ -1061,6 +1092,13 @@ _setup_rate_control (GstVulkanEncoder * self, GstVulkanEncoderPicture * pic,
     .sType = VK_STRUCTURE_TYPE_VIDEO_ENCODE_RATE_CONTROL_INFO_KHR,
     .rateControlMode = priv->rc_mode,
   };
+  /* The layer info is always initialized because it is consumed even when
+   * rate control is disabled. */
+  *rc_layer = (VkVideoEncodeRateControlLayerInfoKHR) {
+    .sType = VK_STRUCTURE_TYPE_VIDEO_ENCODE_RATE_CONTROL_LAYER_INFO_KHR,
+    .averageBitrate = 0, /* to be filled in callback */
+    .maxBitrate = 0, /* to be filled in callback */
+  };
   /* *INDENT-ON* */
 
   if (priv->rc_mode > VK_VIDEO_ENCODE_RATE_CONTROL_MODE_DISABLED_BIT_KHR) {
@@ -1072,15 +1110,8 @@ _setup_rate_control (GstVulkanEncoder * self, GstVulkanEncoderPicture * pic,
       fps_d = 1;
     }
 
-    *rc_layer = (VkVideoEncodeRateControlLayerInfoKHR) {
-      /* *INDENT-OFF* */
-      .sType = VK_STRUCTURE_TYPE_VIDEO_ENCODE_RATE_CONTROL_LAYER_INFO_KHR,
-      .averageBitrate = 0, /* to be filled in callback */
-      .maxBitrate = 0, /* to be filled in callback */
-      .frameRateNumerator = fps_n,
-      .frameRateDenominator = fps_d,
-      /* *INDENT-ON* */
-    };
+    rc_layer->frameRateNumerator = fps_n;
+    rc_layer->frameRateDenominator = fps_d;
 
     rc_info->layerCount++;
     rc_info->pLayers = rc_layer;
@@ -1160,6 +1191,11 @@ gst_vulkan_encoder_encode (GstVulkanEncoder * self, GstVideoInfo * info,
   VkVideoEncodeQualityLevelInfoKHR quality_info;
   VkVideoEncodeRateControlLayerInfoKHR rc_layer;
   VkVideoEncodeRateControlInfoKHR rc_info;
+  VkVideoEncodeRateControlLayerInfoKHR active_rc_layer;
+  VkVideoEncodeRateControlInfoKHR active_rc_info;
+  VkVideoEncodeRateControlInfoKHR *rc_expected = NULL;
+  VkVideoCodingControlInfoKHR rc_ctrl;
+  gboolean rc_changed;
 
   g_return_val_if_fail (GST_IS_VULKAN_ENCODER (self), FALSE);
   g_return_val_if_fail (info != NULL && pic != NULL, FALSE);
@@ -1226,11 +1262,29 @@ gst_vulkan_encoder_encode (GstVulkanEncoder * self, GstVideoInfo * info,
   ref_slots[nb_refs] = pic->dpb_slot;
   ref_slots[nb_refs].slotIndex = -1;
 
+  rc_changed = priv->rc_update && !priv->session_reset;
+
+  /* The rate control state in the begin-coding pNext chain describes the
+   * state the device already has. When a change is pending, keep passing the
+   * last applied state there and send the new one with the control command
+   * below. */
+  if (rc_changed) {
+    active_rc_info = priv->active_rc_info;
+    active_rc_layer = priv->active_rc_layer;
+    active_rc_info.pNext = rc_info.pNext;
+    active_rc_info.pLayers =
+        active_rc_info.layerCount ? &active_rc_layer : NULL;
+    active_rc_layer.pNext = rc_layer.pNext;
+    rc_expected = &active_rc_info;
+  } else if (!priv->session_reset) {
+    rc_expected = &rc_info;
+  }
+
   /* Setup the begin coding structure using the reference slots */
   /* *INDENT-OFF* */
   begin_coding = (VkVideoBeginCodingInfoKHR) {
     .sType = VK_STRUCTURE_TYPE_VIDEO_BEGIN_CODING_INFO_KHR,
-    .pNext = !priv->session_reset ? &rc_info : NULL,
+    .pNext = rc_expected,
     .videoSession = priv->session.session->handle,
     .videoSessionParameters = priv->session_params->handle,
     .referenceSlotCount = nb_refs + 1,
@@ -1253,6 +1307,15 @@ again:
    */
   if (priv->session_reset) {
     priv->vk.CmdControlVideoCoding (cmd_buf->cmd, &coding_ctrl);
+  } else if (rc_changed) {
+    /* *INDENT-OFF* */
+    rc_ctrl = (VkVideoCodingControlInfoKHR) {
+      .sType = VK_STRUCTURE_TYPE_VIDEO_CODING_CONTROL_INFO_KHR,
+      .pNext = &rc_info,
+      .flags = VK_VIDEO_CODING_CONTROL_ENCODE_RATE_CONTROL_BIT_KHR,
+    };
+    /* *INDENT-ON* */
+    priv->vk.CmdControlVideoCoding (cmd_buf->cmd, &rc_ctrl);
   }
 
   /* Peek the output memory to be used by VkVideoEncodeInfoKHR.dstBuffer */
@@ -1362,9 +1425,17 @@ again:
     goto bail;
   }
 
-  if (priv->session_reset) {
-    priv->session_reset = FALSE;
+  if (priv->session_reset || rc_changed) {
+    priv->active_rc_info = rc_info;
+    priv->active_rc_layer = rc_layer;
+    priv->active_rc_info.pNext = NULL;
+    priv->active_rc_info.pLayers =
+        priv->active_rc_info.layerCount ? &priv->active_rc_layer : NULL;
+    priv->active_rc_layer.pNext = NULL;
   }
+
+  priv->session_reset = FALSE;
+  priv->rc_update = FALSE;
 
   /* Wait the operation to complete or we might have a failing query */
   gst_vulkan_operation_wait (priv->exec);
@@ -1539,7 +1610,9 @@ gst_vulkan_encoder_set_rc_mode (GstVulkanEncoder * self,
   if (priv->rc_mode == rc_mode)
     return;
 
-  priv->session_reset = TRUE;
+  if (priv->started)
+    priv->rc_update = TRUE;
+
   priv->rc_mode = rc_mode;
 }
 

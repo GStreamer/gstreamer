@@ -176,6 +176,9 @@ GST_VULKAN_API
 void                    gst_vulkan_encoder_set_rc_mode          (GstVulkanEncoder * self,
                                                                  const GstVulkanVideoCapabilities * vk_caps,
                                                                  VkVideoEncodeRateControlModeFlagBitsKHR rc_mode);
+GST_VULKAN_API
+void                    gst_vulkan_encoder_request_rate_control_update
+                                                                (GstVulkanEncoder * self);
 
 GST_VULKAN_API
 gboolean                gst_vulkan_encoder_start                (GstVulkanEncoder * self,
