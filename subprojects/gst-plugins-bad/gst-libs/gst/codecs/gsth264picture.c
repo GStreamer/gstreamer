@@ -751,8 +751,9 @@ gst_h264_dpb_needs_bump (GstH264Dpb * dpb, GstH264Picture * to_insert,
     if (gst_h264_dpb_get_interlaced (dpb))
       goto normal_bump;
 
-    /* Equal to normal bump. */
-    if (!gst_h264_dpb_has_empty_frame_buffer (dpb))
+    /* Equal to normal bump, unless output order is decoding order. */
+    if (!gst_h264_dpb_has_empty_frame_buffer (dpb) &&
+        dpb->max_num_reorder_frames > 0)
       goto normal_bump;
 
     /* In case of POC type 2, decoding order is equal to output order */
