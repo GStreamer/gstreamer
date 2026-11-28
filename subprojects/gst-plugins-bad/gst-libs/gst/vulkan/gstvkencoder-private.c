@@ -64,6 +64,18 @@ struct _GstVulkanEncoderPrivate
   gboolean rc_update;
   VkVideoEncodeRateControlInfoKHR active_rc_info;
   VkVideoEncodeRateControlLayerInfoKHR active_rc_layer;
+  union
+  {
+    VkVideoEncodeH264RateControlLayerInfoKHR h264;
+    VkVideoEncodeH265RateControlLayerInfoKHR h265;
+    VkVideoEncodeAV1RateControlLayerInfoKHR av1;
+  } active_codec_rc_layer;
+  union
+  {
+    VkVideoEncodeH264RateControlInfoKHR h264;
+    VkVideoEncodeH265RateControlInfoKHR h265;
+    VkVideoEncodeAV1RateControlInfoKHR av1;
+  } active_codec_rc_info;
 
   gboolean layered_dpb;
   GstBufferPool *dpb_pool;
@@ -492,6 +504,68 @@ gst_vulkan_encoder_request_rate_control_update (GstVulkanEncoder * self)
   priv = gst_vulkan_encoder_get_instance_private (self);
 
   priv->rc_update = TRUE;
+}
+
+static void
+_store_active_rc_state (GstVulkanEncoderPrivate * priv, guint codec,
+    const VkVideoEncodeRateControlInfoKHR * rc_info,
+    const VkVideoEncodeRateControlLayerInfoKHR * rc_layer)
+{
+  priv->active_rc_info = *rc_info;
+  priv->active_rc_layer = *rc_layer;
+
+  priv->active_rc_info.pNext = NULL;
+  priv->active_rc_layer.pNext = NULL;
+
+  switch (codec) {
+    case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR:
+      if (rc_info->pNext) {
+        priv->active_codec_rc_info.h264 =
+            *(const VkVideoEncodeH264RateControlInfoKHR *) rc_info->pNext;
+        priv->active_codec_rc_info.h264.pNext = NULL;
+        priv->active_rc_info.pNext = &priv->active_codec_rc_info.h264;
+      }
+      if (rc_layer->pNext) {
+        priv->active_codec_rc_layer.h264 =
+            *(const VkVideoEncodeH264RateControlLayerInfoKHR *)
+            rc_layer->pNext;
+        priv->active_rc_layer.pNext = &priv->active_codec_rc_layer.h264;
+      }
+      break;
+    case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR:
+      if (rc_info->pNext) {
+        priv->active_codec_rc_info.h265 =
+            *(const VkVideoEncodeH265RateControlInfoKHR *) rc_info->pNext;
+        priv->active_codec_rc_info.h265.pNext = NULL;
+        priv->active_rc_info.pNext = &priv->active_codec_rc_info.h265;
+      }
+      if (rc_layer->pNext) {
+        priv->active_codec_rc_layer.h265 =
+            *(const VkVideoEncodeH265RateControlLayerInfoKHR *)
+            rc_layer->pNext;
+        priv->active_rc_layer.pNext = &priv->active_codec_rc_layer.h265;
+      }
+      break;
+    case VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR:
+      if (rc_info->pNext) {
+        priv->active_codec_rc_info.av1 =
+            *(const VkVideoEncodeAV1RateControlInfoKHR *) rc_info->pNext;
+        priv->active_codec_rc_info.av1.pNext = NULL;
+        priv->active_rc_info.pNext = &priv->active_codec_rc_info.av1;
+      }
+      if (rc_layer->pNext) {
+        priv->active_codec_rc_layer.av1 =
+            *(const VkVideoEncodeAV1RateControlLayerInfoKHR *)
+            rc_layer->pNext;
+        priv->active_rc_layer.pNext = &priv->active_codec_rc_layer.av1;
+      }
+      break;
+    default:
+      break;
+  }
+
+  priv->active_rc_info.pLayers =
+      priv->active_rc_info.layerCount ? &priv->active_rc_layer : NULL;
 }
 
 #ifndef GST_DISABLE_GST_DEBUG
@@ -1191,10 +1265,7 @@ gst_vulkan_encoder_encode (GstVulkanEncoder * self, GstVideoInfo * info,
   VkVideoEncodeQualityLevelInfoKHR quality_info;
   VkVideoEncodeRateControlLayerInfoKHR rc_layer;
   VkVideoEncodeRateControlInfoKHR rc_info;
-  VkVideoEncodeRateControlLayerInfoKHR active_rc_layer;
-  VkVideoEncodeRateControlInfoKHR active_rc_info;
   VkVideoEncodeRateControlInfoKHR *rc_expected = NULL;
-  VkVideoCodingControlInfoKHR rc_ctrl;
   gboolean rc_changed;
 
   g_return_val_if_fail (GST_IS_VULKAN_ENCODER (self), FALSE);
@@ -1269,13 +1340,7 @@ gst_vulkan_encoder_encode (GstVulkanEncoder * self, GstVideoInfo * info,
    * last applied state there and send the new one with the control command
    * below. */
   if (rc_changed) {
-    active_rc_info = priv->active_rc_info;
-    active_rc_layer = priv->active_rc_layer;
-    active_rc_info.pNext = rc_info.pNext;
-    active_rc_info.pLayers =
-        active_rc_info.layerCount ? &active_rc_layer : NULL;
-    active_rc_layer.pNext = rc_layer.pNext;
-    rc_expected = &active_rc_info;
+    rc_expected = &priv->active_rc_info;
   } else if (!priv->session_reset) {
     rc_expected = &rc_info;
   }
@@ -1308,14 +1373,9 @@ again:
   if (priv->session_reset) {
     priv->vk.CmdControlVideoCoding (cmd_buf->cmd, &coding_ctrl);
   } else if (rc_changed) {
-    /* *INDENT-OFF* */
-    rc_ctrl = (VkVideoCodingControlInfoKHR) {
-      .sType = VK_STRUCTURE_TYPE_VIDEO_CODING_CONTROL_INFO_KHR,
-      .pNext = &rc_info,
-      .flags = VK_VIDEO_CODING_CONTROL_ENCODE_RATE_CONTROL_BIT_KHR,
-    };
-    /* *INDENT-ON* */
-    priv->vk.CmdControlVideoCoding (cmd_buf->cmd, &rc_ctrl);
+    coding_ctrl.pNext = &rc_info;
+    coding_ctrl.flags = VK_VIDEO_CODING_CONTROL_ENCODE_RATE_CONTROL_BIT_KHR;
+    priv->vk.CmdControlVideoCoding (cmd_buf->cmd, &coding_ctrl);
   }
 
   /* Peek the output memory to be used by VkVideoEncodeInfoKHR.dstBuffer */
@@ -1425,14 +1485,8 @@ again:
     goto bail;
   }
 
-  if (priv->session_reset || rc_changed) {
-    priv->active_rc_info = rc_info;
-    priv->active_rc_layer = rc_layer;
-    priv->active_rc_info.pNext = NULL;
-    priv->active_rc_info.pLayers =
-        priv->active_rc_info.layerCount ? &priv->active_rc_layer : NULL;
-    priv->active_rc_layer.pNext = NULL;
-  }
+  if (priv->session_reset || rc_changed)
+    _store_active_rc_state (priv, self->codec, &rc_info, &rc_layer);
 
   priv->session_reset = FALSE;
   priv->rc_update = FALSE;
