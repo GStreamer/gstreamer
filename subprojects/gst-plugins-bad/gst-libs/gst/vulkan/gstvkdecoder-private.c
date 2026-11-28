@@ -836,6 +836,22 @@ again:
           VK_ACCESS_2_MEMORY_READ_BIT, new_layout, NULL))
     goto reset_and_error;
 
+  /* Output pictures used as references got video access again: release it
+   * too, since they are already pushed downstream. */
+  if (!self->layered_buffer) {
+    for (i = 0; i < pic->decode_info.referenceSlotCount; i++) {
+      GstVulkanDecoderPicture *ref_pic = pic->refs[i];
+
+      if (!ref_pic->dpb
+          && !gst_vulkan_operation_add_frame_barrier (priv->exec, ref_pic->out,
+              VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR,
+              VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+              VK_ACCESS_2_MEMORY_READ_BIT,
+              VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR, NULL))
+        goto reset_and_error;
+    }
+  }
+
   if (!gst_vulkan_barrier_state_pipeline_barrier (barriers, cmd_buf, 0))
     goto reset_and_error;
 

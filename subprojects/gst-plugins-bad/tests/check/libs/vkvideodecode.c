@@ -923,6 +923,11 @@ GST_START_TEST (test_vp9_decoder)
 
     fail_unless (gst_vulkan_decoder_decode (dec, &pic2, &err));
 
+    /* The reference picture got video access again while decoding pic2, it
+     * must be released before being pushed downstream. */
+    fail_if_video_access (pic1.out);
+    fail_if_video_access (pic2.out);
+
     download_and_check_output_buffer (dec, format_prop.format, &pic2, 320, 240);
   }
 
