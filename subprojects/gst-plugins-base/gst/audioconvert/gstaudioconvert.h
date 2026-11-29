@@ -195,6 +195,7 @@ struct _GstAudioConvert
   GstAudioInfo in_info;
   GstAudioInfo out_info;
   GstAudioConverter *convert;
+  gboolean convert_outdated;
 };
 
 GST_ELEMENT_REGISTER_DECLARE (audioconvert);
