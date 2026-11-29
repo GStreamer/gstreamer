@@ -2365,6 +2365,100 @@ GST_START_TEST (test_dynamic_mix_matrix)
 
 GST_END_TEST;
 
+static void
+set_downmix_matrix (GstElement * audioconvert, gint in_channels,
+    gint out_channels, gfloat coeff)
+{
+  GValue mix_matrix = G_VALUE_INIT;
+
+  g_value_init (&mix_matrix, GST_TYPE_ARRAY);
+  for (gint i = 0; i < out_channels; i++) {
+    GValue row = G_VALUE_INIT;
+    g_value_init (&row, GST_TYPE_ARRAY);
+    for (gint j = 0; j < in_channels; j++) {
+      GValue value = G_VALUE_INIT;
+      g_value_init (&value, G_TYPE_FLOAT);
+      g_value_set_float (&value, (j == i || j == i + out_channels) ?
+          coeff : 0.0);
+      gst_value_array_append_value (&row, &value);
+      g_value_unset (&value);
+    }
+    gst_value_array_append_value (&mix_matrix, &row);
+    g_value_unset (&row);
+  }
+  g_object_set_property (G_OBJECT (audioconvert), "mix-matrix", &mix_matrix);
+  g_value_unset (&mix_matrix);
+}
+
+static GstFlowReturn
+drop_chain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
+{
+  gst_buffer_unref (buffer);
+  return GST_FLOW_OK;
+}
+
+#define CONCURRENT_IN_CHANNELS 8
+#define CONCURRENT_FRAMES 4096
+
+static gpointer
+push_buffers_thread (gpointer user_data)
+{
+  gint *stop = user_data;
+
+  while (!g_atomic_int_get (stop)) {
+    GstBuffer *buffer = gst_buffer_new_and_alloc (CONCURRENT_FRAMES *
+        CONCURRENT_IN_CHANNELS * sizeof (gint32));
+    gst_buffer_memset (buffer, 0, 0x11, gst_buffer_get_size (buffer));
+    fail_unless_equals_int (gst_pad_push (mysrcpad, buffer), GST_FLOW_OK);
+  }
+
+  return NULL;
+}
+
+/* Setting the mix-matrix while the streaming thread is converting must not
+ * free the converter in use */
+GST_START_TEST (test_mix_matrix_concurrent_update)
+{
+  GstCaps *incaps = gst_caps_from_string ("audio/x-raw, "
+      "format = (string) S32LE, "
+      "layout = (string) interleaved, "
+      "channel-mask = (bitmask) 0, "
+      "rate = (int) 44100, " "channels = (int) 8");
+  GstCaps *outcaps = gst_caps_from_string ("audio/x-raw, "
+      "format = (string) S32LE, "
+      "layout = (string) interleaved, "
+      "channel-mask = (bitmask) 0, "
+      "rate = (int) 44100, " "channels = (int) 2");
+  GstElement *audioconvert =
+      setup_audioconvert (outcaps, FALSE, &(GValue) G_VALUE_INIT);
+  GThread *thread;
+  gint stop = 0;
+
+  gst_pad_set_chain_function (mysinkpad, drop_chain);
+  set_downmix_matrix (audioconvert, CONCURRENT_IN_CHANNELS, 2, 0.5);
+
+  fail_unless (gst_element_set_state (audioconvert,
+          GST_STATE_PLAYING) == GST_STATE_CHANGE_SUCCESS,
+      "could not set to playing");
+  gst_check_setup_events (mysrcpad, audioconvert, incaps, GST_FORMAT_TIME);
+
+  thread = g_thread_new ("push", push_buffers_thread, &stop);
+  for (gint i = 0; i < 2000; i++)
+    set_downmix_matrix (audioconvert, CONCURRENT_IN_CHANNELS, 2,
+        (i % 2) ? 0.5 : 0.25);
+  g_atomic_int_set (&stop, 1);
+  g_thread_join (thread);
+
+  /* cleanup */
+  fail_unless (gst_element_set_state (audioconvert,
+          GST_STATE_NULL) == GST_STATE_CHANGE_SUCCESS, "could not set to null");
+  cleanup_audioconvert (audioconvert);
+  gst_caps_unref (incaps);
+  gst_caps_unref (outcaps);
+}
+
+GST_END_TEST;
+
 /* Regression test for https://gitlab.freedesktop.org/gstreamer/gstreamer/-/issues/4579 */
 GST_START_TEST (test_mix_matrix_sets_channel_masks)
 {
@@ -2443,6 +2537,7 @@ audioconvert_suite (void)
   tcase_add_test (tc_chain, test_96_channels_conversion);
   tcase_add_test (tc_chain, test_dynamic_mix_matrix);
   tcase_add_test (tc_chain, test_mix_matrix_sets_channel_masks);
+  tcase_add_test (tc_chain, test_mix_matrix_concurrent_update);
 
   return s;
 }

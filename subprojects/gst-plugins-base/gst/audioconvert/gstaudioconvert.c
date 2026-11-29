@@ -173,6 +173,8 @@ static gboolean gst_audio_convert_transform_meta (GstBaseTransform * trans,
     GstBuffer * outbuf, GstMeta * meta, GstBuffer * inbuf);
 static GstFlowReturn gst_audio_convert_submit_input_buffer (GstBaseTransform *
     base, gboolean is_discont, GstBuffer * input);
+static void gst_audio_convert_before_transform (GstBaseTransform * base,
+    GstBuffer * buffer);
 static GstFlowReturn gst_audio_convert_prepare_output_buffer (GstBaseTransform *
     base, GstBuffer * inbuf, GstBuffer ** outbuf);
 static void gst_audio_convert_set_property (GObject * object, guint prop_id,
@@ -462,6 +464,8 @@ gst_audio_convert_class_init (GstAudioConvertClass * klass)
       GST_DEBUG_FUNCPTR (gst_audio_convert_transform_meta);
   basetransform_class->submit_input_buffer =
       GST_DEBUG_FUNCPTR (gst_audio_convert_submit_input_buffer);
+  basetransform_class->before_transform =
+      GST_DEBUG_FUNCPTR (gst_audio_convert_before_transform);
   basetransform_class->prepare_output_buffer =
       GST_DEBUG_FUNCPTR (gst_audio_convert_prepare_output_buffer);
   basetransform_class->src_event =
@@ -1556,6 +1560,12 @@ gst_audio_convert_ensure_converter (GstBaseTransform * base,
   gboolean ret = TRUE;
 
   GST_OBJECT_LOCK (this);
+  if (this->convert_outdated) {
+    GST_DEBUG_OBJECT (this, "Converter outdated, recreating it");
+    g_clear_pointer (&this->convert, gst_audio_converter_free);
+    this->convert_outdated = FALSE;
+  }
+
   if (this->convert) {
     GST_TRACE_OBJECT (this, "We already have a converter");
     goto done;
@@ -1698,8 +1708,7 @@ gst_audio_convert_transform (GstBaseTransform * base, GstBuffer * inbuf,
   if (gst_buffer_get_size (inbuf) == 0)
     return GST_FLOW_OK;
 
-  gst_audio_convert_ensure_converter (base, &this->in_info, &this->out_info);
-
+  /* The converter has been created in before_transform() */
   if (!this->convert) {
     GST_ERROR_OBJECT (this, "No audio converter at transform time");
     return GST_FLOW_ERROR;
@@ -1817,6 +1826,20 @@ gst_audio_convert_submit_input_buffer (GstBaseTransform * base,
       is_discont, input);
 }
 
+static void
+gst_audio_convert_before_transform (GstBaseTransform * base, GstBuffer * buffer)
+{
+  GstAudioConvert *this = GST_AUDIO_CONVERT (base);
+
+  if (!gst_audio_convert_ensure_converter (base, &this->in_info,
+          &this->out_info)) {
+    /* We can't return an error from here, make sure transform() gets called
+     * so it can report it */
+    gst_base_transform_set_in_place (base, FALSE);
+    gst_base_transform_set_passthrough (base, FALSE);
+  }
+}
+
 static GstFlowReturn
 gst_audio_convert_prepare_output_buffer (GstBaseTransform * base,
     GstBuffer * inbuf, GstBuffer ** outbuf)
@@ -1859,7 +1882,12 @@ gst_audio_convert_set_mix_matrix (GstAudioConvert * this, const GValue * value)
 {
   GST_OBJECT_LOCK (this);
 
-  g_clear_pointer (&this->convert, gst_audio_converter_free);
+  /* The converter may be in use by the streaming thread, it will be recreated
+   * from the streaming thread in gst_audio_convert_before_transform(). We can't
+   * create it here anyway because the application could be setting a new
+   * mix-matrix for caps we haven't received yet (e.g. number of input channels
+   * changed). */
+  this->convert_outdated = TRUE;
 
   if (!gst_value_array_get_size (value)) {
     g_value_copy (value, &this->mix_matrix);
@@ -1878,12 +1906,6 @@ gst_audio_convert_set_mix_matrix (GstAudioConvert * this, const GValue * value)
 
   GST_OBJECT_UNLOCK (this);
 
-  /* We can't create the converter here because the application could be setting
-   * a new mix-matrix for caps we haven't received yet (e.g. number of input
-   * channels changed). Assume for now we can't be passthrough and in-place,
-   * that will be revised once new caps or next buffer arrives. */
-  gst_base_transform_set_in_place (GST_BASE_TRANSFORM_CAST (this), FALSE);
-  gst_base_transform_set_passthrough (GST_BASE_TRANSFORM_CAST (this), FALSE);
   gst_base_transform_reconfigure_sink (GST_BASE_TRANSFORM_CAST (this));
 }
 
