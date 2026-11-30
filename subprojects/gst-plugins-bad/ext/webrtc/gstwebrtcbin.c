@@ -1295,6 +1295,7 @@ _free_op (GstWebRTCBinTask * op)
     op->notify (op->data);
   if (op->promise)
     gst_promise_unref (op->promise);
+  gst_object_unref (op->webrtc);
   g_free (op);
 }
 
@@ -1327,7 +1328,7 @@ gst_webrtc_bin_enqueue_task_full (GstWebRTCBin * webrtc,
   GST_OBJECT_UNLOCK (webrtc);
 
   op = g_new0 (GstWebRTCBinTask, 1);
-  op->webrtc = webrtc;
+  op->webrtc = gst_object_ref (webrtc);
   op->deferred = deferred;
   op->op = func;
   op->data = data;
