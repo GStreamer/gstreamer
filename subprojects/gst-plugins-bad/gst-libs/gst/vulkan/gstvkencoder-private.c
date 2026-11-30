@@ -1041,15 +1041,23 @@ _setup_rate_control (GstVulkanEncoder * self, GstVulkanEncoderPicture * pic,
   /* *INDENT-ON* */
 
   if (priv->rc_mode > VK_VIDEO_ENCODE_RATE_CONTROL_MODE_DISABLED_BIT_KHR) {
-    /* *INDENT-OFF* */
+    guint32 fps_n = GST_VIDEO_INFO_FPS_N (info);
+    guint32 fps_d = GST_VIDEO_INFO_FPS_D (info);
+
+    if (fps_n == 0 || fps_d == 0) {
+      fps_n = 30;
+      fps_d = 1;
+    }
+
     *rc_layer = (VkVideoEncodeRateControlLayerInfoKHR) {
+      /* *INDENT-OFF* */
       .sType = VK_STRUCTURE_TYPE_VIDEO_ENCODE_RATE_CONTROL_LAYER_INFO_KHR,
       .averageBitrate = 0, /* to be filled in callback */
       .maxBitrate = 0, /* to be filled in callback */
-      .frameRateNumerator = GST_VIDEO_INFO_FPS_N (info),
-      .frameRateDenominator = GST_VIDEO_INFO_FPS_D (info),
+      .frameRateNumerator = fps_n,
+      .frameRateDenominator = fps_d,
+      /* *INDENT-ON* */
     };
-    /* *INDENT-ON* */
 
     rc_info->layerCount++;
     rc_info->pLayers = rc_layer;
