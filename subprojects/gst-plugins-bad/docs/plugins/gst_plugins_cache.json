@@ -253076,35 +253076,6 @@
                 },
                 "rank": "secondary"
             },
-            "tensordecodebin": {
-                "author": "Daniel Morin <daniel.morin@collabora.com>",
-                "description": "Tensor Decode Bin",
-                "hierarchy": [
-                    "GstTensorDecodeBin",
-                    "GstBin",
-                    "GstElement",
-                    "GstObject",
-                    "GInitiallyUnowned",
-                    "GObject"
-                ],
-                "interfaces": [
-                    "GstChildProxy"
-                ],
-                "klass": "Tensordecoder/Bin",
-                "pad-templates": {
-                    "sink": {
-                        "caps": "ANY",
-                        "direction": "sink",
-                        "presence": "always"
-                    },
-                    "src": {
-                        "caps": "ANY",
-                        "direction": "src",
-                        "presence": "always"
-                    }
-                },
-                "rank": "none"
-            },
             "ultralightfacedetectortensordec": {
                 "author": "Raghavendra Rao <raghavendra.rao@collabora.com>",
                 "description": "Detect tensor output from the inference of Ultra Light Face Detection to detect the faces in video frames.The original repository of the Ultra Light Face Detection is located at https://github.com/Linzaer/Ultra-Light-Fast-Generic-Face-Detector-1MB.",
