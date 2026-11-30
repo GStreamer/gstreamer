@@ -1393,7 +1393,7 @@ parse_auth_credentials (GPtrArray * auth_credentials, const gchar * header,
         && auth_credential->scheme == GST_RTSP_AUTH_BASIC) {
       auth_credential->authorization = g_strdup (end + 1);
       header = end;
-    } else if (end[0] != '\0') {
+    } else {
       GPtrArray *params;
 
       params = g_ptr_array_new ();
@@ -1436,12 +1436,9 @@ parse_auth_credentials (GPtrArray * auth_credentials, const gchar * header,
           break;
         }
       }
-      if (params->len)
-        g_ptr_array_add (params, NULL);
+      g_ptr_array_add (params, NULL);
       auth_credential->params =
           (GstRTSPAuthParam **) g_ptr_array_free (params, FALSE);
-    } else {
-      header = end;
     }
     g_ptr_array_add (auth_credentials, auth_credential);
 
