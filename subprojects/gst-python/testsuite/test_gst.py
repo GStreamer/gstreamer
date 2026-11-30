@@ -335,6 +335,38 @@ class TestBuffer(TestCase):
         with self.assertRaises(ValueError):
             info.data[0]
 
+    def test_custom_meta(self):
+        Gst.init(None)
+        Gst.Meta.register_custom_simple("test-custom-meta")
+        buf = Gst.Buffer.new()
+
+        meta = buf.add_custom_meta("test-custom-meta")
+        s = meta.get_structure()
+        s["one"] = 1
+        s["two"] = "two"
+
+        meta = buf.get_custom_meta("test-custom-meta")
+        s = meta.get_structure()
+        self.assertEqual(s.get_name(), "test-custom-meta")
+        self.assertEqual(s["one"], 1)
+        self.assertEqual(s["two"], "two")
+
+        make_not_writable = buf.mini_object
+        meta = buf.get_custom_meta("test-custom-meta")
+        with self.assertRaises(Gst.NotWritableStructure):
+            meta.get_structure()["three"] = 3
+        del make_not_writable
+
+        self.assertIsInstance(meta, Gst.CustomMeta)
+        self.assertTrue(meta.has_name("test-custom-meta"))
+        self.assertTrue(Gst.CustomMeta.has_name(meta, "test-custom-meta"))
+
+        # The structure keeps the buffer alive
+        s = meta.get_structure()
+        del meta
+        del buf
+        self.assertEqual(s["one"], 1)
+
 
 class TestPadProbe(TestCase):
 

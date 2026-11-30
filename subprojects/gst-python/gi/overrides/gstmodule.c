@@ -1318,6 +1318,21 @@ _gst_context_writable_structure (PyObject * self, PyObject * args)
 }
 
 static PyObject *
+_gst_custom_meta_get_structure (PyObject * self, PyObject * args)
+{
+  PyObject *py_meta;
+  GstCustomMeta *meta;
+
+  if (!PyArg_ParseTuple (args, "O!", &PyGPointer_Type, &py_meta))
+    return NULL;
+
+  meta = pyg_pointer_get (py_meta, GstCustomMeta);
+
+  return pyg_boxed_new (_gst_structure_type,
+      gst_custom_meta_get_structure (meta), FALSE, FALSE);
+}
+
+static PyObject *
 _gst_memory_override_unmap (PyObject * self, PyObject * args)
 {
   PyTypeObject *gst_memory_type;
@@ -1756,6 +1771,8 @@ static PyMethodDef _gi_gst_functions[] = {
 
   {"context_get_structure", (PyCFunction) _gst_context_get_structure, METH_VARARGS, NULL},
   {"context_writable_structure", (PyCFunction) _gst_context_writable_structure, METH_VARARGS, NULL},
+
+  {"custom_meta_get_structure", (PyCFunction) _gst_custom_meta_get_structure, METH_VARARGS, NULL},
 
   {"buffer_get_pts", (PyCFunction) _gst_buffer_get_pts, METH_VARARGS, NULL},
   {"buffer_set_pts", (PyCFunction) _gst_buffer_set_pts, METH_VARARGS, NULL},

@@ -1125,9 +1125,35 @@ class Buffer(MiniObjectMixin, Gst.Buffer):
         mapinfo.__parent__ = None
         return _gi_gst.buffer_override_unmap(self, mapinfo)
 
+    def add_custom_meta(self, name: str) -> typing.Optional[Gst.CustomMeta]:
+        meta = Gst.Buffer.add_custom_meta(self, name)
+        if meta is not None:
+            meta.__parent__ = self
+        return meta
+
+    def get_custom_meta(self, name: str) -> typing.Optional[Gst.CustomMeta]:
+        meta = Gst.Buffer.get_custom_meta(self, name)
+        if meta is not None:
+            meta.__parent__ = self
+        return meta
+
 
 override(Buffer)
 __all__.append('Buffer')
+
+
+def _custom_meta_get_structure(self: Gst.CustomMeta) -> Structure:
+    """
+    The structure is writable only if the buffer holding the meta is
+    writable.
+    """
+    s = _gi_gst.custom_meta_get_structure(self)
+    # Keep the buffer holding the meta alive
+    return s._set_parent(getattr(self, '__parent__', None))
+
+
+# GstCustomMeta has no GType so it cannot be overridden with override()
+Gst.CustomMeta.get_structure = _custom_meta_get_structure  # type: ignore[method-assign]
 
 
 class Memory(Gst.Memory):
