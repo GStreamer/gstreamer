@@ -859,6 +859,18 @@ gst_vulkan_instance_fill_info_unlocked (GstVulkanInstance * instance,
           VK_KHR_SURFACE_EXTENSION_NAME);
       gst_vulkan_instance_enable_extension_unlocked (instance, winsys_ext_name);
     }
+#if defined(VK_KHR_get_physical_device_properties2)
+    /* Required by the VK_KHR_sampler_ycbcr_conversion device extension on
+     * Vulkan 1.0 instances. */
+    gst_vulkan_instance_enable_extension_unlocked (instance,
+        VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
+#endif
+#if defined(VK_KHR_external_memory_capabilities)
+    /* Required by the VK_KHR_external_memory device extension on Vulkan 1.0
+     * instances. */
+    gst_vulkan_instance_enable_extension_unlocked (instance,
+        VK_KHR_EXTERNAL_MEMORY_CAPABILITIES_EXTENSION_NAME);
+#endif
 #if !defined (GST_DISABLE_DEBUG)
     vulkan_debug_level =
         gst_debug_category_get_threshold (GST_VULKAN_DEBUG_CAT);
