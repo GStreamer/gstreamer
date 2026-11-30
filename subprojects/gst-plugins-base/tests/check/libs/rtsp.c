@@ -803,7 +803,8 @@ GST_START_TEST (test_rtsp_message_auth_credentials)
   credential = credentials;
   fail_unless_equals_int ((*credential)->scheme, GST_RTSP_AUTH_BASIC);
   param = (*credential)->params;
-  fail_unless (param == NULL);
+  fail_unless (param != NULL);
+  fail_unless (*param == NULL);
   credential++;
   fail_unless (*credential == NULL);
 
@@ -826,11 +827,13 @@ GST_START_TEST (test_rtsp_message_auth_credentials)
   credential = credentials;
   fail_unless_equals_int ((*credential)->scheme, GST_RTSP_AUTH_BASIC);
   param = (*credential)->params;
-  fail_unless (param == NULL);
+  fail_unless (param != NULL);
+  fail_unless (*param == NULL);
   credential++;
   fail_unless_equals_int ((*credential)->scheme, GST_RTSP_AUTH_DIGEST);
   param = (*credential)->params;
-  fail_unless (param == NULL);
+  fail_unless (param != NULL);
+  fail_unless (*param == NULL);
   credential++;
   fail_unless (*credential == NULL);
 
