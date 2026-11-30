@@ -7005,7 +7005,7 @@ gst_rtspsrc_parse_auth_hdr (GstRTSPMessage * response,
       gst_rtsp_connection_clear_auth_params (conn);
       *stale = FALSE;
 
-      while (*param) {
+      while (param && *param) {
         if (strcmp ((*param)->name, "stale") == 0
             && g_ascii_strcasecmp ((*param)->value, "TRUE") == 0)
           *stale = TRUE;
