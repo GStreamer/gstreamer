@@ -1921,8 +1921,25 @@ gst_cuda_converter_convert_frame (GstCudaConverter * converter,
   g_assert (format);
 
   std::lock_guard < std::mutex > lk (priv->lock);
-  if (!priv->fill_border && (priv->dest_width <= 0 || priv->dest_height <= 0))
-    return TRUE;
+
+  width = GST_VIDEO_FRAME_WIDTH (dst_frame);
+  height = GST_VIDEO_FRAME_HEIGHT (dst_frame);
+
+  if (!priv->fill_border) {
+    gint x1 = MAX (priv->dest_x, 0);
+    gint y1 = MAX (priv->dest_y, 0);
+    gint64 x2 = MIN ((gint64) priv->dest_x + priv->dest_width, (gint64) width);
+    gint64 y2 =
+        MIN ((gint64) priv->dest_y + priv->dest_height, (gint64) height);
+
+    if (x2 <= x1 || y2 <= y1)
+      return TRUE;
+
+    off_x = x1;
+    off_y = y1;
+    width = (gint) (x2 - x1);
+    height = (gint) (y2 - y1);
+  }
 
   gpointer args[] = { &texture[0], &texture[1], &texture[2], &texture[3],
     &dst[0], &dst[1], &dst[2], &dst[3], &stride[0], &stride[1],
@@ -2031,21 +2048,6 @@ gst_cuda_converter_convert_frame (GstCudaConverter * converter,
               src_frame, stream, texture)) {
         goto out;
       }
-    }
-  }
-
-  width = GST_VIDEO_FRAME_WIDTH (dst_frame);
-  height = GST_VIDEO_FRAME_HEIGHT (dst_frame);
-
-  if (!priv->fill_border) {
-    if (priv->dest_width < width) {
-      off_x = priv->dest_x;
-      width = priv->dest_width;
-    }
-
-    if (priv->dest_height < height) {
-      off_y = priv->dest_y;
-      height = priv->dest_height;
     }
   }
 

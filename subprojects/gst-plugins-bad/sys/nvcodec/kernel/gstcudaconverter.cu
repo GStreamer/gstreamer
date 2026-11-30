@@ -1366,7 +1366,7 @@ GstCudaConverterMain (cudaTextureObject_t tex0, cudaTextureObject_t tex1,
   int x_pos = blockIdx.x * blockDim.x + threadIdx.x + off_x;
   int y_pos = blockIdx.y * blockDim.y + threadIdx.y + off_y;
   float4 sample;
-  if (x_pos >= const_buf.width || y_pos >= const_buf.height ||
+  if (x_pos < 0 || y_pos < 0 || x_pos >= const_buf.width || y_pos >= const_buf.height ||
       const_buf.view_width <= 0 || const_buf.view_height <= 0)
     return;
   if (x_pos < const_buf.left || x_pos >= const_buf.right ||
@@ -2754,7 +2754,7 @@ static const char GstCudaConverterMain_str[] =
 "  int x_pos = blockIdx.x * blockDim.x + threadIdx.x + off_x;\n"
 "  int y_pos = blockIdx.y * blockDim.y + threadIdx.y + off_y;\n"
 "  float4 sample;\n"
-"  if (x_pos >= const_buf.width || y_pos >= const_buf.height ||\n"
+"  if (x_pos < 0 || y_pos < 0 || x_pos >= const_buf.width || y_pos >= const_buf.height ||\n"
 "      const_buf.view_width <= 0 || const_buf.view_height <= 0)\n"
 "    return;\n"
 "  if (x_pos < const_buf.left || x_pos >= const_buf.right ||\n"
