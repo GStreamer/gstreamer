@@ -1399,7 +1399,7 @@ GstCudaConverterMain (cudaTextureObject_t tex0, cudaTextureObject_t tex1,
   sample.w = sample.w * const_buf.alpha;
   if (!const_buf.do_blend) {
     g_output.Write (dst0, dst1, dst2, dst3, sample, x_pos, y_pos, stride0, stride1);
-  } else {
+  } else if (sample.w > 0.0f) {
     g_output.Blend (dst0, dst1, dst2, dst3, sample, x_pos, y_pos, stride0, stride1);
   }
 }
@@ -2787,7 +2787,7 @@ static const char GstCudaConverterMain_str[] =
 "  sample.w = sample.w * const_buf.alpha;\n"
 "  if (!const_buf.do_blend) {\n"
 "    g_output.Write (dst0, dst1, dst2, dst3, sample, x_pos, y_pos, stride0, stride1);\n"
-"  } else {\n"
+"  } else if (sample.w > 0.0f) {\n"
 "    g_output.Blend (dst0, dst1, dst2, dst3, sample, x_pos, y_pos, stride0, stride1);\n"
 "  }\n"
 "}\n"
