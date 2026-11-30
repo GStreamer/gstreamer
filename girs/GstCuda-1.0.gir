@@ -942,6 +942,9 @@ or %NULL if conversion is not supported</doc>
       <property name="fill-border" writable="1" transfer-ownership="none" default-value="FALSE">
         <type name="gboolean" c:type="gboolean"/>
       </property>
+      <property name="src-alpha-mode" writable="1" transfer-ownership="none" default-value="GST_CUDA_CONVERTER_ALPHA_MODE_UNSPECIFIED">
+        <type name="CudaConverterAlphaMode"/>
+      </property>
       <property name="src-height" writable="1" transfer-ownership="none" default-value="0">
         <type name="gint" c:type="gint"/>
       </property>
@@ -972,6 +975,18 @@ or %NULL if conversion is not supported</doc>
         </array>
       </field>
     </class>
+    <enumeration name="CudaConverterAlphaMode" version="1.30" glib:type-name="GstCudaConverterAlphaMode" glib:get-type="gst_cuda_converter_alpha_mode_get_type" c:type="GstCudaConverterAlphaMode">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/cuda/gstcudaconverter.h">Alpha mode.</doc>
+      <member name="unspecified" value="0" c:identifier="GST_CUDA_CONVERTER_ALPHA_MODE_UNSPECIFIED" glib:nick="unspecified" glib:name="GST_CUDA_CONVERTER_ALPHA_MODE_UNSPECIFIED">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/cuda/gstcudaconverter.h">Unspecified alpha mode</doc>
+      </member>
+      <member name="premultiplied" value="1" c:identifier="GST_CUDA_CONVERTER_ALPHA_MODE_PREMULTIPLIED" glib:nick="premultiplied" glib:name="GST_CUDA_CONVERTER_ALPHA_MODE_PREMULTIPLIED">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/cuda/gstcudaconverter.h">Premultiplied alpha</doc>
+      </member>
+      <member name="straight" value="2" c:identifier="GST_CUDA_CONVERTER_ALPHA_MODE_STRAIGHT" glib:nick="straight" glib:name="GST_CUDA_CONVERTER_ALPHA_MODE_STRAIGHT">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/cuda/gstcudaconverter.h">Straight alpha</doc>
+      </member>
+    </enumeration>
     <record name="CudaConverterClass" c:type="GstCudaConverterClass" glib:is-gtype-struct-for="CudaConverter" version="1.30">
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/cuda/gstcudaconverter.h"/>
       <field name="parent_class">

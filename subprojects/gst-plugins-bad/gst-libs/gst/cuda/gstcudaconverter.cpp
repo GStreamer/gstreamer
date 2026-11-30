@@ -649,6 +649,7 @@ struct ConstBuffer
   float alpha;
   int do_blend;
   int do_convert;
+  int premultiplied_alpha;
   float transform_u[2];
   float transform_v[2];
   float transform_offset[2];
@@ -757,7 +758,29 @@ enum
   PROP_VIDEO_DIRECTION,
   PROP_ALPHA,
   PROP_BLEND,
+  PROP_SRC_ALPHA_MODE,
 };
+
+GType
+gst_cuda_converter_alpha_mode_get_type (void)
+{
+  static GType type = 0;
+  static const GEnumValue alpha_mode[] = {
+    {GST_CUDA_CONVERTER_ALPHA_MODE_UNSPECIFIED,
+        "GST_CUDA_CONVERTER_ALPHA_MODE_UNSPECIFIED", "unspecified"},
+    {GST_CUDA_CONVERTER_ALPHA_MODE_PREMULTIPLIED,
+        "GST_CUDA_CONVERTER_ALPHA_MODE_PREMULTIPLIED", "premultiplied"},
+    {GST_CUDA_CONVERTER_ALPHA_MODE_STRAIGHT,
+        "GST_CUDA_CONVERTER_ALPHA_MODE_STRAIGHT", "straight"},
+    {0, nullptr, nullptr},
+  };
+
+  GST_CUDA_CALL_ONCE_BEGIN {
+    type = g_enum_register_static ("GstCudaConverterAlphaMode", alpha_mode);
+  } GST_CUDA_CALL_ONCE_END;
+
+  return type;
+}
 
 struct _GstCudaConverterPrivate
 {
@@ -814,6 +837,8 @@ struct _GstCudaConverterPrivate
   CUfilter_mode filter_mode = CU_TR_FILTER_MODE_LINEAR;
   gdouble alpha = 1.0;
   gboolean blend = FALSE;
+  GstCudaConverterAlphaMode src_alpha_mode =
+      GST_CUDA_CONVERTER_ALPHA_MODE_UNSPECIFIED;
 };
 
 static void gst_cuda_converter_dispose (GObject * object);
@@ -878,6 +903,10 @@ gst_cuda_converter_class_init (GstCudaConverterClass * klass)
   g_object_class_install_property (object_class, PROP_BLEND,
       g_param_spec_boolean ("blend", "Blend",
           "Enable alpha blending", FALSE, param_flags));
+  g_object_class_install_property (object_class, PROP_SRC_ALPHA_MODE,
+      g_param_spec_enum ("src-alpha-mode", "Source Alpha Mode",
+          "Source alpha mode", GST_TYPE_CUDA_CONVERTER_ALPHA_MODE,
+          GST_CUDA_CONVERTER_ALPHA_MODE_UNSPECIFIED, param_flags));
 
   GST_DEBUG_CATEGORY_INIT (gst_cuda_converter_debug,
       "cudaconverter", 0, "cudaconverter");
@@ -1063,6 +1092,17 @@ gst_cuda_converter_set_property (GObject * object, guint prop_id,
       }
       break;
     }
+    case PROP_SRC_ALPHA_MODE:
+    {
+      auto mode = (GstCudaConverterAlphaMode) g_value_get_enum (value);
+      if (priv->src_alpha_mode != mode) {
+        priv->update_const_buf = TRUE;
+        priv->src_alpha_mode = mode;
+        priv->const_buf->premultiplied_alpha =
+            (mode == GST_CUDA_CONVERTER_ALPHA_MODE_PREMULTIPLIED) ? 1 : 0;
+      }
+      break;
+    }
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -1113,6 +1153,9 @@ gst_cuda_converter_get_property (GObject * object, guint prop_id,
       break;
     case PROP_BLEND:
       g_value_set_boolean (value, priv->blend);
+      break;
+    case PROP_SRC_ALPHA_MODE:
+      g_value_set_enum (value, priv->src_alpha_mode);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1578,6 +1621,7 @@ gst_cuda_converter_setup (GstCudaConverter * self)
   priv->const_buf->fill_border = 0;
   priv->const_buf->alpha = 1;
   priv->const_buf->do_blend = 0;
+  priv->const_buf->premultiplied_alpha = 0;
 
   gst_cuda_converter_update_transform (self, (float) priv->src_width,
       (float) priv->src_height);

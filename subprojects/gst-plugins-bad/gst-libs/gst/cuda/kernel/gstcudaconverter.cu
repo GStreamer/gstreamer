@@ -47,6 +47,7 @@ struct ConstBuffer
   float alpha;
   int do_blend;
   int do_convert;
+  int premultiplied_alpha;
   float transform_u[2];
   float transform_v[2];
   float transform_offset[2];
@@ -1442,6 +1443,12 @@ GstCudaConverterMain (cudaTextureObject_t tex0, cudaTextureObject_t tex1,
     rotated.y = fmaf (x, const_buf.transform_u[1],
         fmaf (y, const_buf.transform_v[1], const_buf.transform_offset[1]));
     float4 s = g_sampler.Execute (tex0, tex1, tex2, tex3, rotated.x, rotated.y);
+    if (const_buf.premultiplied_alpha && s.w > 0.0f) {
+      float inv_a = 1.0f / s.w;
+      s.x = min (s.x * inv_a, 1.0f);
+      s.y = min (s.y * inv_a, 1.0f);
+      s.z = min (s.z * inv_a, 1.0f);
+    }
     float3 rgb = make_float3 (s.x, s.y, s.z);
     float3 yuv;
     if (const_buf.do_convert)
@@ -1489,6 +1496,7 @@ static const char GstCudaConverterMain_str[] =
 "  float alpha;\n"
 "  int do_blend;\n"
 "  int do_convert;\n"
+"  int premultiplied_alpha;\n"
 "  float transform_u[2];\n"
 "  float transform_v[2];\n"
 "  float transform_offset[2];\n"
@@ -2884,6 +2892,12 @@ static const char GstCudaConverterMain_str[] =
 "    rotated.y = fmaf (x, const_buf.transform_u[1],\n"
 "        fmaf (y, const_buf.transform_v[1], const_buf.transform_offset[1]));\n"
 "    float4 s = g_sampler.Execute (tex0, tex1, tex2, tex3, rotated.x, rotated.y);\n"
+"    if (const_buf.premultiplied_alpha && s.w > 0.0f) {\n"
+"      float inv_a = 1.0f / s.w;\n"
+"      s.x = min (s.x * inv_a, 1.0f);\n"
+"      s.y = min (s.y * inv_a, 1.0f);\n"
+"      s.z = min (s.z * inv_a, 1.0f);\n"
+"    }\n"
 "    float3 rgb = make_float3 (s.x, s.y, s.z);\n"
 "    float3 yuv;\n"
 "    if (const_buf.do_convert)\n"

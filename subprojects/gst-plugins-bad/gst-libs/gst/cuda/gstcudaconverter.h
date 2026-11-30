@@ -32,6 +32,27 @@ G_BEGIN_DECLS
 #define GST_IS_CUDA_CONVERTER_CLASS(klass)  (G_TYPE_CHECK_CLASS_TYPE((klass),GST_TYPE_CUDA_CONVERTER))
 
 /**
+ * GstCudaConverterAlphaMode:
+ * @GST_CUDA_CONVERTER_ALPHA_MODE_UNSPECIFIED: Unspecified alpha mode
+ * @GST_CUDA_CONVERTER_ALPHA_MODE_PREMULTIPLIED: Premultiplied alpha
+ * @GST_CUDA_CONVERTER_ALPHA_MODE_STRAIGHT: Straight alpha
+ *
+ * Alpha mode.
+ *
+ * Since: 1.30
+ */
+typedef enum
+{
+  GST_CUDA_CONVERTER_ALPHA_MODE_UNSPECIFIED = 0,
+  GST_CUDA_CONVERTER_ALPHA_MODE_PREMULTIPLIED = 1,
+  GST_CUDA_CONVERTER_ALPHA_MODE_STRAIGHT = 2,
+} GstCudaConverterAlphaMode;
+
+GST_CUDA_API
+GType gst_cuda_converter_alpha_mode_get_type (void);
+#define GST_TYPE_CUDA_CONVERTER_ALPHA_MODE (gst_cuda_converter_alpha_mode_get_type())
+
+/**
  * GstCudaConverter:
  *
  * Since: 1.30
