@@ -247711,6 +247711,7 @@
                 "author": "Make.TV, Inc. <info@make.tv>",
                 "description": "Sink element for RTMP streams",
                 "hierarchy": [
+                    "GstRTMPSink",
                     "GstRtmp2Sink",
                     "GstBaseSink",
                     "GstElement",
@@ -247814,6 +247815,7 @@
                 "author": "Make.TV, Inc. <info@make.tv>",
                 "description": "Source element for RTMP streams",
                 "hierarchy": [
+                    "GstRTMPSrc",
                     "GstRtmp2Src",
                     "GstPushSrc",
                     "GstBaseSrc",

@@ -96,6 +96,29 @@ typedef struct
   GstPushSrcClass parent_class;
 } GstRtmp2SrcClass;
 
+/* Wrapper subclass for legacy rtmpsrc with its own GType, needed for hotdoc */
+typedef struct
+{
+  GstRtmp2Src parent;
+} GstRTMPSrc;
+
+typedef struct
+{
+  GstRtmp2SrcClass parent_class;
+} GstRTMPSrcClass;
+
+G_DEFINE_TYPE (GstRTMPSrc, gst_rtmp_src, GST_TYPE_RTMP2_SRC);
+
+static void
+gst_rtmp_src_init (GstRTMPSrc * src)
+{
+}
+
+static void
+gst_rtmp_src_class_init (GstRTMPSrcClass * klass)
+{
+}
+
 /* GObject virtual functions */
 static void gst_rtmp2_src_set_property (GObject * object,
     guint property_id, const GValue * value, GParamSpec * pspec);
@@ -168,7 +191,7 @@ G_DEFINE_TYPE_WITH_CODE (GstRtmp2Src, gst_rtmp2_src, GST_TYPE_PUSH_SRC,
 GST_ELEMENT_REGISTER_DEFINE_WITH_CODE (rtmp2src, "rtmp2src",
     GST_RANK_PRIMARY + 1, GST_TYPE_RTMP2_SRC, rtmp2_element_init (plugin));
 GST_ELEMENT_REGISTER_DEFINE (rtmpsrc, "rtmpsrc", GST_RANK_NONE,
-    gst_rtmp2_src_get_type ());
+    gst_rtmp_src_get_type ());
 
 static void
 gst_rtmp2_src_class_init (GstRtmp2SrcClass * klass)

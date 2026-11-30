@@ -30,5 +30,9 @@ G_BEGIN_DECLS
 #define GST_TYPE_RTMP2_SRC   (gst_rtmp2_src_get_type())
 GType gst_rtmp2_src_get_type (void);
 
+#define GST_TYPE_RTMP_SRC   (gst_rtmp_src_get_type())
+GType gst_rtmp_src_get_type (void);
+
 G_END_DECLS
+
 #endif

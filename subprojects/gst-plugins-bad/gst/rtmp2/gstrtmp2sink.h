@@ -30,5 +30,8 @@ G_BEGIN_DECLS
 #define GST_TYPE_RTMP2_SINK   (gst_rtmp2_sink_get_type())
 GType gst_rtmp2_sink_get_type (void);
 
+#define GST_TYPE_RTMP_SINK   (gst_rtmp_sink_get_type())
+GType gst_rtmp_sink_get_type (void);
+
 G_END_DECLS
 #endif
