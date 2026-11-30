@@ -39,10 +39,9 @@ GType gst_vulkan_operation_get_type       (void);
  * @parent: the parent #GstObject
  * @cmd_buf: the current #GstVulkanCommandBuffer
  *
- * When using the operation @cmd_buf, you should lock it using
- * gst_vulkan_command_buffer_lock(), but you have to unlock it, with
- * gst_vulkan_command_buffer_unlock(), when calling any of #GstVulkanOperation
- * methods.
+ * @cmd_buf is locked for recording by gst_vulkan_operation_begin() and it is
+ * unlocked by gst_vulkan_operation_end() or gst_vulkan_operation_reset(). Do
+ * not lock or unlock it manually.
  *
  * Since: 1.24
  */

@@ -365,6 +365,10 @@ gst_vulkan_operation_get_barriers (GstVulkanOperation * self)
  * @self: a #GstVulkanOperation
  *
  * Resets the operation to a clean state.
+ *
+ * If it is called between gst_vulkan_operation_begin() and
+ * gst_vulkan_operation_end(), the command buffer lock, taken by the former,
+ * is released.
  */
 void
 gst_vulkan_operation_reset (GstVulkanOperation * self)
@@ -377,7 +381,10 @@ gst_vulkan_operation_reset (GstVulkanOperation * self)
 
   priv->op_submitted = FALSE;
 
-  gst_clear_vulkan_command_buffer (&self->cmd_buf);
+  if (self->cmd_buf) {
+    gst_vulkan_command_buffer_unlock (self->cmd_buf);
+    gst_clear_vulkan_command_buffer (&self->cmd_buf);
+  }
 
   gst_vulkan_operation_discard_dependencies (self);
 
@@ -395,6 +402,11 @@ gst_vulkan_operation_reset (GstVulkanOperation * self)
  *
  * Attempts to set the operation ready to work. It instantiates the common
  * command buffer in @self and calls vkBeginCommandBuffer.
+ *
+ * The command buffer is locked for recording when this function succeeds, and
+ * it is unlocked by gst_vulkan_operation_end() or gst_vulkan_operation_reset(),
+ * therefore every successful call to this function must be followed by either
+ * of them.
  *
  * After calling this function you can register commands in the command buffer,
  * and finally call gst_vulkan_operation_end(). gst_vulkan_operation_reset() is
@@ -418,6 +430,7 @@ gst_vulkan_operation_begin (GstVulkanOperation * self, GError ** error)
 
   GST_OBJECT_LOCK (self);
   if (self->cmd_buf) {
+    /* already locked for recording */
     GST_OBJECT_UNLOCK (self);
     return TRUE;
   }
@@ -439,13 +452,10 @@ gst_vulkan_operation_begin (GstVulkanOperation * self, GError ** error)
   if (priv->query_pool)
     vkCmdResetQueryPool (self->cmd_buf->cmd, priv->query_pool, 0, 1);
 
-  gst_vulkan_command_buffer_unlock (self->cmd_buf);
-
   return TRUE;
 
 error:
   {
-    gst_vulkan_command_buffer_unlock (self->cmd_buf);
     gst_vulkan_operation_reset (self);
     return FALSE;
   }
@@ -600,6 +610,9 @@ add_mini_object_to_trash_list (GstMiniObject * obj,
  * You have called gst_vulkan_operation_begin() before.
  * gst_vulkan_operation_reset() is called internally if something fails
  *
+ * If it succeeds, the command buffer is unlocked and handed to the trash list
+ * of @self, when the associated fence is signalled.
+ *
  * Returns: whether the operation failed. It might fill @error.
  */
 gboolean
@@ -622,15 +635,13 @@ gst_vulkan_operation_end (GstVulkanOperation * self, GError ** error)
   device = priv->cmd_pool->queue->device;
   fence = gst_vulkan_device_create_fence (device, error);
   if (!fence)
-    return FALSE;
+    goto error;
 
-  gst_vulkan_command_buffer_lock (self->cmd_buf);
+  /* the command buffer is locked since gst_vulkan_operation_begin(); it is
+   * unlocked when it is handed to the trash list, below */
   err = vkEndCommandBuffer (self->cmd_buf->cmd);
-  gst_vulkan_command_buffer_unlock (self->cmd_buf);
-  if (gst_vulkan_error_to_g_error (err, error, "vkEndCommandBuffer") < 0) {
-    gst_vulkan_fence_unref (fence);
-    return FALSE;
-  }
+  if (gst_vulkan_error_to_g_error (err, error, "vkEndCommandBuffer") < 0)
+    goto error;
 
   GST_OBJECT_LOCK (self);
 
@@ -670,6 +681,7 @@ gst_vulkan_operation_end (GstVulkanOperation * self, GError ** error)
       gst_vulkan_trash_list_acquire (priv->trash_list, fence,
           gst_vulkan_trash_mini_object_unref,
           GST_MINI_OBJECT_CAST (self->cmd_buf)));
+  gst_vulkan_command_buffer_unlock (self->cmd_buf);
   self->cmd_buf = NULL;
 
   for (gsize i = 0; i < priv->deps.semaphores->len; i++) {
@@ -700,6 +712,14 @@ bail:
   gst_vulkan_fence_unref (fence);
   gst_vulkan_operation_reset (self);
   return FALSE;
+
+error:
+  {
+    if (fence)
+      gst_vulkan_fence_unref (fence);
+    gst_vulkan_operation_reset (self);
+    return FALSE;
+  }
 }
 
 /**

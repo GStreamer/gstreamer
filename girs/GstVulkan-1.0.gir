@@ -5844,10 +5844,9 @@ multiple times.  This must be called before any other #GstVulkanMemory operation
       </field>
     </record>
     <class name="VulkanOperation" c:symbol-prefix="vulkan_operation" c:type="GstVulkanOperation" version="1.24" parent="Gst.Object" glib:type-name="GstVulkanOperation" glib:get-type="gst_vulkan_operation_get_type" glib:type-struct="VulkanOperationClass">
-      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkoperation.h">When using the operation @cmd_buf, you should lock it using
-gst_vulkan_command_buffer_lock(), but you have to unlock it, with
-gst_vulkan_command_buffer_unlock(), when calling any of #GstVulkanOperation
-methods.</doc>
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkoperation.h">@cmd_buf is locked for recording by gst_vulkan_operation_begin() and it is
+unlocked by gst_vulkan_operation_end() or gst_vulkan_operation_reset(). Do
+not lock or unlock it manually.</doc>
       <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkoperation.h"/>
       <constructor name="new" c:identifier="gst_vulkan_operation_new">
         <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkoperation.h"/>
@@ -5985,6 +5984,11 @@ gst_vulkan_operation_update_frame().</doc>
 Attempts to set the operation ready to work. It instantiates the common
 command buffer in @self and calls vkBeginCommandBuffer.
 
+The command buffer is locked for recording when this function succeeds, and
+it is unlocked by gst_vulkan_operation_end() or gst_vulkan_operation_reset(),
+therefore every successful call to this function must be followed by either
+of them.
+
 After calling this function you can register commands in the command buffer,
 and finally call gst_vulkan_operation_end(). gst_vulkan_operation_reset() is
 called internally if something failed.</doc>
@@ -6073,7 +6077,10 @@ vkQueueSubmit2KHR filling up the semaphores from images declared as
 dependencies.
 
 You have called gst_vulkan_operation_begin() before.
-gst_vulkan_operation_reset() is called internally if something fails</doc>
+gst_vulkan_operation_reset() is called internally if something fails
+
+If it succeeds, the command buffer is unlocked and handed to the trash list
+of @self, when the associated fence is signalled.</doc>
         <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkoperation.h"/>
         <return-value transfer-ownership="none">
           <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkoperation.c">whether the operation failed. It might fill @error.</doc>
@@ -6181,7 +6188,11 @@ Don't free @data.</doc>
         </parameters>
       </method>
       <method name="reset" c:identifier="gst_vulkan_operation_reset">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkoperation.c">Resets the operation to a clean state.</doc>
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkoperation.c">Resets the operation to a clean state.
+
+If it is called between gst_vulkan_operation_begin() and
+gst_vulkan_operation_end(), the command buffer lock, taken by the former,
+is released.</doc>
         <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkoperation.h"/>
         <return-value transfer-ownership="none">
           <type name="none" c:type="void"/>
