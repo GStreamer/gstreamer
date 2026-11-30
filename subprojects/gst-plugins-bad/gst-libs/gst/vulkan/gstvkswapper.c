@@ -1321,9 +1321,14 @@ _render_buffer_for_present (GstVulkanSwapper * swapper, guint32 swap_idx,
       swap_idx < priv->n_swap_chain_images, NULL);
   swap_img = priv->swap_chain_images[swap_idx];
 
-again:
-  if (!gst_vulkan_operation_begin (swapper->exec, error))
+  if (!(present_semaphore = new_semaphore (swapper->device, error)))
     return NULL;
+
+again:
+  if (!gst_vulkan_operation_begin (swapper->exec, error)) {
+    gst_clear_vulkan_handle (&present_semaphore);
+    return NULL;
+  }
 
   cmd_buf = swapper->exec->cmd_buf;
   barriers = gst_vulkan_operation_get_barriers (swapper->exec);
@@ -1416,9 +1421,6 @@ again:
       VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
       VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, NULL);
   gst_vulkan_barrier_state_pipeline_barrier (barriers, cmd_buf, 0);
-
-  if (!(present_semaphore = new_semaphore (swapper->device, error)))
-    return NULL;
 
   gst_vulkan_operation_add_wait_semaphore (swapper->exec,
       gst_vulkan_handle_ref (acquire_semaphore),
