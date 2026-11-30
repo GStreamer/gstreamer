@@ -246,11 +246,47 @@ can_enable_api_version (const struct extension *extension,
       NEVER_VK_VERSION, dep, gst_vulkan_physical_device_has_feature_##feat }
 #endif
 
+/* VK_KHR_sampler_ycbcr_conversion requires VK_KHR_maintenance1,
+ * VK_KHR_bind_memory2 and VK_KHR_get_memory_requirements2. They are core
+ * functionality from Vulkan 1.1 onwards, so they only need to be explicitly
+ * enabled on Vulkan 1.0 instances. */
+static gboolean
+can_enable_sampler_ycbcr_conversion (const struct extension *extension,
+    GstVulkanPhysicalDevice * phy_dev)
+{
+  if (!can_enable_api_version (extension, phy_dev))
+    return FALSE;
+
+  if (gst_vulkan_physical_device_check_api_version (phy_dev, 1, 1, 0))
+    return TRUE;
+
+  return gst_vulkan_physical_device_get_extension_info (phy_dev,
+      VK_KHR_MAINTENANCE_1_EXTENSION_NAME, NULL)
+      && gst_vulkan_physical_device_get_extension_info (phy_dev,
+      VK_KHR_BIND_MEMORY_2_EXTENSION_NAME, NULL)
+      && gst_vulkan_physical_device_get_extension_info (phy_dev,
+      VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME, NULL);
+}
+
 static const struct extension optional_extensions[] = {
   OPTIONAL_EXTENSION_VERSION (VK_KHR_SWAPCHAIN_EXTENSION_NAME,
       VK_MAKE_VERSION (1, 0, 0), NEVER_VK_VERSION),
-  OPTIONAL_EXTENSION_VERSION (VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME,
-      VK_MAKE_VERSION (1, 0, 0), NEVER_VK_VERSION),
+  {VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME,
+        can_enable_sampler_ycbcr_conversion, VK_MAKE_VERSION (1, 0, 0),
+      NEVER_VK_VERSION, NULL, gst_vulkan_physical_device_has_feature_none},
+  /* dependencies of VK_KHR_sampler_ycbcr_conversion, core since 1.1 */
+#if defined(VK_KHR_maintenance1)
+  OPTIONAL_EXTENSION_VERSION (VK_KHR_MAINTENANCE_1_EXTENSION_NAME,
+      VK_MAKE_VERSION (1, 0, 0), VK_MAKE_VERSION (1, 1, 0)),
+#endif
+#if defined(VK_KHR_bind_memory2)
+  OPTIONAL_EXTENSION_VERSION (VK_KHR_BIND_MEMORY_2_EXTENSION_NAME,
+      VK_MAKE_VERSION (1, 0, 0), VK_MAKE_VERSION (1, 1, 0)),
+#endif
+#if defined(VK_KHR_get_memory_requirements2)
+  OPTIONAL_EXTENSION_VERSION (VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME,
+      VK_MAKE_VERSION (1, 0, 0), VK_MAKE_VERSION (1, 1, 0)),
+#endif
 #if defined(VK_KHR_external_memory)
   OPTIONAL_EXTENSION_VERSION (VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
       VK_MAKE_VERSION (1, 0, 0), VK_MAKE_VERSION (1, 1, 0)),
