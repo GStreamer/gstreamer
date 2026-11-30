@@ -239898,6 +239898,11 @@
                         "desc": "Android NNAPI execution provider",
                         "name": "nnapi",
                         "value": "8"
+                    },
+                    {
+                        "desc": "NVIDIA TensorRT RTX execution provider (compiled out, requires Windows ML)",
+                        "name": "tensorrt-rtx",
+                        "value": "9"
                     }
                 ]
             },

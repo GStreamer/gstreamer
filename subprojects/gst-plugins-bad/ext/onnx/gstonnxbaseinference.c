@@ -48,6 +48,7 @@
 
 #define HIP_DYNAMIC_EP_NAME "hipgpu"
 #define MIGRAPHX_DYNAMIC_EP_NAME "MIGraphXExecutionProvider"
+#define TENSORRT_RTX_DYNAMIC_EP_NAME "NvTensorRTRTXExecutionProvider"
 #define GST_ONNX_MAX_OUTPUT_COUNT 128
 /* minimum version we require because of APIs we have compiled-in support for */
 #define MIN_ORT_API_VERSION 16
@@ -249,6 +250,20 @@ gst_onnx_execution_provider_get_type (void)
        */
       {GST_ONNX_EXECUTION_PROVIDER_NNAPI,
           "Android NNAPI execution provider", "nnapi"},
+      /**
+       * GstOnnxExecutionProvider::tensorrt-rtx
+       *
+       * NVIDIA TensorRT RTX execution provider via Windows ML
+       *
+       * Since: 1.30
+       */
+      {GST_ONNX_EXECUTION_PROVIDER_TENSORRT_RTX,
+#if HAVE_WINML
+            "NVIDIA TensorRT RTX execution provider",
+#else
+            "NVIDIA TensorRT RTX execution provider (compiled out, requires Windows ML)",
+#endif
+          "tensorrt-rtx"},
       {0, NULL, NULL},
     };
 
@@ -444,6 +459,7 @@ gst_onnx_base_inference_class_init (GstOnnxBaseInferenceClass * klass)
    *
    * Device identifier to use for inference, interpreted per execution provider.
    * For CUDA, MIGraphX and HIP this is the integer device index (e.g. "0").
+   * For TensorRT RTX this is the DXGI adapter number.
    * For Core ML this is the set of compute units the model can run on:
    * "CPUOnly", "CPUAndGPU", "CPUAndNeuralEngine" or "ALL".
    * When NULL (the default) the execution provider default is used.
@@ -461,8 +477,8 @@ gst_onnx_base_inference_class_init (GstOnnxBaseInferenceClass * klass)
    * GstOnnxBaseInference:model-cache-dir
    *
    * Directory used by the execution provider to cache compiled models.
-   * Currently supported by the MIGraphX, Vitis AI, HIP and Core ML execution
-   * providers.
+   * Currently supported by the MIGraphX, Vitis AI, HIP, Core ML and TensorRT RTX
+   * execution providers. TensorRT RTX uses this directory for its runtime cache.
    *
    * Since: 1.30
    */
@@ -977,8 +993,11 @@ gst_onnx_base_inference_append_ep (GstOnnxBaseInference * self,
   const OrtEpDevice **target_devices = NULL;
   size_t num_ep_devices = 0;
   size_t num_target_devices = 0;
-  const char *provider_options_keys[] = { "cache_dir" };
+  const char *provider_options_keys[1];
   const char *provider_options_values[1];
+  gboolean is_tensorrt_rtx =
+      g_str_equal (ep_name, TENSORRT_RTX_DYNAMIC_EP_NAME);
+  const gchar *cache_option = NULL;
   size_t num_provider_options = 0;
   size_t i;
   OrtStatus *status;
@@ -1001,8 +1020,6 @@ gst_onnx_base_inference_append_ep (GstOnnxBaseInference * self,
   for (i = 0; i < num_ep_devices; i++) {
     const char *dev_name = api->EpDevice_EpName (ep_devices[i]);
     if (g_strcmp0 (dev_name, ep_name) == 0) {
-      // Apply card_idx filter if specified, otherwise pass all devices to
-      // the EP and let it select whatever makes sense.
       if (priv->device) {
         const OrtHardwareDevice *hwdev = api->EpDevice_Device (ep_devices[i]);
         const OrtKeyValuePairs *metadata = api->HardwareDevice_Metadata (hwdev);
@@ -1023,11 +1040,10 @@ gst_onnx_base_inference_append_ep (GstOnnxBaseInference * self,
           for (j = 0; j < num_entries; j++)
             GST_LOG_OBJECT (self, "  %s = %s", keys[j], values[j]);
 
-          if (g_strcmp0 (ep_name, "hipgpu") == 0) {
+          if (g_str_equal (ep_name, HIP_DYNAMIC_EP_NAME)) {
             card_idx_str = api->GetKeyValue (metadata, "card_idx");
-          } else if (g_strcmp0 (ep_name, MIGRAPHX_DYNAMIC_EP_NAME) == 0) {
-            /* MIGraphX EP on Windows reports DXGI LUID and adapter number.
-             * Use adapter number here */
+          } else if (g_str_equal (ep_name, MIGRAPHX_DYNAMIC_EP_NAME) ||
+              is_tensorrt_rtx) {
             card_idx_str = api->GetKeyValue (metadata, "DxgiAdapterNumber");
           }
         }
@@ -1044,13 +1060,16 @@ gst_onnx_base_inference_append_ep (GstOnnxBaseInference * self,
           continue;
       }
       target_devices[num_target_devices++] = ep_devices[i];
+      /* TensorRT RTX accepts a single device. */
+      if (is_tensorrt_rtx)
+        break;
     }
   }
 
   if (num_target_devices == 0) {
     if (priv->device) {
       GST_ERROR_OBJECT (self,
-          "No %s devices found matching card_idx %s", ep_name, priv->device);
+          "No %s device found matching device index %s", ep_name, priv->device);
     } else {
       GST_ERROR_OBJECT (self, "No %s devices found", ep_name);
     }
@@ -1068,13 +1087,19 @@ gst_onnx_base_inference_append_ep (GstOnnxBaseInference * self,
    *  - repo: https://github.com/ROCm/hip-ep/
    *  - header: morphizen/morphizen-core/include/morphizen/provider_option_keys.hpp
    */
-  if (g_strcmp0 (ep_name, HIP_DYNAMIC_EP_NAME) == 0 ||
-      g_strcmp0 (ep_name, MIGRAPHX_DYNAMIC_EP_NAME) == 0) {
+  if (is_tensorrt_rtx) {
+    cache_option = "nv_runtime_cache_path";
+  } else if (g_str_equal (ep_name, HIP_DYNAMIC_EP_NAME) ||
+      g_str_equal (ep_name, MIGRAPHX_DYNAMIC_EP_NAME)) {
+    cache_option = "cache_dir";
+  }
+
+  if (cache_option) {
     const gchar *cache_dir = gst_onnx_base_inference_get_model_cache_dir (self);
 
     if (cache_dir && *cache_dir) {
-      provider_options_values[0] = cache_dir;
-      num_provider_options = 1;
+      provider_options_keys[num_provider_options] = cache_option;
+      provider_options_values[num_provider_options++] = cache_dir;
     }
   }
 
@@ -1125,6 +1150,26 @@ gst_onnx_base_inference_register_ep (GstOnnxBaseInference * self,
 
   return TRUE;
 }
+
+#if HAVE_WINML
+static gboolean
+gst_onnx_base_inference_append_winml_ep (GstOnnxBaseInference * self,
+    OrtSessionOptions * opts, const gchar * ep_name)
+{
+  gchar *lib_path = gst_onnx_winml_ep_catalog_find (ep_name);
+  gboolean registered;
+
+  if (!lib_path) {
+    GST_ERROR_OBJECT (self, "Couldn't prepare %s via Windows ML", ep_name);
+    return FALSE;
+  }
+
+  registered = gst_onnx_base_inference_register_ep (self, ep_name, lib_path);
+  g_free (lib_path);
+
+  return registered && gst_onnx_base_inference_append_ep (self, opts, ep_name);
+}
+#endif
 #endif
 
 typedef OrtStatus *(ORT_API_CALL * GstOrtAppendVsiNpuFunc) (OrtSessionOptions *
@@ -1442,6 +1487,7 @@ gst_onnx_base_inference_start (GstBaseTransform * trans)
       self->execution_provider != GST_ONNX_EXECUTION_PROVIDER_MIGRAPHX &&
       self->execution_provider != GST_ONNX_EXECUTION_PROVIDER_HIP &&
       self->execution_provider != GST_ONNX_EXECUTION_PROVIDER_VITIS_AI &&
+      self->execution_provider != GST_ONNX_EXECUTION_PROVIDER_TENSORRT_RTX &&
       self->execution_provider != GST_ONNX_EXECUTION_PROVIDER_COREML) {
     GST_WARNING_OBJECT (self,
         "model-cache-dir is not supported by the selected execution provider");
@@ -1704,27 +1750,9 @@ gst_onnx_base_inference_start (GstBaseTransform * trans)
       }
     }
 #else
-    {
-      gchar *lib_path =
-          gst_onnx_winml_ep_catalog_find (MIGRAPHX_DYNAMIC_EP_NAME);
-
-      if (!lib_path) {
-        GST_ERROR_OBJECT (self, "Couldn't prepare MIGraphX EP via WindowsML");
-        goto error;
-      }
-
-      if (!gst_onnx_base_inference_register_ep (self, MIGRAPHX_DYNAMIC_EP_NAME,
-              lib_path)) {
-        g_free (lib_path);
-        goto error;
-      }
-
-      g_free (lib_path);
-
-      if (!gst_onnx_base_inference_append_ep (self, session_options,
+      if (!gst_onnx_base_inference_append_winml_ep (self, session_options,
               MIGRAPHX_DYNAMIC_EP_NAME))
         goto error;
-    }
 #endif
       break;
 
@@ -1870,6 +1898,17 @@ gst_onnx_base_inference_start (GstBaseTransform * trans)
       }
       break;
     }
+
+    case GST_ONNX_EXECUTION_PROVIDER_TENSORRT_RTX:
+#if HAVE_WINML
+      if (!gst_onnx_base_inference_append_winml_ep (self, session_options,
+              TENSORRT_RTX_DYNAMIC_EP_NAME))
+        goto error;
+#else
+      GST_ERROR_OBJECT (self, "TensorRT RTX requires Windows ML");
+      goto error;
+#endif
+      break;
 
     case GST_ONNX_EXECUTION_PROVIDER_CPU:
     default:
