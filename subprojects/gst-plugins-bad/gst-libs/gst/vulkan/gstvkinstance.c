@@ -1172,11 +1172,14 @@ gst_vulkan_instance_open (GstVulkanInstance * instance, GError ** error)
 
 #if defined (VK_API_VERSION_1_2)
     if (vulkan_debug_level >= GST_LEVEL_ERROR) {
+      /* GPU-assisted validation needs Vulkan 1.1 */
+      guint skip = requested_instance_api < VK_MAKE_VERSION (1, 1, 0) ? 2 : 0;
+
       /* *INDENT-OFF* */
       validation_features = (VkValidationFeaturesEXT) {
           .sType = VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT,
-          .pEnabledValidationFeatures = feat_list,
-          .enabledValidationFeatureCount = G_N_ELEMENTS (feat_list),
+          .pEnabledValidationFeatures = feat_list + skip,
+          .enabledValidationFeatureCount = G_N_ELEMENTS (feat_list) - skip,
       };
       inst_info.pNext = &validation_features;
       /* *INDENT-ON* */

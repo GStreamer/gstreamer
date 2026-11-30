@@ -1113,39 +1113,52 @@ add_extra_features (GstVulkanPhysicalDevice * device)
 {
   GstVulkanPhysicalDevicePrivate *priv = GET_PRIV (device);
 
+  /* Only chain the core feature structures of the API version in use: a
+   * device created for an older version must not get them. */
+#if defined (VK_API_VERSION_1_4)
+  if (!gst_vulkan_physical_device_check_api_version (device, 1, 4, 0))
+    priv->features13.pNext = NULL;
+#endif
+#if defined (VK_API_VERSION_1_3)
+  if (!gst_vulkan_physical_device_check_api_version (device, 1, 3, 0))
+    priv->features12.pNext = NULL;
+#endif
+  if (!gst_vulkan_physical_device_check_api_version (device, 1, 2, 0))
+    priv->features11.pNext = NULL;
+
 #if defined (VK_KHR_timeline_semaphore)
   if (!gst_vulkan_physical_device_check_api_version (device, 1, 2, 0)) {
     priv->timeline_semaphore.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES_KHR;
-    vk_link_struct (&priv->features12, &priv->timeline_semaphore);
+    vk_link_struct (&priv->features10, &priv->timeline_semaphore);
   }
 #endif
 #if defined (VK_KHR_synchronization2)
   if (!gst_vulkan_physical_device_check_api_version (device, 1, 3, 0)) {
     priv->synchronization2.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR;
-    vk_link_struct (&priv->features12, &priv->synchronization2);
+    vk_link_struct (&priv->features10, &priv->synchronization2);
   }
 #endif
 #if defined (VK_KHR_video_maintenance1)
   priv->videomaintenance1.sType =
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_MAINTENANCE_1_FEATURES_KHR;
-  vk_link_struct (&priv->features12, &priv->videomaintenance1);
+  vk_link_struct (&priv->features10, &priv->videomaintenance1);
 #endif
 #if defined (VK_KHR_video_maintenance2)
   priv->videomaintenance2.sType =
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_MAINTENANCE_2_FEATURES_KHR;
-  vk_link_struct (&priv->features12, &priv->videomaintenance2);
+  vk_link_struct (&priv->features10, &priv->videomaintenance2);
 #endif
 #if defined (VK_KHR_video_encode_av1)
   priv->video_encoder_av1.sType =
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_ENCODE_AV1_FEATURES_KHR;
-  vk_link_struct (&priv->features12, &priv->video_encoder_av1);
+  vk_link_struct (&priv->features10, &priv->video_encoder_av1);
 #endif
 #if defined(VK_KHR_video_decode_vp9)
   priv->video_decoder_vp9.sType =
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_DECODE_VP9_FEATURES_KHR;
-  vk_link_struct (&priv->features12, &priv->video_decoder_vp9);
+  vk_link_struct (&priv->features10, &priv->video_decoder_vp9);
 #endif
 }
 #endif /* VK_API_VERSION_1_2 */
