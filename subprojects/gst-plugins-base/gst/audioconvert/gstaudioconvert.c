@@ -1420,7 +1420,7 @@ gst_audio_convert_fixate_channels (GstBaseTransform * base, GstStructure * ins,
       return;
 
     /* if output layout is fixed already and looks sane, we're done */
-    if (n_bits_set (out_mask) == out_chans)
+    if (out_mask == 0 || n_bits_set (out_mask) == out_chans)
       return;
 
     if (n_bits_set (out_mask) < in_chans) {
