@@ -1889,6 +1889,77 @@ GST_START_TEST (test_converter_samples)
 
 GST_END_TEST;
 
+GST_START_TEST (test_converter_unpositioned)
+{
+  const GstAudioChannelPosition unpos_2[2] = {
+    GST_AUDIO_CHANNEL_POSITION_NONE,
+    GST_AUDIO_CHANNEL_POSITION_NONE
+  };
+  GstAudioInfo pos_info, unpos_info, mono_info;
+  GstAudioConverter *convert;
+  GstStructure *config;
+  GValue empty_matrix = G_VALUE_INIT;
+  gint16 in_samples[2] = { 1, 2 };
+  gint16 out_samples[2] = { 0, 0 };
+  gpointer in_ptr = in_samples;
+  gpointer out_ptr = out_samples;
+
+  gst_audio_info_init (&pos_info);
+  gst_audio_info_set_format (&pos_info, GST_AUDIO_FORMAT_S16, 48000, 2,
+      stereo_positions);
+  gst_audio_info_init (&unpos_info);
+  gst_audio_info_set_format (&unpos_info, GST_AUDIO_FORMAT_S16, 48000, 2,
+      unpos_2);
+  gst_audio_info_init (&mono_info);
+  gst_audio_info_set_format (&mono_info, GST_AUDIO_FORMAT_S16, 48000, 1, NULL);
+
+  /* Reject positioned to unpositioned without a mix-matrix */
+  convert = gst_audio_converter_new (GST_AUDIO_CONVERTER_FLAG_NONE,
+      &pos_info, &unpos_info, NULL);
+  fail_unless (convert == NULL);
+
+  /* Reject unpositioned when channel counts differ without a mix-matrix */
+  convert = gst_audio_converter_new (GST_AUDIO_CONVERTER_FLAG_NONE,
+      &unpos_info, &mono_info, NULL);
+  fail_unless (convert == NULL);
+
+  /* Allow unpositioned to positioned with matching channel counts */
+  convert = gst_audio_converter_new (GST_AUDIO_CONVERTER_FLAG_NONE,
+      &unpos_info, &pos_info, NULL);
+  fail_unless (convert != NULL);
+  fail_unless (gst_audio_converter_samples (convert,
+          GST_AUDIO_CONVERTER_FLAG_NONE, &in_ptr, 1, &out_ptr, 1));
+  fail_unless_equals_int (out_samples[0], 1);
+  fail_unless_equals_int (out_samples[1], 2);
+  gst_audio_converter_free (convert);
+
+  /* Allow matching unpositioned channels */
+  convert = gst_audio_converter_new (GST_AUDIO_CONVERTER_FLAG_NONE,
+      &unpos_info, &unpos_info, NULL);
+  fail_unless (convert != NULL);
+  gst_audio_converter_free (convert);
+
+  /* Allow positioned to unpositioned with a mix-matrix */
+  g_value_init (&empty_matrix, GST_TYPE_ARRAY);
+  config = gst_structure_new_empty ("GstAudioConverterConfig");
+  gst_structure_set_value (config, GST_AUDIO_CONVERTER_OPT_MIX_MATRIX,
+      &empty_matrix);
+
+  out_samples[0] = out_samples[1] = 0;
+  convert = gst_audio_converter_new (GST_AUDIO_CONVERTER_FLAG_NONE,
+      &pos_info, &unpos_info, config);
+  fail_unless (convert != NULL);
+  fail_unless (gst_audio_converter_samples (convert,
+          GST_AUDIO_CONVERTER_FLAG_NONE, &in_ptr, 1, &out_ptr, 1));
+  fail_unless_equals_int (out_samples[0], 1);
+  fail_unless_equals_int (out_samples[1], 2);
+  gst_audio_converter_free (convert);
+
+  g_value_unset (&empty_matrix);
+}
+
+GST_END_TEST;
+
 /* Build a full GstAudioMeta serialization and try to deserialize it. */
 static GstAudioMeta *
 audio_meta_deser_payload (GstBuffer * buffer, gint32 format, gint32 layout,
@@ -2108,6 +2179,7 @@ audio_suite (void)
   tcase_add_test (tc_chain, test_audio_meta_serialize);
   tcase_add_test (tc_chain, test_audio_meta_serialize_65_chans);
   tcase_add_test (tc_chain, test_converter_samples);
+  tcase_add_test (tc_chain, test_converter_unpositioned);
   tcase_add_test (tc_chain, test_audio_meta_deserialize);
 
   return s;
