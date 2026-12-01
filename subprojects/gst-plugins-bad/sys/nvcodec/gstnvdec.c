@@ -606,6 +606,10 @@ gst_nvdec_negotiate (GstVideoDecoder * decoder)
   state = gst_video_decoder_set_output_state (GST_VIDEO_DECODER (nvdec),
       GST_VIDEO_INFO_FORMAT (out_info), GST_VIDEO_INFO_WIDTH (out_info),
       GST_VIDEO_INFO_HEIGHT (out_info), nvdec->input_state);
+  if (!state) {
+    GST_ERROR_OBJECT (nvdec, "Failed to set video decoder output state");
+    return FALSE;
+  }
   vinfo = &state->info;
 
   /* update output info with CUvidparser provided one */
