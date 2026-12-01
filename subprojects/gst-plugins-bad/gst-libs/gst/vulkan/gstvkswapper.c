@@ -116,10 +116,9 @@ G_DEFINE_TYPE_WITH_CODE (GstVulkanSwapper, gst_vulkan_swapper,
     GST_DEBUG_CATEGORY_INIT (GST_CAT_DEFAULT,
         "vulkanswapper", 0, "Vulkan Swapper"));
 
-static void _on_window_draw (GstVulkanWindow * window,
-    GstVulkanSwapper * swapper);
+static void _on_window_draw (GstVulkanWindow * window, gpointer data);
 static void _on_window_resize (GstVulkanWindow * window,
-    guint width, guint height, GstVulkanSwapper * swapper);
+    guint width, guint height, gpointer data);
 
 static inline GMutex *
 render_get_lock (gpointer swapper)
@@ -477,11 +476,18 @@ _vulkan_swapper_retrieve_surface_properties (GstVulkanSwapper * swapper,
 }
 
 static gboolean
-_on_window_close (GstVulkanWindow * window, GstVulkanSwapper * swapper)
+_on_window_close (GstVulkanWindow * window, gpointer data)
 {
-  GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
+  GstVulkanSwapper *swapper = g_weak_ref_get ((GWeakRef *) data);
+  GstVulkanSwapperPrivate *priv;
+
+  if (!swapper)
+    return TRUE;
+
+  priv = GET_PRIV (swapper);
 
   g_atomic_int_set (&priv->to_quit, 1);
+  g_object_unref (swapper);
 
   return TRUE;
 }
@@ -630,6 +636,24 @@ gst_vulkan_swapper_class_init (GstVulkanSwapperClass * klass)
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 }
 
+static gpointer
+_new_window_callback_target (GstVulkanSwapper * swapper)
+{
+  GWeakRef *ref = g_new0 (GWeakRef, 1);
+
+  g_weak_ref_init (ref, swapper);
+  return ref;
+}
+
+static void
+_free_window_callback_target (gpointer data, GClosure * closure)
+{
+  GWeakRef *ref = data;
+
+  g_weak_ref_clear (ref);
+  g_free (ref);
+}
+
 GstVulkanSwapper *
 gst_vulkan_swapper_new (GstVulkanDevice * device, GstVulkanWindow * window)
 {
@@ -647,12 +671,15 @@ gst_vulkan_swapper_new (GstVulkanDevice * device, GstVulkanWindow * window)
   }
   priv = GET_PRIV (swapper);
 
-  priv->close_id = g_signal_connect (swapper->window, "close",
-      (GCallback) _on_window_close, swapper);
-  priv->draw_id = g_signal_connect (swapper->window, "draw",
-      (GCallback) _on_window_draw, swapper);
-  priv->resize_id = g_signal_connect (swapper->window, "resize",
-      (GCallback) _on_window_resize, swapper);
+  priv->close_id = g_signal_connect_data (swapper->window, "close",
+      (GCallback) _on_window_close, _new_window_callback_target (swapper),
+      _free_window_callback_target, 0);
+  priv->draw_id = g_signal_connect_data (swapper->window, "draw",
+      (GCallback) _on_window_draw, _new_window_callback_target (swapper),
+      _free_window_callback_target, 0);
+  priv->resize_id = g_signal_connect_data (swapper->window, "resize",
+      (GCallback) _on_window_resize,
+      _new_window_callback_target (swapper), _free_window_callback_target, 0);
 
   return swapper;
 }
@@ -1354,32 +1381,44 @@ gst_vulkan_swapper_render_buffer (GstVulkanSwapper * swapper,
 }
 
 static void
-_on_window_draw (GstVulkanWindow * window, GstVulkanSwapper * swapper)
+_on_window_draw (GstVulkanWindow * window, gpointer data)
 {
-  GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
+  GstVulkanSwapper *swapper = g_weak_ref_get ((GWeakRef *) data);
+  GstVulkanSwapperPrivate *priv;
   GError *error = NULL;
 
-  RENDER_LOCK (swapper);
-  if (!priv->current_buffer) {
-    GST_DEBUG_OBJECT (swapper, "No buffer to render");
-    RENDER_UNLOCK (swapper);
+  if (!swapper)
     return;
-  }
 
-  /* TODO: perform some rate limiting of the number of redraw events */
-  if (!_render_buffer_unlocked (swapper, priv->current_buffer, &error))
-    GST_ERROR_OBJECT (swapper, "Failed to redraw buffer %p %s",
-        priv->current_buffer, error->message);
-  g_clear_error (&error);
+  priv = GET_PRIV (swapper);
+
+  RENDER_LOCK (swapper);
+  if (priv->current_buffer) {
+    /* TODO: perform some rate limiting of the number of redraw events */
+    if (!_render_buffer_unlocked (swapper, priv->current_buffer, &error))
+      GST_ERROR_OBJECT (swapper, "Failed to redraw buffer %p %s",
+          priv->current_buffer, error->message);
+    g_clear_error (&error);
+  } else {
+    GST_DEBUG_OBJECT (swapper, "No buffer to render");
+  }
   RENDER_UNLOCK (swapper);
+
+  g_object_unref (swapper);
 }
 
 static void
 _on_window_resize (GstVulkanWindow * window, guint width, guint height,
-    GstVulkanSwapper * swapper)
+    gpointer data)
 {
-  GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
+  GstVulkanSwapper *swapper = g_weak_ref_get ((GWeakRef *) data);
+  GstVulkanSwapperPrivate *priv;
   GError *error = NULL;
+
+  if (!swapper)
+    return;
+
+  priv = GET_PRIV (swapper);
 
   RENDER_LOCK (swapper);
   /* Fixed-extent surfaces can only be recreated after caps have been
@@ -1391,6 +1430,8 @@ _on_window_resize (GstVulkanWindow * window, guint width, guint height,
     g_clear_error (&error);
   }
   RENDER_UNLOCK (swapper);
+
+  g_object_unref (swapper);
 }
 
 /**
