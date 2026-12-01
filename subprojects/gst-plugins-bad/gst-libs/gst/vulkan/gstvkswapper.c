@@ -74,6 +74,7 @@ struct _GstVulkanSwapperPrivate
   gint to_quit;
   GstBuffer *current_buffer;
   gboolean any_current_extent;
+  gboolean needs_swapchain_resize;
 
   /* signal handlers */
   gulong close_id;
@@ -983,7 +984,8 @@ _swapchain_resize (GstVulkanSwapper * swapper, GError ** error)
 
 
 static gboolean
-configure_display_from_info (GstVulkanSwapper * swapper, GstVideoInfo * vinfo)
+configure_display_from_info (GstVulkanSwapper * swapper, GstVideoInfo * vinfo,
+    guint * dar_width, guint * dar_height)
 {
   GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
   gint width;
@@ -1023,24 +1025,23 @@ configure_display_from_info (GstVulkanSwapper * swapper, GstVideoInfo * vinfo)
 
   if (height % display_ratio_den == 0) {
     GST_DEBUG_OBJECT (swapper, "keeping video height");
-    priv->dar_width = (guint)
+    *dar_width = (guint)
         gst_util_uint64_scale_int (height, display_ratio_num,
         display_ratio_den);
-    priv->dar_height = height;
+    *dar_height = height;
   } else if (width % display_ratio_num == 0) {
     GST_DEBUG_OBJECT (swapper, "keeping video width");
-    priv->dar_width = width;
-    priv->dar_height = (guint)
+    *dar_width = width;
+    *dar_height = (guint)
         gst_util_uint64_scale_int (width, display_ratio_den, display_ratio_num);
   } else {
     GST_DEBUG_OBJECT (swapper, "approximating while keeping video height");
-    priv->dar_width = (guint)
+    *dar_width = (guint)
         gst_util_uint64_scale_int (height, display_ratio_num,
         display_ratio_den);
-    priv->dar_height = height;
+    *dar_height = height;
   }
-  GST_DEBUG_OBJECT (swapper, "scaling to %dx%d", priv->dar_width,
-      priv->dar_height);
+  GST_DEBUG_OBJECT (swapper, "scaling to %dx%d", *dar_width, *dar_height);
 
   return TRUE;
 }
@@ -1050,22 +1051,34 @@ gst_vulkan_swapper_set_caps (GstVulkanSwapper * swapper, GstCaps * caps,
     GError ** error)
 {
   GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
+  GstVideoInfo v_info;
+  guint dar_width, dar_height;
 
-  if (!gst_video_info_from_caps (&priv->v_info, caps)) {
+  if (!gst_video_info_from_caps (&v_info, caps)) {
     g_set_error (error, GST_VULKAN_ERROR,
         VK_ERROR_INITIALIZATION_FAILED, "Failed to get GstVideoInfo from caps");
     return FALSE;
   }
 
-  if (!configure_display_from_info (swapper, &priv->v_info)) {
+  RENDER_LOCK (swapper);
+
+  if (!configure_display_from_info (swapper, &v_info, &dar_width, &dar_height)) {
+    RENDER_UNLOCK (swapper);
     g_set_error (error, GST_VULKAN_ERROR,
         VK_ERROR_INITIALIZATION_FAILED, "Failed to configure display sizes");
     return FALSE;
   }
 
+  priv->v_info = v_info;
+  priv->dar_width = dar_width;
+  priv->dar_height = dar_height;
   gst_caps_replace (&priv->caps, caps);
 
-  return _swapchain_resize (swapper, error);
+  priv->needs_swapchain_resize = TRUE;
+
+  RENDER_UNLOCK (swapper);
+
+  return TRUE;
 }
 
 static GstVulkanHandle *
@@ -1249,6 +1262,12 @@ _render_buffer_unlocked (GstVulkanSwapper * swapper,
     goto error;
   }
 
+  if (priv->needs_swapchain_resize || !priv->swap_chain_images) {
+    if (!_swapchain_resize (swapper, error))
+      goto error;
+    priv->needs_swapchain_resize = FALSE;
+  }
+
   gst_buffer_replace (&priv->current_buffer, buffer);
 
 reacquire:
@@ -1393,7 +1412,7 @@ _on_window_draw (GstVulkanWindow * window, gpointer data)
   priv = GET_PRIV (swapper);
 
   RENDER_LOCK (swapper);
-  if (priv->current_buffer) {
+  if (priv->current_buffer && !priv->needs_swapchain_resize) {
     /* TODO: perform some rate limiting of the number of redraw events */
     if (!_render_buffer_unlocked (swapper, priv->current_buffer, &error))
       GST_ERROR_OBJECT (swapper, "Failed to redraw buffer %p %s",
