@@ -186,9 +186,10 @@ Common mistakes at this point are:
 
 a) [Not setting up an SSH key](https://gitlab.freedesktop.org/profile/keys)
 
-b) Having a private fork. You can change your fork to public in the settings:
-https://gitlab.freedesktop.org/$GITLAB_USERNAME/gstreamer/edit (replace `$GITLAB_USERNAME`
-with your actual gitlab username)
+b) Having a private or internal fork, which will cause pipeline failures
+   while merging your MR. You can change your fork to public in the settings:
+   https://gitlab.freedesktop.org/$GITLAB_USERNAME/gstreamer/edit
+   (replace `$GITLAB_USERNAME` with your actual gitlab username)
 
 #### Setting up your branch
 
