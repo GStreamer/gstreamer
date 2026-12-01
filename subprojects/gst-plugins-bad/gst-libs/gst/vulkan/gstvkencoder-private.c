@@ -264,6 +264,13 @@ gst_vulkan_encoder_picture_init (GstVulkanEncoderPicture * pic,
 
   pic->img_view = gst_vulkan_video_image_create_view (pic->in_buffer,
       priv->layered_dpb, TRUE, NULL);
+  if (!pic->img_view) {
+    GST_WARNING_OBJECT (self, "Couldn't create an encode view of the input");
+    gst_clear_buffer (&pic->in_buffer);
+    gst_clear_buffer (&pic->dpb_buffer);
+    gst_clear_buffer (&pic->out_buffer);
+    return FALSE;
+  }
 
   if (priv->layered_dpb) {
     pic->dpb_view = gst_vulkan_image_view_ref (priv->layered_view);
