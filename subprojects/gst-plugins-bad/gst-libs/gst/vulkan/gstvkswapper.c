@@ -120,6 +120,7 @@ G_DEFINE_TYPE_WITH_CODE (GstVulkanSwapper, gst_vulkan_swapper,
 static void _on_window_draw (GstVulkanWindow * window, gpointer data);
 static void _on_window_resize (GstVulkanWindow * window,
     guint width, guint height, gpointer data);
+static void _clear_swap_chain_images (GstVulkanSwapper * swapper);
 
 static inline GMutex *
 render_get_lock (gpointer swapper)
@@ -541,7 +542,6 @@ gst_vulkan_swapper_finalize (GObject * object)
   GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
   GstVulkanInstance *instance =
       gst_vulkan_device_get_instance (swapper->device);
-  int i;
 
   g_signal_handler_disconnect (swapper->window, priv->draw_id);
   priv->draw_id = 0;
@@ -558,14 +558,7 @@ gst_vulkan_swapper_finalize (GObject * object)
   gst_object_unref (priv->trash_list);
   priv->trash_list = NULL;
 
-  if (priv->swap_chain_images) {
-    for (i = 0; i < priv->n_swap_chain_images; i++) {
-      gst_memory_unref ((GstMemory *) priv->swap_chain_images[i]);
-      priv->swap_chain_images[i] = NULL;
-    }
-    g_free (priv->swap_chain_images);
-  }
-  priv->swap_chain_images = NULL;
+  _clear_swap_chain_images (swapper);
 
   if (priv->swap_chain)
     priv->DestroySwapchainKHR (swapper->device->device, priv->swap_chain, NULL);
@@ -750,6 +743,21 @@ gst_vulkan_swapper_get_supported_caps (GstVulkanSwapper * swapper,
   return intersect;
 }
 
+static void
+_clear_swap_chain_images (GstVulkanSwapper * swapper)
+{
+  GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
+  guint32 i;
+
+  for (i = 0; priv->swap_chain_images && i < priv->n_swap_chain_images; i++) {
+    if (priv->swap_chain_images[i])
+      gst_memory_unref ((GstMemory *) priv->swap_chain_images[i]);
+  }
+
+  g_clear_pointer (&priv->swap_chain_images, g_free);
+  priv->n_swap_chain_images = 0;
+}
+
 static gboolean
 _allocate_swapchain (GstVulkanSwapper * swapper, GstCaps * caps,
     GError ** error)
@@ -926,8 +934,10 @@ _allocate_swapchain (GstVulkanSwapper * swapper, GstCaps * caps,
   err =
       priv->GetSwapchainImagesKHR (swapper->device->device,
       priv->swap_chain, &priv->n_swap_chain_images, NULL);
-  if (gst_vulkan_error_to_g_error (err, error, "vkGetSwapchainImagesKHR") < 0)
+  if (gst_vulkan_error_to_g_error (err, error, "vkGetSwapchainImagesKHR") < 0) {
+    priv->n_swap_chain_images = 0;
     return FALSE;
+  }
 
   swap_chain_images = g_new0 (VkImage, priv->n_swap_chain_images);
   err =
@@ -935,34 +945,46 @@ _allocate_swapchain (GstVulkanSwapper * swapper, GstCaps * caps,
       priv->swap_chain, &priv->n_swap_chain_images, swap_chain_images);
   if (gst_vulkan_error_to_g_error (err, error, "vkGetSwapchainImagesKHR") < 0) {
     g_free (swap_chain_images);
+    priv->n_swap_chain_images = 0;
     return FALSE;
   }
 
   priv->swap_chain_images =
       g_new0 (GstVulkanImageMemory *, priv->n_swap_chain_images);
   for (i = 0; i < priv->n_swap_chain_images; i++) {
-    priv->swap_chain_images[i] = (GstVulkanImageMemory *)
+    GstVulkanImageMemory *img;
+
+    img = (GstVulkanImageMemory *)
         gst_vulkan_image_memory_wrapped (swapper->device, swap_chain_images[i],
         format, swapchain_dims.width, swapchain_dims.height,
         VK_IMAGE_TILING_OPTIMAL, usage, NULL, NULL);
 
-    priv->swap_chain_images[i]->barrier.parent.pipeline_stages =
-        VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
-    priv->swap_chain_images[i]->barrier.parent.access_flags =
-        VK_ACCESS_TRANSFER_READ_BIT;
-    priv->swap_chain_images[i]->barrier.image_layout =
-        VK_IMAGE_LAYOUT_UNDEFINED;
+    if (!img) {
+      g_set_error (error, GST_VULKAN_ERROR, VK_ERROR_OUT_OF_HOST_MEMORY,
+          "Failed to wrap swapchain image %u", i);
+      goto no_images;
+    }
+
+    priv->swap_chain_images[i] = img;
+
+    img->barrier.parent.pipeline_stages = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+    img->barrier.parent.access_flags = VK_ACCESS_TRANSFER_READ_BIT;
+    img->barrier.image_layout = VK_IMAGE_LAYOUT_UNDEFINED;
   }
 
   g_free (swap_chain_images);
   return TRUE;
+
+no_images:
+  g_free (swap_chain_images);
+  _clear_swap_chain_images (swapper);
+  return FALSE;
 }
 
 static gboolean
 _swapchain_resize (GstVulkanSwapper * swapper, GError ** error)
 {
   GstVulkanSwapperPrivate *priv = GET_PRIV (swapper);
-  int i;
 
   if (!swapper->exec) {
     if (!_vulkan_swapper_retrieve_surface_properties (swapper, error)) {
@@ -970,14 +992,7 @@ _swapchain_resize (GstVulkanSwapper * swapper, GError ** error)
     }
   }
 
-  if (priv->swap_chain_images) {
-    for (i = 0; i < priv->n_swap_chain_images; i++) {
-      if (priv->swap_chain_images[i])
-        gst_memory_unref ((GstMemory *) priv->swap_chain_images[i]);
-    }
-    g_free (priv->swap_chain_images);
-    priv->swap_chain_images = NULL;
-  }
+  _clear_swap_chain_images (swapper);
 
   return _allocate_swapchain (swapper, priv->caps, error);
 }
@@ -1114,7 +1129,8 @@ _render_buffer_for_present (GstVulkanSwapper * swapper, guint32 swap_idx,
   GstVulkanHandle *present_semaphore = NULL;
   GstVideoRectangle src;
 
-  g_return_val_if_fail (swap_idx < priv->n_swap_chain_images, FALSE);
+  g_return_val_if_fail (priv->swap_chain_images &&
+      swap_idx < priv->n_swap_chain_images, NULL);
   swap_img = priv->swap_chain_images[swap_idx];
 
 again:
