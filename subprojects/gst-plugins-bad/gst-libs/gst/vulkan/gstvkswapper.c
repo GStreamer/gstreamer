@@ -551,13 +551,16 @@ gst_vulkan_swapper_finalize (GObject * object)
   GstVulkanInstance *instance =
       gst_vulkan_device_get_instance (swapper->device);
 
-  g_signal_handler_disconnect (swapper->window, priv->draw_id);
+  if (priv->draw_id)
+    g_signal_handler_disconnect (swapper->window, priv->draw_id);
   priv->draw_id = 0;
 
-  g_signal_handler_disconnect (swapper->window, priv->close_id);
+  if (priv->close_id)
+    g_signal_handler_disconnect (swapper->window, priv->close_id);
   priv->close_id = 0;
 
-  g_signal_handler_disconnect (swapper->window, priv->resize_id);
+  if (priv->resize_id)
+    g_signal_handler_disconnect (swapper->window, priv->resize_id);
   priv->resize_id = 0;
 
   if (!gst_vulkan_trash_list_wait (priv->trash_list, -1))
