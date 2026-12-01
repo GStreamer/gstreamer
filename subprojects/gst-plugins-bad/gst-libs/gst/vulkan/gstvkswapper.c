@@ -503,11 +503,15 @@ gst_vulkan_swapper_set_property (GObject * object, guint prop_id,
 
   switch (prop_id) {
     case PROP_FORCE_ASPECT_RATIO:
+      RENDER_LOCK (swapper);
       priv->force_aspect_ratio = g_value_get_boolean (value);
+      RENDER_UNLOCK (swapper);
       break;
     case PROP_PIXEL_ASPECT_RATIO:
+      RENDER_LOCK (swapper);
       priv->par_n = gst_value_get_fraction_numerator (value);
       priv->par_d = gst_value_get_fraction_denominator (value);
+      RENDER_UNLOCK (swapper);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -524,10 +528,14 @@ gst_vulkan_swapper_get_property (GObject * object, guint prop_id,
 
   switch (prop_id) {
     case PROP_FORCE_ASPECT_RATIO:
+      RENDER_LOCK (swapper);
       g_value_set_boolean (value, priv->force_aspect_ratio);
+      RENDER_UNLOCK (swapper);
       break;
     case PROP_PIXEL_ASPECT_RATIO:
+      RENDER_LOCK (swapper);
       gst_value_set_fraction (value, priv->par_n, priv->par_d);
+      RENDER_UNLOCK (swapper);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
