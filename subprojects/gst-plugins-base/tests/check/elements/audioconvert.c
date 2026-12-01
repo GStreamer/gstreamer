@@ -1903,6 +1903,19 @@ GST_START_TEST (test_convert_undefined_multichannel)
         in, in_caps, out, out_caps);
   }
 
+  /* 2 channels, stereo => 2 channels, NONE positions without mix-matrix */
+  {
+    gint16 in[] = { 1, 2 };
+    gint16 out[] = { 0, 0 };
+    GstCaps *in_caps = get_int_mc_caps (2, G_BYTE_ORDER, 16, 16, TRUE,
+        INTERLEAVED, NULL);
+    GstCaps *out_caps = get_int_mc_caps (2, G_BYTE_ORDER, 16, 16, TRUE,
+        INTERLEAVED, undefined_positions[2 - 1]);
+
+    RUN_CONVERSION_TO_FAIL ("2 channels stereo => 2 channels undefined layout",
+        in, in_caps, out, out_caps);
+  }
+
   /* 8 channels, with positions => 2 channels (makes sure channel-position
    * fields are removed properly in some cases in ::transform_caps, so we
    * don't up with caps with 2 channels and 8 channel positions) */
@@ -2459,23 +2472,19 @@ GST_START_TEST (test_mix_matrix_concurrent_update)
 
 GST_END_TEST;
 
-/* Regression test for https://gitlab.freedesktop.org/gstreamer/gstreamer/-/issues/4579 */
-GST_START_TEST (test_mix_matrix_sets_channel_masks)
+static void
+check_mix_matrix_channel_mask (const gchar * incaps_str,
+    const gchar * outcaps_str, gint in_channels, gint out_channels)
 {
-  GstCaps *incaps = gst_caps_from_string ("audio/x-raw, "
-      "format = (string) S16LE, "
-      "layout = (string) interleaved, "
-      "channel-mask = (bitmask) 0, "
-      "rate = (int) 44100, " "channels = (int) 2 ");
-  GstCaps *outcaps = gst_caps_from_string ("audio/x-raw,channels = (int) 8");
+  GstCaps *incaps = gst_caps_from_string (incaps_str);
+  GstCaps *outcaps = gst_caps_from_string (outcaps_str);
 
-  /* Create 2:8 mix matrix */
   GValue mix_matrix = G_VALUE_INIT;
   g_value_init (&mix_matrix, GST_TYPE_ARRAY);
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < out_channels; i++) {
     GValue row = G_VALUE_INIT;
     g_value_init (&row, GST_TYPE_ARRAY);
-    for (int j = 0; j < 2; j++) {
+    for (int j = 0; j < in_channels; j++) {
       GValue value = G_VALUE_INIT;
       g_value_init (&value, G_TYPE_FLOAT);
       g_value_set_float (&value, (i == j) ? 1.0 : 0.0);
@@ -2493,11 +2502,24 @@ GST_START_TEST (test_mix_matrix_sets_channel_masks)
 
   /* Pushing a buffer should work */
   GstBuffer *outbuffer = NULL;
-  GstBuffer *buffer = gst_buffer_new_and_alloc (1 * 2 * 2);
+  GstBuffer *buffer = gst_buffer_new_and_alloc (1 * 2 * in_channels);
+  GstMapInfo map;
+  fail_unless (gst_buffer_map (buffer, &map, GST_MAP_WRITE));
+  for (int i = 0; i < in_channels; i++)
+    GST_WRITE_UINT16_LE (map.data + i * 2, i + 1);
+  gst_buffer_unmap (buffer, &map);
+
   fail_unless_equals_int (gst_pad_push (mysrcpad, buffer), GST_FLOW_OK);
   fail_unless (g_list_length (buffers) == 1);
   fail_if ((outbuffer = (GstBuffer *) buffers->data) == NULL);
-  fail_unless_equals_int (gst_buffer_get_size (outbuffer), 1 * 2 * 8);
+  fail_unless_equals_int (gst_buffer_get_size (outbuffer),
+      1 * 2 * out_channels);
+  fail_unless (gst_buffer_map (outbuffer, &map, GST_MAP_READ));
+  for (int i = 0; i < out_channels; i++) {
+    guint16 expected = (i < in_channels) ? (i + 1) : 0;
+    fail_unless_equals_int (GST_READ_UINT16_LE (map.data + i * 2), expected);
+  }
+  gst_buffer_unmap (outbuffer, &map);
   buffers = g_list_remove (buffers, outbuffer);
   gst_buffer_unref (outbuffer);
 
@@ -2506,6 +2528,25 @@ GST_START_TEST (test_mix_matrix_sets_channel_masks)
   gst_caps_unref (incaps);
   gst_caps_unref (outcaps);
   g_value_unset (&mix_matrix);
+}
+
+GST_START_TEST (test_mix_matrix_sets_channel_masks)
+{
+  /* Regression test for https://gitlab.freedesktop.org/gstreamer/gstreamer/-/issues/4579 */
+  check_mix_matrix_channel_mask ("audio/x-raw, "
+      "format = (string) S16LE, "
+      "layout = (string) interleaved, "
+      "channel-mask = (bitmask) 0, "
+      "rate = (int) 44100, channels = (int) 2",
+      "audio/x-raw, channels = (int) 8", 2, 8);
+
+  /* Positioned to unpositioned with matching channel count */
+  check_mix_matrix_channel_mask ("audio/x-raw, "
+      "format = (string) S16LE, "
+      "layout = (string) interleaved, "
+      "channel-mask = (bitmask) 0x3, "
+      "rate = (int) 44100, channels = (int) 2",
+      "audio/x-raw, channels = (int) 2, channel-mask = (bitmask) 0", 2, 2);
 }
 
 GST_END_TEST;
