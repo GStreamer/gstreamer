@@ -105,7 +105,6 @@ release_test_objects (struct TestData *td)
 }
 
 static gint bufcount = 0;
-static gint alloccount = 0;
 
 static GstFlowReturn
 chain_ok (GstPad * pad, GstObject * parent, GstBuffer * buffer)
@@ -124,7 +123,6 @@ GST_START_TEST (test_funnel_simple)
   setup_test_objects (&td, chain_ok);
 
   bufcount = 0;
-  alloccount = 0;
 
   fail_unless (gst_pad_push (td.mysrc1, gst_buffer_new ()) == GST_FLOW_OK);
   fail_unless (gst_pad_push (td.mysrc2, gst_buffer_new ()) == GST_FLOW_OK);
@@ -280,7 +278,7 @@ event_counter (GstObject * pad, GstPadProbeInfo * info, gpointer user_data)
 /*
  * Push GAP events into funnel to forward sticky events.
  * Funnel element should also treat GAP events likes buffers.
- * For example, funnel can be used for internal subtitle with streamiddemux. 
+ * For example, funnel can be used for internal subtitle with streamiddemux.
  *  +--------------------------------------------------------------------------+
  *  | playbin                               +--------------------------------+ |
  *  | +--------------+  +----------------+  | +------------+     playsink    | |
@@ -299,8 +297,8 @@ event_counter (GstObject * pad, GstPadProbeInfo * info, gpointer user_data)
  *  |                                       |                   +----------+ | |
  *  |                                       +--------------------------------+ |
  *  +--------------------------------------------------------------------------+
- * If no data was received in funnel and then sticky events can be pending continuously. 
- * And streamiddemux only receive gap events continuously. 
+ * If no data was received in funnel and then sticky events can be pending continuously.
+ * And streamiddemux only receive gap events continuously.
  * Thus, pipeline can not be constructed completely.
  * For support it, need to handle GAP events likes buffers.
  */

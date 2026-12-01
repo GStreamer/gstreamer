@@ -217,11 +217,6 @@ static guint gst_pad_signals[LAST_SIGNAL] = { 0 };
 
 static GParamSpec *pspec_caps = NULL;
 
-/* quarks for probe signals */
-static GQuark buffer_quark;
-static GQuark buffer_list_quark;
-static GQuark event_quark;
-
 typedef struct
 {
   const gint ret;
@@ -321,10 +316,6 @@ gst_pad_link_get_name (GstPadLinkReturn ret)
 #define _do_init \
 { \
   gint i; \
-  \
-  buffer_quark = g_quark_from_static_string ("buffer"); \
-  buffer_list_quark = g_quark_from_static_string ("bufferlist"); \
-  event_quark = g_quark_from_static_string ("event"); \
   \
   for (i = 0; i < G_N_ELEMENTS (flow_quarks); i++) {			\
     flow_quarks[i].quark = g_quark_from_static_string (flow_quarks[i].name); \

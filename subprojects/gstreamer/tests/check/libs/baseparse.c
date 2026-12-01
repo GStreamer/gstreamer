@@ -38,7 +38,6 @@ static gboolean caps_set = FALSE;
 static gchar *raw_buffer = NULL;
 static gint raw_buffer_size = 0;
 static gint buffer_pull_count = 0;
-static gint current_offset = 0;
 
 #define TEST_VIDEO_WIDTH 640
 #define TEST_VIDEO_HEIGHT 480
@@ -674,7 +673,6 @@ _src_getrange_pull_short_read (GstPad * pad, GstObject * parent,
       TEST_VIDEO_FPS_N);
 
   *buffer = buf;
-  current_offset = offset;
   buffer_pull_count++;
 
   return GST_FLOW_OK;

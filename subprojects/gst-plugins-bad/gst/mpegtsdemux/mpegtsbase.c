@@ -45,13 +45,6 @@
 GST_DEBUG_CATEGORY_STATIC (mpegts_base_debug);
 #define GST_CAT_DEFAULT mpegts_base_debug
 
-static GQuark QUARK_PROGRAMS;
-static GQuark QUARK_PROGRAM_NUMBER;
-static GQuark QUARK_PID;
-static GQuark QUARK_PCR_PID;
-static GQuark QUARK_STREAMS;
-static GQuark QUARK_STREAM_TYPE;
-
 static GstStaticPadTemplate sink_template = GST_STATIC_PAD_TEMPLATE ("sink",
     GST_PAD_SINK,
     GST_PAD_ALWAYS,
@@ -107,12 +100,6 @@ static GstStructure *mpegts_base_get_stats (MpegTSBase * base);
 static void
 _extra_init (void)
 {
-  QUARK_PROGRAMS = g_quark_from_string ("programs");
-  QUARK_PROGRAM_NUMBER = g_quark_from_string ("program-number");
-  QUARK_PID = g_quark_from_string ("pid");
-  QUARK_PCR_PID = g_quark_from_string ("pcr-pid");
-  QUARK_STREAMS = g_quark_from_string ("streams");
-  QUARK_STREAM_TYPE = g_quark_from_string ("stream-type");
   GST_DEBUG_CATEGORY_INIT (mpegts_base_debug, "mpegtsbase", 0,
       "MPEG transport stream base class");
   gst_mpegts_initialize ();

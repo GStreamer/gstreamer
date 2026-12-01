@@ -35,8 +35,6 @@ static void gst_1394_clock_init (Gst1394Clock * clock);
 
 static GstClockTime gst_1394_clock_get_internal_time (GstClock * clock);
 
-static GstSystemClockClass *parent_class = NULL;
-
 /* static guint gst_1394_clock_signals[LAST_SIGNAL] = { 0 }; */
 
 GType
@@ -71,8 +69,6 @@ gst_1394_clock_class_init (Gst1394ClockClass * klass)
   GstClockClass *gstclock_class;
 
   gstclock_class = (GstClockClass *) klass;
-
-  parent_class = g_type_class_peek_parent (klass);
 
   gstclock_class->get_internal_time = gst_1394_clock_get_internal_time;
 

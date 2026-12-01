@@ -70,8 +70,6 @@ typedef struct _GstQsvJpegDecClass
   GstQsvDecoderClass parent_class;
 } GstQsvJpegDecClass;
 
-static GTypeClass *parent_class = nullptr;
-
 #define GST_QSV_JPEG_DEC(object) ((GstQsvJpegDec *) (object))
 #define GST_QSV_JPEG_DEC_GET_CLASS(object) \
     (G_TYPE_INSTANCE_GET_CLASS ((object),G_TYPE_FROM_INSTANCE (object),GstQsvJpegDecClass))
@@ -84,8 +82,6 @@ gst_qsv_jpeg_dec_class_init (GstQsvJpegDecClass * klass, gpointer data)
   GstQsvDecoderClassData *cdata = (GstQsvDecoderClassData *) data;
   GstPadTemplate *pad_templ;
   GstCaps *doc_caps;
-
-  parent_class = (GTypeClass *) g_type_class_peek_parent (klass);
 
 #ifdef G_OS_WIN32
   std::string long_name = "Intel Quick Sync Video " +

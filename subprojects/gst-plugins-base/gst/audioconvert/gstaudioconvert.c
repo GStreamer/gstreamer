@@ -148,7 +148,6 @@
 #include "gstaudioconvert.h"
 
 GST_DEBUG_CATEGORY (audio_convert_debug);
-GST_DEBUG_CATEGORY_STATIC (GST_CAT_PERFORMANCE);
 #define GST_CAT_DEFAULT (audio_convert_debug)
 
 /*** DEFINITIONS **************************************************************/
@@ -201,8 +200,7 @@ enum
 };
 
 #define DEBUG_INIT \
-  GST_DEBUG_CATEGORY_INIT (audio_convert_debug, "audioconvert", 0, "audio conversion element"); \
-  GST_DEBUG_CATEGORY_GET (GST_CAT_PERFORMANCE, "GST_PERFORMANCE");
+  GST_DEBUG_CATEGORY_INIT (audio_convert_debug, "audioconvert", 0, "audio conversion element");
 #define gst_audio_convert_parent_class parent_class
 G_DEFINE_TYPE_WITH_CODE (GstAudioConvert, gst_audio_convert,
     GST_TYPE_BASE_TRANSFORM, DEBUG_INIT);

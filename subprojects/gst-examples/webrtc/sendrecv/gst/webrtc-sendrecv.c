@@ -49,7 +49,7 @@ GST_DEBUG_CATEGORY_STATIC (GST_CAT_DEFAULT);
 
 static GMainLoop *loop;
 static GstElement *pipe1, *webrtc1, *audio_bin, *video_bin = NULL;
-static GObject *send_channel, *receive_channel;
+static GObject *send_channel;
 
 static SoupWebsocketConnection *ws_conn = NULL;
 static enum AppState app_state = 0;
@@ -360,7 +360,6 @@ on_data_channel (GstElement * webrtc, GObject * data_channel,
     gpointer user_data)
 {
   connect_data_channel_signals (data_channel);
-  receive_channel = data_channel;
 }
 
 static void
