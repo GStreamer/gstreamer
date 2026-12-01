@@ -1354,6 +1354,7 @@ gst_audio_converter_new (GstAudioConverterFlags flags, GstAudioInfo * in_info,
   GstAudioConverter *convert;
   AudioChain *prev;
   const GValue *opt_matrix = NULL;
+  gboolean in_unpos, out_unpos;
 
   g_return_val_if_fail (in_info != NULL, FALSE);
   g_return_val_if_fail (out_info != NULL, FALSE);
@@ -1366,10 +1367,10 @@ gst_audio_converter_new (GstAudioConverterFlags flags, GstAudioInfo * in_info,
       && !check_mix_matrix (in_info->channels, out_info->channels, opt_matrix))
     goto invalid_mix_matrix;
 
-  if ((GST_AUDIO_INFO_CHANNELS (in_info) != GST_AUDIO_INFO_CHANNELS (out_info))
-      && (GST_AUDIO_INFO_IS_UNPOSITIONED (in_info)
-          || GST_AUDIO_INFO_IS_UNPOSITIONED (out_info))
-      && !opt_matrix)
+  in_unpos = GST_AUDIO_INFO_IS_UNPOSITIONED (in_info);
+  out_unpos = GST_AUDIO_INFO_IS_UNPOSITIONED (out_info);
+  if (!opt_matrix && (in_unpos || out_unpos)
+      && (in_info->channels != out_info->channels || (!in_unpos && out_unpos)))
     goto unpositioned;
 
   convert = g_new0 (GstAudioConverter, 1);
