@@ -696,8 +696,11 @@ gst_vulkan_swapper_get_supported_caps (GstVulkanSwapper * swapper,
 
   g_return_val_if_fail (GST_IS_VULKAN_SWAPPER (swapper), NULL);
 
-  if (!_vulkan_swapper_retrieve_surface_properties (swapper, error))
+  RENDER_LOCK (swapper);
+  if (!_vulkan_swapper_retrieve_surface_properties (swapper, error)) {
+    RENDER_UNLOCK (swapper);
     return NULL;
+  }
 
   caps = gst_caps_new_empty_simple ("video/x-raw");
   gst_caps_set_features (caps, 0,
@@ -723,6 +726,7 @@ gst_vulkan_swapper_get_supported_caps (GstVulkanSwapper * swapper,
     gst_structure_set_value (s, "format", &list);
     g_value_unset (&list);
   }
+  RENDER_UNLOCK (swapper);
 
   {
     guint32 max_dim =
