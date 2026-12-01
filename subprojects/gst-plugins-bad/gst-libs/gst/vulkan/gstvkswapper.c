@@ -1500,7 +1500,7 @@ gst_vulkan_swapper_get_surface_rectangles (GstVulkanSwapper * swapper,
   }
 
   if (surface_location) {
-    *display_rect = priv->surface_location;
+    *surface_location = priv->surface_location;
   }
 
   if (display_rect) {
