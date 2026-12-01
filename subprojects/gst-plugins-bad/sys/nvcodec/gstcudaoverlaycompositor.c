@@ -1047,6 +1047,10 @@ blend_overlays_onto_frame (GstCudaOverlayCompositor * self,
         }
       }
 
+      /* Wait for pending reads when switching streams */
+      if (entry->last_stream != selected_stream)
+        sync_stream_if_needed (ctrans->context, entry->last_stream);
+
       if (!gst_video_frame_map (&ov_frame, &entry->info, entry->cuda_buf,
               GST_MAP_READ_CUDA)) {
         GST_ERROR_OBJECT (self, "Failed to map overlay CUDA frame");
@@ -1164,6 +1168,19 @@ gst_cuda_overlay_compositor_generate_output (GstBaseTransform * trans,
   can_inplace = gst_buffer_is_writable (inbuf) &&
       gst_memory_is_writable (in_mem) && in_cmem->context == ctrans->context;
 
+  /* CUDA map may submit upload task which is async too. Schedule upload here
+   * and sync later if needed */
+  if (!can_inplace && in_cmem->context == ctrans->context) {
+    GstMapInfo map;
+
+    if (!gst_memory_map (in_mem, &map, GST_MAP_READ_CUDA)) {
+      GST_ERROR_OBJECT (self, "Failed to map input CUDA memory");
+      gst_buffer_unref (inbuf);
+      return GST_FLOW_ERROR;
+    }
+    gst_memory_unmap (in_mem, &map);
+  }
+
   if (can_inplace) {
     dst_buf = inbuf;
     dst_cmem = in_cmem;
@@ -1219,7 +1236,7 @@ gst_cuda_overlay_compositor_generate_output (GstBaseTransform * trans,
     return GST_FLOW_ERROR;
   }
 
-  if (selected_stream != dst_stream) {
+  if (selected_stream != dst_stream || selected_stream != in_stream) {
     GST_MEMORY_FLAG_UNSET (dst_cmem, GST_CUDA_MEMORY_TRANSFER_NEED_SYNC);
     if (gst_cuda_context_push (ctrans->context)) {
       CuStreamSynchronize (gst_cuda_stream_get_handle (selected_stream));
