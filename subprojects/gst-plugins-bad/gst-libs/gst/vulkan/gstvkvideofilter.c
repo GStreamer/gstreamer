@@ -280,9 +280,18 @@ gst_vulkan_video_filter_start (GstBaseTransform * bt)
     return FALSE;
   }
 
-  if (!gst_vulkan_queue_run_context_query (GST_ELEMENT (render),
-          &render->queue)) {
-    GST_DEBUG_OBJECT (render, "No queue retrieved from peer elements");
+  if (gst_vulkan_queue_run_context_query (GST_ELEMENT (render), &render->queue)) {
+    GstVulkanPhysicalDevice *gpu = render->device->physical_device;
+    guint32 family = render->queue->family;
+
+    if ((gpu->queue_family_props[family].queueFlags & flags) != flags) {
+      GST_DEBUG_OBJECT (render,
+          "Queue from peer elements does not support the required flags");
+      gst_clear_object (&render->queue);
+    }
+  }
+
+  if (!render->queue) {
     render->queue = gst_vulkan_device_select_queue (render->device, flags);
   }
   if (!render->queue)
