@@ -38,7 +38,7 @@
  * GST_DEBUG=ultralightfacedetectortensordec \
  * gst-launch-1.0 multifilesrc location=~/imgs/11.jpg ! jpegdec ! videoconvertscale ! \
  * onnxinference model-file=version-RFB-320.onnx input-image-format=chw input-tensor-offset=-127 input-tensor-scale=128.0 ! \
- * ultralightfacedetectortensordec ! objectdetectionoverlay object-detection-outline-color=0xFF0000FF draw-labels=false ! \
+ * ultralightfacedetectortensordec ! objectdetectionoverlay2 object-detection-outline-color=0xFF0000FF draw-labels=false ! \
  * videoconvertscale ! autovideosink
  *
  * Since: 1.28

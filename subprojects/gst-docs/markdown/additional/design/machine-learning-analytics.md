@@ -269,7 +269,7 @@ analytics results. This approach makes tensor decoders more reusable and the ove
 system more flexible. Interpretation and utilization of analytics results should
 be delegated to other elements. For example, `ssdtensordecoder` adds only normalized
 analytics results to the output without modifying the media itself. This design allows
-normalized analytics results to be consumed by both `objectdetectionoverlay` and
+normalized analytics results to be consumed by both `objectdetectionoverlay2` and
 `relationmeta2onvifmeta` elements. Even when tensor decoders can generate new media,
 it is preferable to delegate media rendering to a dedicated renderer element
 if visualization is the objective.
