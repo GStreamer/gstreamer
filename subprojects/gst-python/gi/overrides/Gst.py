@@ -306,6 +306,10 @@ class Caps(MiniObjectMixin, Gst.Caps):  # type: ignore[misc]
 
         raise TypeError(f"wrong arguments when creating GstCaps object")
 
+    def __init__(self, arg: typing.Optional[typing.Union[str, Caps, Structure, list[Structure], tuple[Structure, ...]]] = None) -> None:
+        # Arguments are used by __new__(), don't pass them to Boxed.__init__()
+        pass
+
     def __str__(self) -> str:
         return self.to_string()
 
@@ -571,6 +575,10 @@ class Structure(Gst.Structure):
             return struct  # type: ignore[return-value]
 
         raise TypeError("wrong arguments when creating GstStructure object")
+
+    def __init__(self, arg: typing.Union[str, Structure], **kwargs) -> None:
+        # Arguments are used by __new__(), don't pass them to Boxed.__init__()
+        pass
 
     def __ptr__(self):
         return _gi_gst._get_object_ptr(self)
