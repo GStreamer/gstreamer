@@ -57,6 +57,7 @@ good_tests = [
   [ 'elements/multifile', get_option('multifile').disabled()],
   [ 'elements/parsebin',
     get_option('audioparsers').disabled() or get_option('id3demux').disabled() ],
+  [ 'elements/pngdec', not libpng_dep.found() ],
   [ 'elements/splitmuxsink', get_option('multifile').disabled()],
   [ 'elements/splitmuxsinktimecode', get_option('multifile').disabled()],
   [ 'elements/splitmuxsrc', get_option('multifile').disabled()],
