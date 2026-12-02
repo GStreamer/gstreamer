@@ -457,14 +457,14 @@ gst_task_cleanup_all (void)
   GstTaskClass *klass;
 
   if ((klass = g_type_class_peek (GST_TYPE_TASK))) {
+    g_mutex_lock (&pool_lock);
     if (klass->pool) {
-      g_mutex_lock (&pool_lock);
       gst_task_pool_cleanup (klass->pool);
       gst_object_unref (klass->pool);
       klass->pool = NULL;
       _global_task_pool = NULL;
-      g_mutex_unlock (&pool_lock);
     }
+    g_mutex_unlock (&pool_lock);
   }
 
   /* Clean up a GThreadPool associated with gst_*_async_call() if any */
