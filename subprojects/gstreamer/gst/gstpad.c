@@ -2959,7 +2959,9 @@ gst_pad_get_single_internal_link (GstPad * pad)
         break;
       case GST_ITERATOR_ERROR:
         GST_ERROR_OBJECT (pad, "Could not iterate over internally linked pads");
-        return NULL;
+        gst_clear_object (&ret);
+        done = TRUE;
+        break;
       case GST_ITERATOR_DONE:
         if (ret == NULL) {
           GST_DEBUG_OBJECT (pad,
