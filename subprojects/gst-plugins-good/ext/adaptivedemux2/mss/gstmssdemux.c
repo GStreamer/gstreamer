@@ -423,7 +423,7 @@ gst_mss_demux_setup_streams (GstAdaptiveDemux * demux)
 
     /* Set the maximum bitrate now that the underlying stream is active. This
      * ensures that we get the proper caps and information. */
-    gst_mss_stream_select_bitrate (manifeststream, max_bitrate);
+    gst_mss_stream_select_quality (manifeststream, max_bitrate, 0, 0);
 
     caps = gst_mss_stream_get_caps (mss_stream->manifest_stream);
     gst_adaptive_demux2_stream_set_caps (stream, create_mss_caps (mss_stream,
@@ -522,8 +522,8 @@ gst_mss_demux_stream_select_bitrate (GstAdaptiveDemux2Stream * stream,
   GST_DEBUG_OBJECT (stream,
       "Using stream download bitrate %" G_GUINT64_FORMAT, bitrate);
 
-  if (gst_mss_stream_select_bitrate (mssstream->manifest_stream,
-          bitrate / MAX (1.0, ABS (stream->demux->segment.rate)))) {
+  if (gst_mss_stream_select_quality (mssstream->manifest_stream,
+          bitrate / MAX (1.0, ABS (stream->demux->segment.rate)), 0, 0)) {
     GstCaps *caps;
     GstCaps *msscaps;
     GstMssDemux *mssdemux = GST_MSS_DEMUX_CAST (stream->demux);

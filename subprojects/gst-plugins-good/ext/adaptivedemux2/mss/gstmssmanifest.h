@@ -60,7 +60,7 @@ gboolean gst_mss_manifest_get_live_seek_range (GstMssManifest * manifest, gint64
 
 GstMssStreamType gst_mss_stream_get_type (GstMssStream *stream);
 GstCaps * gst_mss_stream_get_caps (GstMssStream * stream);
-gboolean gst_mss_stream_select_bitrate (GstMssStream * stream, guint64 bitrate);
+gboolean gst_mss_stream_select_quality (GstMssStream * stream, guint64 bitrate, guint max_width, guint max_height);
 guint64 gst_mss_stream_get_current_bitrate (GstMssStream * stream);
 void gst_mss_stream_set_active (GstMssStream * stream, gboolean active);
 guint64 gst_mss_stream_get_timescale (GstMssStream * stream);

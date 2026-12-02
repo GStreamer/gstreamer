@@ -1379,7 +1379,8 @@ gst_mss_manifest_reload_fragments (GstMssManifest * manifest, GstBuffer * data)
 }
 
 gboolean
-gst_mss_stream_select_bitrate (GstMssStream * stream, guint64 bitrate)
+gst_mss_stream_select_quality (GstMssStream * stream, guint64 bitrate,
+    guint max_width, guint max_height)
 {
   GList *iter = stream->current_quality;
   GList *next;
@@ -1458,7 +1459,7 @@ gst_mss_manifest_change_bitrate (GstMssManifest * manifest, guint64 bitrate)
       iter = g_slist_next (iter)) {
     GstMssStream *stream = iter->data;
     if (stream->active) {
-      ret = ret | gst_mss_stream_select_bitrate (stream, bitrate);
+      ret = ret | gst_mss_stream_select_quality (stream, bitrate, 0, 0);
     }
   }
 
