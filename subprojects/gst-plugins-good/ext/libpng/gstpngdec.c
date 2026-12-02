@@ -197,8 +197,8 @@ user_endrow_callback (png_structp png_ptr, png_bytep new_row,
       return;
     }
 
-    data = GST_VIDEO_FRAME_COMP_DATA (&frame, 0);
-    offset = row_num * GST_VIDEO_FRAME_COMP_STRIDE (&frame, 0);
+    data = GST_VIDEO_FRAME_PLANE_DATA (&frame, 0);
+    offset = row_num * GST_VIDEO_FRAME_PLANE_STRIDE (&frame, 0);
     GST_LOG ("got row %u at pass %d, copying in buffer %p at offset %"
         G_GSIZE_FORMAT, (guint) row_num, pass,
         pngdec->current_frame->output_buffer, offset);
@@ -248,10 +248,15 @@ gst_pngdec_caps_create_and_set (GstPngDec * pngdec)
   /* Get Color type */
   color_type = png_get_color_type (pngdec->png, pngdec->info);
 
-  /* Add alpha channel if 16-bit depth, but not for GRAY images */
+  /* Output 16-bit colour images as native-endian ARGB64 */
   if ((bpc > 8) && (color_type != PNG_COLOR_TYPE_GRAY)) {
-    png_set_add_alpha (pngdec->png, 0xffff, PNG_FILLER_AFTER);
+    if (color_type & PNG_COLOR_MASK_ALPHA)
+      png_set_swap_alpha (pngdec->png);
+    else
+      png_set_add_alpha (pngdec->png, 0xffff, PNG_FILLER_BEFORE);
+#if G_BYTE_ORDER == G_LITTLE_ENDIAN
     png_set_swap (pngdec->png);
+#endif
   }
 #if 0
   /* We used to have this HACK to reverse the outgoing bytes, but the problem
