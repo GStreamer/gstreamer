@@ -79,8 +79,18 @@ struct _GstVulkanVideoFilterClass
 {
   GstBaseTransformClass parent_class;
 
+  /**
+   * GstVulkanVideoFilterClass.queue_flags:
+   *
+   * the capabilities the queue must support. Defaults to
+   * `VK_QUEUE_GRAPHICS_BIT`.
+   *
+   * Since: 1.30
+   */
+  VkQueueFlags          queue_flags;
+
   /* <private> */
-  gpointer _reserved        [GST_PADDING];
+  gpointer _reserved        [GST_PADDING - 1];
 };
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(GstVulkanVideoFilter, gst_object_unref);

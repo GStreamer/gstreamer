@@ -7470,8 +7470,13 @@ signalled and freed.</doc>
         <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkvideofilter.h">the parent #GstBaseTransformClass</doc>
         <type name="GstBase.BaseTransformClass" c:type="GstBaseTransformClass"/>
       </field>
+      <field name="queue_flags" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvkvideofilter.h">the capabilities the queue must support. Defaults to
+`VK_QUEUE_GRAPHICS_BIT`.</doc>
+        <type name="Vulkan.QueueFlags" c:type="VkQueueFlags"/>
+      </field>
       <field name="_reserved" readable="0" private="1">
-        <array zero-terminated="0" fixed-size="4">
+        <array zero-terminated="0" fixed-size="3">
           <type name="gpointer" c:type="gpointer"/>
         </array>
       </field>
