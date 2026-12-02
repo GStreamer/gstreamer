@@ -915,8 +915,14 @@ play_about_to_finish (GstElement * playbin, gpointer user_data)
     return;
 
   next_idx = play->cur_idx + 1;
-  if (next_idx >= play->num_uris)
-    return;
+  if (next_idx >= play->num_uris) {
+    if (play->repeat) {
+      gst_print ("Looping playlist \n");
+      next_idx = 0;
+    } else {
+      return;
+    }
+  }
 
   next_uri = play->uris[next_idx];
   loc = play_uri_get_display_name (play, next_uri);
