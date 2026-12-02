@@ -68,6 +68,8 @@ typedef struct _GstMssStreamQuality
 
   gchar *bitrate_str;
   guint64 bitrate;
+  guint width;
+  guint height;
 } GstMssStreamQuality;
 
 struct _GstMssStream
@@ -208,6 +210,23 @@ node_has_type (xmlNodePtr node, const gchar * name)
   return strcmp ((gchar *) node->name, name) == 0;
 }
 
+static guint
+gst_mss_stream_quality_get_dimension (xmlNodePtr node, const gchar * max_name,
+    const gchar * name)
+{
+  gchar *str = (gchar *) xmlGetProp (node, (xmlChar *) max_name);
+  guint ret = 0;
+
+  if (!str)
+    str = (gchar *) xmlGetProp (node, (xmlChar *) name);
+
+  if (str)
+    ret = (guint) g_ascii_strtoull (str, NULL, 10);
+
+  xmlFree (str);
+  return ret;
+}
+
 static GstMssStreamQuality *
 gst_mss_stream_quality_new (xmlNodePtr node)
 {
@@ -220,6 +239,10 @@ gst_mss_stream_quality_new (xmlNodePtr node)
     q->bitrate = g_ascii_strtoull (q->bitrate_str, NULL, 10);
   else
     q->bitrate = 0;
+
+  q->width = gst_mss_stream_quality_get_dimension (node, "MaxWidth", "Width");
+  q->height =
+      gst_mss_stream_quality_get_dimension (node, "MaxHeight", "Height");
 
   return q;
 }
@@ -657,15 +680,8 @@ _gst_mss_stream_video_caps_from_qualitylevel_xml (GstMssStreamQuality * q)
   GstCaps *caps;
   GstStructure *structure;
   gchar *fourcc = (gchar *) xmlGetProp (node, (xmlChar *) "FourCC");
-  gchar *max_width = (gchar *) xmlGetProp (node, (xmlChar *) "MaxWidth");
-  gchar *max_height = (gchar *) xmlGetProp (node, (xmlChar *) "MaxHeight");
   gchar *codec_data =
       (gchar *) xmlGetProp (node, (xmlChar *) "CodecPrivateData");
-
-  if (!max_width)
-    max_width = (gchar *) xmlGetProp (node, (xmlChar *) "Width");
-  if (!max_height)
-    max_height = (gchar *) xmlGetProp (node, (xmlChar *) "Height");
 
   caps = _gst_mss_stream_video_caps_from_fourcc (fourcc);
   if (!caps)
@@ -673,14 +689,10 @@ _gst_mss_stream_video_caps_from_qualitylevel_xml (GstMssStreamQuality * q)
 
   structure = gst_caps_get_structure (caps, 0);
 
-  if (max_width) {
-    gst_structure_set (structure, "width", G_TYPE_INT,
-        (int) g_ascii_strtoull (max_width, NULL, 10), NULL);
-  }
-  if (max_height) {
-    gst_structure_set (structure, "height", G_TYPE_INT,
-        (int) g_ascii_strtoull (max_height, NULL, 10), NULL);
-  }
+  if (q->width)
+    gst_structure_set (structure, "width", G_TYPE_INT, (int) q->width, NULL);
+  if (q->height)
+    gst_structure_set (structure, "height", G_TYPE_INT, (int) q->height, NULL);
 
   if (codec_data && strlen (codec_data)) {
     if (strcmp (fourcc, "H264") == 0 || strcmp (fourcc, "AVC1") == 0) {
@@ -695,8 +707,6 @@ _gst_mss_stream_video_caps_from_qualitylevel_xml (GstMssStreamQuality * q)
 
 end:
   xmlFree (fourcc);
-  xmlFree (max_width);
-  xmlFree (max_height);
   xmlFree (codec_data);
 
   return caps;
@@ -1378,44 +1388,63 @@ gst_mss_manifest_reload_fragments (GstMssManifest * manifest, GstBuffer * data)
   gst_buffer_unmap (data, &info);
 }
 
+static gboolean
+gst_mss_stream_quality_within_video_limits (GstMssStreamQuality * q,
+    guint max_width, guint max_height)
+{
+
+  /* width or height of 0 means dimensions are not restricted */
+  if (max_width > 0 && q->width > max_width)
+    return FALSE;
+  if (max_height > 0 && q->height > max_height)
+    return FALSE;
+  return TRUE;
+}
+
+/* Select the highest quality within @max_width and @max_height with a bitrate
+ * not above @bitrate, or the lowest quality within the limits if none is low
+ * enough. If no quality is within the limits, select the lowest one. */
 gboolean
 gst_mss_stream_select_quality (GstMssStream * stream, guint64 bitrate,
     guint max_width, guint max_height)
 {
-  GList *iter = stream->current_quality;
-  GList *next;
-  GstMssStreamQuality *q = iter->data;
+  GList *iter;
+  GList *selected = NULL;
 
-  while (q->bitrate > bitrate) {
-    next = g_list_previous (iter);
-    if (next) {
-      iter = next;
-      q = iter->data;
-    } else {
-      break;
+  for (iter = g_list_last (stream->qualities); iter; iter = iter->prev) {
+    GstMssStreamQuality *q = iter->data;
+
+    if (!gst_mss_stream_quality_within_video_limits (q, max_width, max_height)) {
+      GST_LOG ("Skipping quality %" G_GUINT64_FORMAT " (%ux%u), above video "
+          "limits", q->bitrate, q->width, q->height);
+      continue;
     }
+
+    selected = iter;
+    if (q->bitrate <= bitrate)
+      break;
   }
 
-  while (q->bitrate < bitrate) {
-    GstMssStreamQuality *next_q;
-    next = g_list_next (iter);
-    if (next) {
-      next_q = next->data;
-      if (next_q->bitrate < bitrate) {
-        iter = next;
-        q = iter->data;
-      } else {
-        break;
-      }
-    } else {
-      break;
-    }
+  if (selected == NULL) {
+    GST_DEBUG ("No quality within the video limits, using the lowest one");
+    selected = stream->qualities;
   }
 
-  if (iter == stream->current_quality)
+  if (selected == stream->current_quality)
     return FALSE;
-  stream->current_quality = iter;
+  stream->current_quality = selected;
   return TRUE;
+}
+
+gboolean
+gst_mss_stream_current_quality_within_video_limits (GstMssStream * stream,
+    guint max_width, guint max_height)
+{
+  if (stream->current_quality == NULL)
+    return TRUE;
+
+  return gst_mss_stream_quality_within_video_limits (stream->current_quality->
+      data, max_width, max_height);
 }
 
 guint64

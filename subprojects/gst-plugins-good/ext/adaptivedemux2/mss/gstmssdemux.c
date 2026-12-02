@@ -342,6 +342,16 @@ gst_mss_demux_apply_protection_system (GstCaps * caps,
 
 }
 
+static void
+gst_mss_demux_get_video_limits (GstAdaptiveDemux * demux, guint * max_width,
+    guint * max_height)
+{
+  GST_OBJECT_LOCK (demux);
+  *max_width = demux->max_video_width;
+  *max_height = demux->max_video_height;
+  GST_OBJECT_UNLOCK (demux);
+}
+
 static gboolean
 gst_mss_demux_setup_streams (GstAdaptiveDemux * demux)
 {
@@ -356,6 +366,7 @@ gst_mss_demux_setup_streams (GstAdaptiveDemux * demux)
   gboolean protected = protection_system_id && protection_data;
   const gchar *selected_system = NULL;
   guint64 max_bitrate = G_MAXUINT64;
+  guint max_width, max_height;
 
   if (streams == NULL) {
     GST_INFO_OBJECT (mssdemux, "No streams found in the manifest");
@@ -378,6 +389,8 @@ gst_mss_demux_setup_streams (GstAdaptiveDemux * demux)
 
   if (demux->connection_speed != 0)
     max_bitrate = demux->connection_speed;
+
+  gst_mss_demux_get_video_limits (demux, &max_width, &max_height);
 
   for (iter = streams; iter; iter = g_slist_next (iter)) {
     GstAdaptiveDemux2Stream *stream = NULL;
@@ -423,7 +436,16 @@ gst_mss_demux_setup_streams (GstAdaptiveDemux * demux)
 
     /* Set the maximum bitrate now that the underlying stream is active. This
      * ensures that we get the proper caps and information. */
-    gst_mss_stream_select_quality (manifeststream, max_bitrate, 0, 0);
+    gst_mss_stream_select_quality (manifeststream, max_bitrate, max_width,
+        max_height);
+
+    if (!gst_mss_stream_current_quality_within_video_limits (manifeststream,
+            max_width, max_height)) {
+      GST_ELEMENT_WARNING (mssdemux, STREAM, FORMAT, (NULL),
+          ("No quality within max-video-width/height, using the lowest one "
+              "(%" G_GUINT64_FORMAT " bps)",
+              gst_mss_stream_get_current_bitrate (manifeststream)));
+    }
 
     caps = gst_mss_stream_get_caps (mss_stream->manifest_stream);
     gst_adaptive_demux2_stream_set_caps (stream, create_mss_caps (mss_stream,
@@ -518,12 +540,16 @@ gst_mss_demux_stream_select_bitrate (GstAdaptiveDemux2Stream * stream,
 {
   GstMssDemuxStream *mssstream = (GstMssDemuxStream *) stream;
   gboolean ret = FALSE;
+  guint max_width, max_height;
 
   GST_DEBUG_OBJECT (stream,
       "Using stream download bitrate %" G_GUINT64_FORMAT, bitrate);
 
+  gst_mss_demux_get_video_limits (stream->demux, &max_width, &max_height);
+
   if (gst_mss_stream_select_quality (mssstream->manifest_stream,
-          bitrate / MAX (1.0, ABS (stream->demux->segment.rate)), 0, 0)) {
+          bitrate / MAX (1.0, ABS (stream->demux->segment.rate)), max_width,
+          max_height)) {
     GstCaps *caps;
     GstCaps *msscaps;
     GstMssDemux *mssdemux = GST_MSS_DEMUX_CAST (stream->demux);
