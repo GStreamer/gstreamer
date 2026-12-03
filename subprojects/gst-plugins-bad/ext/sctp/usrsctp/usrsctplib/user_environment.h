@@ -68,8 +68,7 @@ extern int nmbclusters;
 #endif
 
 void init_random(void);
-void read_random(void *, size_t);
-void finish_random(void);
+int read_random(void *, int);
 
 /* errno's may differ per OS.  errno.h now included in sctp_os_userspace.h */
 /* Source: /usr/src/sys/sys/errno.h */
@@ -91,11 +90,7 @@ extern u_short ip_id;
 #if defined(INVARIANTS)
 #include <stdlib.h>
 
-#if defined(_WIN32)
-static inline void __declspec(noreturn)
-#else
-static inline void __attribute__((__noreturn__))
-#endif
+static inline void
 terminate_non_graceful(void) {
 	abort();
 }

@@ -32,6 +32,11 @@
  * THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+#if defined(__FreeBSD__) && !defined(__Userspace__)
+#include <sys/cdefs.h>
+__FBSDID("$FreeBSD: head/sys/netinet/sctp_os.h 361872 2020-06-06 18:20:09Z tuexen $");
+#endif
+
 #ifndef _NETINET_SCTP_OS_H_
 #define _NETINET_SCTP_OS_H_
 
@@ -64,12 +69,15 @@
 #else
 #define MODULE_GLOBAL(_B) (_B)
 #endif
+
 #if defined(__Userspace__)
 #include <netinet/sctp_os_userspace.h>
 #endif
+
 #if defined(__APPLE__) && !defined(__Userspace__)
 #include <netinet/sctp_os_macosx.h>
 #endif
+
 #if defined(_WIN32) && !defined(__Userspace__)
 #include <netinet/sctp_os_windows.h>
 #endif

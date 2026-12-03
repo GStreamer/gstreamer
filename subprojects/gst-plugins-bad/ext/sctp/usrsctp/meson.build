@@ -110,11 +110,6 @@ if have_sys_types and have_netinet_in and have_netinet_ip and have_netinet_ip_ic
     compile_args += ['-DHAVE_NETINET_IP_ICMP_H']
 endif
 
-# Feature: net/route
-if compiler.has_header('net/route.h')
-    compile_args += ['-DHAVE_NET_ROUTE_H']
-endif
-
 # Feature: stdatomic
 if compiler.has_header('stdatomic.h')
     compile_args += ['-DHAVE_STDATOMIC_H']
