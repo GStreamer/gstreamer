@@ -60552,7 +60552,8 @@ for example:
 location, subtype=(string)path, mimetypes=(string){image/png,image/jpeg}
 ```
 
-A kind can only be set once: it cannot be replaced or cleared afterwards.</doc>
+A kind can only be set once: it cannot be replaced or cleared afterwards.
+It must be set before @pspec is installed on a class or interface.</doc>
       <source-position filename="../subprojects/gstreamer/gst/gstparamspecs.h"/>
       <return-value transfer-ownership="none">
         <type name="none" c:type="void"/>

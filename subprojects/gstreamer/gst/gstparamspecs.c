@@ -390,6 +390,7 @@ gst_param_spec_kind_quark (void)
  * ```
  *
  * A kind can only be set once: it cannot be replaced or cleared afterwards.
+ * It must be set before @pspec is installed on a class or interface.
  *
  * Since: 1.30
  */
@@ -398,6 +399,8 @@ gst_param_spec_set_kind (GParamSpec * pspec, GstStructure * kind)
 {
   g_return_if_fail (G_IS_PARAM_SPEC (pspec));
   g_return_if_fail (GST_IS_STRUCTURE (kind));
+  /* owner_type is only set once the pspec is installed */
+  g_return_if_fail (pspec->owner_type == 0);
   g_return_if_fail (gst_param_spec_get_kind (pspec) == NULL);
 
   g_param_spec_set_qdata_full (pspec, gst_param_spec_kind_quark (), kind,

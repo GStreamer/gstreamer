@@ -121,6 +121,7 @@ GST_END_TEST
 GST_START_TEST (test_param_spec_kind)
 {
   GParamSpec *pspec;
+  GObjectClass *klass;
   const GstStructure *kind;
   GstStructure *new_kind;
   const GValue *mimetypes;
@@ -153,6 +154,16 @@ GST_START_TEST (test_param_spec_kind)
   fail_unless_equals_string (gst_structure_get_string (kind,
           GST_PROP_KIND_FIELD_SUBTYPE), GST_PROP_KIND_SUBTYPE_URI);
   g_param_spec_unref (pspec);
+
+  /* an installed pspec is already visible to other threads */
+  klass = g_type_class_ref (GST_TYPE_OBJECT);
+  pspec = g_object_class_find_property (klass, "name");
+  fail_unless (pspec != NULL);
+  new_kind = gst_structure_new_empty ("x-other");
+  ASSERT_CRITICAL (gst_param_spec_set_kind (pspec, new_kind));
+  gst_structure_free (new_kind);
+  fail_unless (gst_param_spec_get_kind (pspec) == NULL);
+  g_type_class_unref (klass);
 
   pspec = g_param_spec_string ("str", "str", "str", NULL, G_PARAM_READWRITE);
   new_kind = gst_structure_new (GST_PROP_KIND_LOCATION,
