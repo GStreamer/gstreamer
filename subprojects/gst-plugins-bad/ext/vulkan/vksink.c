@@ -414,10 +414,14 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
         GError *error = NULL;
 
         gst_vulkan_queue_run_context_query (GST_ELEMENT (vk_sink), &queue);
-        if (!gst_vulkan_swapper_choose_queue (vk_sink->swapper, queue, &error)) {
+        gboolean chosen =
+            gst_vulkan_swapper_choose_queue (vk_sink->swapper, queue, &error);
+        gst_clear_object (&queue);
+        if (!chosen) {
           GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
               ("Swapper failed to choose a compatible Vulkan Queue"),
               ("%s", error ? error->message : ""));
+          g_clear_error (&error);
           return GST_STATE_CHANGE_FAILURE;
         }
       }
