@@ -871,14 +871,14 @@ gst_vulkan_h264_encoder_new_sequence (GstH264Encoder * encoder,
       return GST_FLOW_ERROR;
 
     self->rc.bitrate =
-        desc->max_br * gst_h264_get_cpb_nal_factor (profile) / 1024;
+        (desc->max_br / 1024) * (gst_h264_get_cpb_nal_factor (profile) / 1024);
   }
 
   if (*level == 0) {
     const GstH264LevelDescriptor *desc;
 
-    desc = gst_h264_get_level_descriptor (profile, self->rc.bitrate,
-        &in_state->info, dpb_size);
+    desc = gst_h264_get_level_descriptor (profile,
+        (guint64) self->rc.bitrate * 1024, &in_state->info, dpb_size);
     if (!desc)
       return GST_FLOW_ERROR;
 

@@ -1470,7 +1470,7 @@ _set_tier_flag (GstH265ProfileTierLevel * ptl, guint bitrate,
 
 static const GstH265LevelDescriptor *
 _pick_level_desc (GstVulkanH265Encoder * self, GstH265ProfileTierLevel * ptl,
-    guint bitrate, GstVideoInfo * info, guint dpb_size)
+    guint64 bitrate, GstVideoInfo * info, guint dpb_size)
 {
   const GstH265LevelDescriptor *desc;
   gboolean tier_auto = ptl->tier_flag == 0xff;
@@ -1573,31 +1573,31 @@ gst_vulkan_h265_encoder_new_sequence (GstH265Encoder * encoder,
     _set_tier_flag (ptl, 0, desc);
 
     self->rc.bitrate = (ptl->tier_flag == 1)
-        ? desc->max_br_tier_high : desc->max_br_tier_main;
+        ? desc->max_br_tier_high / 1024 : desc->max_br_tier_main / 1024;
   }
 
   if (ptl->level_idc == 0) {
     const GstH265LevelDescriptor *desc =
-        _pick_level_desc (self, ptl, self->rc.bitrate, &in_state->info,
-        dpb_size);
+        _pick_level_desc (self, ptl, (guint64) self->rc.bitrate * 1024,
+        &in_state->info, dpb_size);
 
     if (!desc)
       return GST_FLOW_ERROR;
 
-    _set_tier_flag (ptl, self->rc.bitrate, desc);
+    _set_tier_flag (ptl, self->rc.bitrate * 1024, desc);
 
     ptl->level_idc = desc->level_idc;
   }
 
   if (ptl->tier_flag == 0xff) {
     const GstH265LevelDescriptor *desc =
-        _pick_level_desc (self, ptl, self->rc.bitrate, &in_state->info,
-        dpb_size);
+        _pick_level_desc (self, ptl, (guint64) self->rc.bitrate * 1024,
+        &in_state->info, dpb_size);
 
     if (!desc)
       return GST_FLOW_ERROR;
 
-    _set_tier_flag (ptl, self->rc.bitrate, desc);
+    _set_tier_flag (ptl, self->rc.bitrate * 1024, desc);
   }
 
   vk_max_level = vk_caps.encoder.codec.h265.maxLevelIdc;
