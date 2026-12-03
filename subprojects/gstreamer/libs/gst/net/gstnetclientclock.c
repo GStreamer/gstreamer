@@ -955,6 +955,11 @@ failed_to_resolve:
 no_thread:
   {
     GST_ERROR_OBJECT (self, "could not create thread: %s", error->message);
+    if (self->made_cancel_fd)
+      g_cancellable_release_fd (self->cancel);
+    self->made_cancel_fd = FALSE;
+    g_object_unref (self->cancel);
+    self->cancel = NULL;
     g_object_unref (self->servaddr);
     self->servaddr = NULL;
     g_object_unref (self->socket);
