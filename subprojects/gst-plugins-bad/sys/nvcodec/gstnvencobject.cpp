@@ -741,6 +741,13 @@ GstNvEncObject::acquireResourceCuda (GstMemory * mem, guint width, guint height,
     /* This resource can be released already */
     if (iter != resource_queue_.end ()) {
       GST_LOG_ID (id_.c_str (), "Memory is holding registered resource");
+      if (GST_MEMORY_FLAG_IS_SET (mem, GST_CUDA_MEMORY_TRANSFER_NEED_UPLOAD)) {
+        if (!gst_memory_map (mem, &info, GST_MAP_READ_NVENC)) {
+          GST_ERROR_ID (id_.c_str (), "Couldn't map CUDA memory");
+          return NV_ENC_ERR_MAP_FAILED;
+        }
+        gst_memory_unmap (mem, &info);
+      }
       *resource = gst_nv_enc_resource_ref (res);
       return NV_ENC_SUCCESS;
     }
