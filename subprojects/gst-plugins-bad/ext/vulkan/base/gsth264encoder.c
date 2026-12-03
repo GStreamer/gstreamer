@@ -2165,10 +2165,11 @@ gst_h264_encoder_sps_init (GstH264Encoder * self)
   gint i, mb_width, mb_height;
   guint8 chroma_format_idc, bit_depth_luma, bit_depth_chroma,
       frame_cropping_flag, frame_crop_right_offset, frame_crop_bottom_offset,
-      aspect_ratio_present_flag, aspect_ratio_idc, sar_width, sar_height,
-      timing_info_present_flag, num_units_in_tick, time_scale,
+      aspect_ratio_present_flag, aspect_ratio_idc, timing_info_present_flag,
       fixed_frame_rate_flag, constraint_set3_flag, constraint_set4_flag,
       constraint_set5_flag, level_idc, direct_8x8_inference_flag;
+  guint16 sar_width, sar_height;
+  guint32 num_units_in_tick, time_scale;
 
   info = &priv->input_state->info;
 
