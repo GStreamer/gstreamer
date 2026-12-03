@@ -37,6 +37,11 @@
  * it doesn't connect decoder elements. The output pads
  * produce packetised encoded data with timestamps where possible,
  * or send missing-element messages where not.
+ *
+ * Setting the environment variable GST_USE_TYPEFIND2 to "1" makes ParseBin
+ * use the "typefind2" element (from gst-plugins-rs) for its initial
+ * typefinding instead of the core "typefind" element, falling back to
+ * "typefind" when "typefind2" is not installed.
  */
 
 /* Implementation notes:
@@ -151,6 +156,7 @@ struct _GstParseBin
   guint64 connection_speed;
 
   GstElement *typefind;         /* this holds the typefind object */
+  gboolean use_typefind2;       /* run the typefind2 element instead */
 
   GMutex expose_lock;           /* Protects exposal and removal of groups */
   GstParseChain *parse_chain;   /* Top level parse chain */
@@ -878,8 +884,19 @@ gst_parse_bin_init (GstParseBin * parse_bin)
   /* first filter out the interesting element factories */
   g_mutex_init (&parse_bin->factories_lock);
 
+  /* GST_USE_TYPEFIND2=1 runs the Rust typefind2 element from gst-plugins-rs
+   * in place of the core typefind element, when it is installed. */
+  parse_bin->use_typefind2 =
+      g_strcmp0 (g_getenv ("GST_USE_TYPEFIND2"), "1") == 0;
+  if (parse_bin->use_typefind2 && !gst_element_factory_find ("typefind2")) {
+    GST_WARNING ("GST_USE_TYPEFIND2 is set but there is no typefind2 "
+        "element, falling back to typefind");
+    parse_bin->use_typefind2 = FALSE;
+  }
+
   /* we create the typefind element only once */
-  parse_bin->typefind = gst_element_factory_make ("typefind", "typefind");
+  parse_bin->typefind = gst_element_factory_make (parse_bin->use_typefind2 ?
+      "typefind2" : "typefind", "typefind");
   if (!parse_bin->typefind) {
     g_warning ("can't find typefind element, ParseBin will not work");
   } else {
@@ -4532,10 +4549,12 @@ gst_parse_bin_change_state (GstElement * element, GstStateChange transition)
 /* ERRORS */
 missing_typefind:
   {
+    const gchar *typefind_name =
+        parsebin->use_typefind2 ? "typefind2" : "typefind";
     gst_element_post_message (element,
-        gst_missing_element_message_new (element, "typefind"));
+        gst_missing_element_message_new (element, typefind_name));
     GST_ELEMENT_ERROR (parsebin, CORE, MISSING_PLUGIN, (NULL),
-        ("no typefind!"));
+        ("no %s!", typefind_name));
     return GST_STATE_CHANGE_FAILURE;
   }
 activate_failed:
