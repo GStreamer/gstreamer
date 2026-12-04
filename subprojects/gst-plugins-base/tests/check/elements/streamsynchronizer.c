@@ -291,6 +291,132 @@ GST_START_TEST (test_basic)
 
 GST_END_TEST;
 
+static GstFlowReturn
+qos_sink_chain (GstPad * pad, GstObject * parent, GstBuffer * buf)
+{
+  gst_buffer_unref (buf);
+  return GST_FLOW_OK;
+}
+
+static gboolean
+qos_src_event (GstPad * pad, GstObject * parent, GstEvent * event)
+{
+  GList **received = GST_PAD_ELEMENT_PRIVATE (pad);
+
+  if (GST_EVENT_TYPE (event) == GST_EVENT_QOS)
+    *received = g_list_append (*received, event);
+  else
+    gst_event_unref (event);
+
+  return TRUE;
+}
+
+static void
+push_group (GstPad * pad, const gchar * stream_id)
+{
+  GstSegment segment;
+  GstBuffer *buf;
+  guint i;
+
+  fail_unless (gst_pad_push_event (pad, gst_event_new_stream_start
+          (stream_id)));
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  fail_unless (gst_pad_push_event (pad, gst_event_new_segment (&segment)));
+
+  for (i = 0; i < 10; i++) {
+    buf = gst_buffer_new ();
+    GST_BUFFER_PTS (buf) = i * GST_SECOND;
+    GST_BUFFER_DURATION (buf) = GST_SECOND;
+    fail_unless_equals_int (gst_pad_push (pad, buf), GST_FLOW_OK);
+  }
+}
+
+static void
+check_qos (GstEvent * event, GstClockTimeDiff exp_diff,
+    GstClockTime exp_timestamp)
+{
+  GstClockTimeDiff diff;
+  GstClockTime timestamp;
+
+  gst_event_parse_qos (event, NULL, NULL, &diff, &timestamp);
+  fail_unless_equals_int64 (diff, exp_diff);
+  fail_unless_equals_uint64 (timestamp, exp_timestamp);
+}
+
+/* QoS events from downstream are translated into the running time of the
+ * current group. QoS about buffers of the previous group (still in flight
+ * downstream when the new group starts) must be dropped */
+GST_START_TEST (test_qos_group_change)
+{
+  GstElement *synchr;
+  GstPad *sinkpad, *srcpad;
+  GstPad *mysrcpad, *mysinkpad;
+  GList *received = NULL;
+
+  synchr = gst_element_factory_make ("streamsynchronizer", NULL);
+
+  sinkpad = gst_element_request_pad_simple (synchr, "sink_%u");
+  fail_unless (sinkpad != NULL);
+  srcpad = get_other_pad (sinkpad);
+  fail_unless (srcpad != NULL);
+
+  gst_element_set_state (synchr, GST_STATE_PLAYING);
+
+  mysrcpad = gst_pad_new_from_static_template (&mysrctemplate, "src");
+  gst_pad_set_event_function (mysrcpad, qos_src_event);
+  GST_PAD_ELEMENT_PRIVATE (mysrcpad) = &received;
+  fail_unless (gst_pad_link (mysrcpad, sinkpad) == GST_PAD_LINK_OK);
+  fail_unless (gst_pad_set_active (mysrcpad, TRUE));
+
+  mysinkpad = gst_pad_new_from_static_template (&mysinktemplate, "sink");
+  gst_pad_set_chain_function (mysinkpad, qos_sink_chain);
+  fail_unless (gst_pad_link (srcpad, mysinkpad) == GST_PAD_LINK_OK);
+  fail_unless (gst_pad_set_active (mysinkpad, TRUE));
+
+  /* First group, running time 0s - 10s */
+  push_group (mysrcpad, "group1");
+
+  /* QoS within the first group is forwarded unchanged */
+  fail_unless (gst_pad_push_event (mysinkpad,
+          gst_event_new_qos (GST_QOS_TYPE_UNDERFLOW, 1.0, -30 * GST_MSECOND,
+              5 * GST_SECOND)));
+  fail_unless_equals_int (g_list_length (received), 1);
+  check_qos (received->data, -30 * GST_MSECOND, 5 * GST_SECOND);
+
+  /* Second group, its segment base becomes 10s downstream */
+  push_group (mysrcpad, "group2");
+
+  /* QoS about a buffer of the first group arriving late, must be dropped */
+  fail_unless (gst_pad_push_event (mysinkpad,
+          gst_event_new_qos (GST_QOS_TYPE_UNDERFLOW, 1.0, -30 * GST_MSECOND,
+              9900 * GST_MSECOND)));
+  fail_unless_equals_int (g_list_length (received), 1);
+
+  /* QoS whose earliest time would fall before the group start, dropped too */
+  fail_unless (gst_pad_push_event (mysinkpad,
+          gst_event_new_qos (GST_QOS_TYPE_UNDERFLOW, 1.0, -30 * GST_MSECOND,
+              10 * GST_SECOND + 10 * GST_MSECOND)));
+  fail_unless_equals_int (g_list_length (received), 1);
+
+  /* QoS within the second group is translated to its running time */
+  fail_unless (gst_pad_push_event (mysinkpad,
+          gst_event_new_qos (GST_QOS_TYPE_UNDERFLOW, 1.0, -30 * GST_MSECOND,
+              12 * GST_SECOND)));
+  fail_unless_equals_int (g_list_length (received), 2);
+  check_qos (received->next->data, -30 * GST_MSECOND, 2 * GST_SECOND);
+
+  g_list_free_full (received, (GDestroyNotify) gst_event_unref);
+  gst_element_release_request_pad (synchr, sinkpad);
+  gst_object_unref (srcpad);
+  gst_object_unref (sinkpad);
+  gst_object_unref (mysinkpad);
+  gst_object_unref (mysrcpad);
+  gst_element_set_state (synchr, GST_STATE_NULL);
+  gst_object_unref (synchr);
+}
+
+GST_END_TEST;
+
 static Suite *
 streamsynchronizer_suite (void)
 {
@@ -299,6 +425,7 @@ streamsynchronizer_suite (void)
 
   suite_add_tcase (s, tc_chain);
   tcase_add_test (tc_chain, test_basic);
+  tcase_add_test (tc_chain, test_qos_group_change);
 
   return s;
 }
