@@ -19,6 +19,7 @@
  */
 
 #include <gst/check/gstcheck.h>
+#include <gst/check/gstharness.h>
 #include <string.h>
 #include <gst/video/video.h>
 
@@ -779,6 +780,185 @@ drain_tsmux (void)
   gst_query_unref (drain);
 }
 
+/* A TS packet: 4 byte header, then payload of 184 bytes when the
+ * adaptation field is absent or shorter */
+#define TS_PACKET_SIZE 188
+
+/* Inspect one 188-byte TS packet emitted for our program:
+ *
+ * - an adaptation field carrying no flags (pure stuffing) must be exactly as
+ *   large as the amount of stuffing it provides, never larger. The historical
+ *   implementation wrote at least 2 bytes (length + zeroed flags byte), which
+ *   is correct when 2 or more stuffing bytes are needed but wastes a whole
+ *   packet when only 1 byte is needed;
+ * - an adaptation field of length 0 has no flags byte and can only exist to
+ *   stuff a single byte, so the packet must carry 183 payload bytes; verify
+ *   that it holds the complete PES: start code, PTS-only header, and then our
+ *   input data all the way to the end of the packet. */
+static void
+check_stuffing_packet (const guint8 * pkt, gint input_size, guint8 fill,
+    gint * our_pid, gboolean * saw_corner)
+{
+  const guint16 pid = (guint16) (((pkt[1] & 0x1f) << 8) | pkt[2]);
+  const guint8 has_adapt = pkt[3] & 0x20;
+  guint payload_offs = 4;
+
+  if (has_adapt)
+    payload_offs += pkt[4] + 1;
+
+  /* Identify the program stream by its audio PES start code */
+  if (*our_pid == -1 && (pkt[1] & 0x40) && payload_offs + 4 <= TS_PACKET_SIZE &&
+      memcmp (&pkt[payload_offs], "\x00\x00\x01\xc0", 4) == 0)
+    *our_pid = pid;
+
+  if (pid != *our_pid || !has_adapt)
+    return;
+
+  {
+    const guint payload_len = TS_PACKET_SIZE - payload_offs;
+
+    if (pkt[4] == 0) {
+      /* Single-byte adaptation field: no flags byte, pure stuffing of exactly
+       * one byte, and the payload must fill the rest of the packet */
+      const guint8 *p;
+      guint16 pes_len;
+      guint k;
+
+      fail_unless ((pkt[3] & 0x30) == 0x30 && (pkt[1] & 0x40) &&
+          payload_len == 183,
+          "length-0 adaptation field in a packet with %u payload bytes",
+          payload_len);
+
+      p = &pkt[payload_offs];
+      fail_unless (memcmp (p, "\x00\x00\x01\xc0", 4) == 0,
+          "missing audio PES start code in stuffing packet");
+      /* Not data aligned, PTS only */
+      fail_unless (p[6] == 0x81 && p[7] == 0x80,
+          "unexpected PES flags %02x %02x", p[6], p[7]);
+      pes_len = (guint16) ((p[4] << 8) | p[5]);
+      fail_unless (pes_len == 3 + p[8] + input_size,
+          "PES length %u does not cover header (%u bytes) and payload (%d)",
+          pes_len, 3 + p[8], input_size);
+      /* Header + payload must reach exactly the end of the packet, so that
+       * no byte of this input was written to a second packet */
+      fail_unless (payload_offs + 9 + p[8] + input_size == TS_PACKET_SIZE,
+          "PES does not fill the packet: %u + %u + %u != %d",
+          payload_offs, 9 + p[8], input_size, TS_PACKET_SIZE);
+      for (k = 0; k < input_size; k++) {
+        if (p[9 + p[8] + k] != fill) {
+          fail_unless (FALSE,
+              "payload byte %u is 0x%02x, expected 0x%02x (header: %02x "
+              "%02x %02x %02x | %02x %02x %02x %02x %02x)", k,
+              p[9 + p[8] + k], fill, p[4], p[5], p[6], p[7], p[8], p[9],
+              p[10], p[11], p[12]);
+        }
+      }
+
+      *saw_corner = TRUE;
+    } else if (pkt[5] == 0x00) {
+      /* Pure stuffing: the field must be exactly as large as needed */
+      fail_unless (pkt[4] + 1 == 184 - payload_len,
+          "adaptation field of %u bytes where %u stuffing byte(s) were "
+          "needed (%u payload bytes)", pkt[4] + 1, 184 - payload_len,
+          payload_len);
+    }
+  }
+}
+
+/* A PES left with exactly one byte less than a full TS payload (183 bytes)
+ * needs a single byte of adaptation stuffing, which must be written as a
+ * length-0 adaptation field. The old implementation always wrote at least 2
+ * bytes (length + zeroed flags), so the last byte of the PES spilled into a
+ * second, almost entirely stuffed, TS packet.
+ *
+ * Sweep the input size so that one of the emitted PES is exactly 183 bytes;
+ * each push+drain produces one PES, and the output is checked as it arrives. */
+GST_START_TEST (test_single_byte_stuffing)
+{
+  GstHarness *h;
+  GstCaps *caps;
+  GstBuffer *buf;
+  GstEvent *event;
+  GstQuery *drain;
+  gint our_pid = -1;
+  gboolean saw_corner = FALSE;
+  guint i;
+
+  h = gst_harness_new_with_padnames ("mpegtsmux", "sink_%d", "src");
+  /* Rare PCR, so that only the first packet has an adaptation field with a
+   * PCR in it */
+  g_object_set (h->element, "pcr-interval", 10 * GST_SECOND, NULL);
+
+  caps = gst_caps_from_string (AUDIO_CAPS_STRING);
+  gst_harness_set_src_caps (h, caps);
+
+  for (i = 150; i <= 200; i++) {
+    guint n_prog = 0;
+
+    buf = gst_buffer_new_and_alloc (i);
+    gst_buffer_memset (buf, 0, (guint8) (i % 250 + 1), i);
+    GST_BUFFER_PTS (buf) = i * 40 * GST_MSECOND;
+    GST_BUFFER_DTS (buf) = GST_CLOCK_TIME_NONE;
+    /* Not a random access point, so the muxer does not force an adaptation
+     * field on it */
+    GST_BUFFER_FLAG_SET (buf, GST_BUFFER_FLAG_DELTA_UNIT);
+
+    fail_unless (gst_harness_push (h, buf) == GST_FLOW_OK,
+        "pushing a buffer of size %u failed", i);
+
+    /* Small audio buffers are accumulated inside the muxer until they reach
+     * the configured target size; the drain query flushes the accumulated
+     * PES so that each iteration produces exactly one PES unit */
+    drain = gst_query_new_drain ();
+    gst_pad_peer_query (h->srcpad, drain);
+    gst_query_unref (drain);
+
+    /* Discard the events emitted on the output side */
+    while ((event = gst_harness_try_pull_event (h)) != NULL)
+      gst_event_unref (event);
+
+    while ((buf = gst_harness_try_pull (h)) != NULL) {
+      GstMapInfo map;
+      gsize off;
+
+      fail_unless (gst_buffer_get_size (buf) % TS_PACKET_SIZE == 0,
+          "output buffer of size %" G_GSIZE_FORMAT " is not a multiple of"
+          " the TS packet size");
+      gst_buffer_map (buf, &map, GST_MAP_READ);
+      for (off = 0; off + TS_PACKET_SIZE <= map.size; off += TS_PACKET_SIZE) {
+        const guint8 *p = map.data + off;
+        const guint16 pid2 = (guint16) (((p[1] & 0x1f) << 8) | p[2]);
+
+        check_stuffing_packet (p, i, (guint8) (i % 250 + 1), &our_pid,
+            &saw_corner);
+        if (pid2 == our_pid)
+          n_prog++;
+      }
+      gst_buffer_unmap (buf, &map);
+      gst_buffer_unref (buf);
+    }
+
+    /* An audio PES unit that fits in one TS payload must not be split into
+     * two packets: if it takes S <= 184 bytes, the adaptation field of the
+     * (single) PUSI packet can carry up to 184 - S stuffing bytes and no
+     * second packet is needed. Two packets mean the muxer wrote a minimal
+     * two-byte adaptation field even though one stuffing byte would do, i.e.
+     * it wasted a whole TS packet on one byte of data. */
+    if (14 + i <= 184)
+      fail_unless (n_prog == 1,
+          "PES unit of %d bytes emitted %u packets on the program PID; "
+          "only one is needed", 14 + i, n_prog);
+  }
+
+  /* The sweep must have hit the corner case, or this test checked nothing */
+  fail_unless (our_pid != -1 && saw_corner,
+      "no packet with a single byte of adaptation stuffing was emitted");
+
+  gst_harness_teardown (h);
+}
+
+GST_END_TEST;
+
 /* With a constant bitrate, the muxer pads the output with stuffing packets
  * so that the bytes written follow the timestamps. The padding decision used
  * to compare the running bitrate truncated to whole bits per second, which
@@ -962,6 +1142,7 @@ mpegtsmux_suite (void)
   tcase_add_test (tc_chain, test_constant_bitrate_does_not_drift);
   tcase_add_test (tc_chain, test_no_endless_padding_before_first_pts);
   tcase_add_test (tc_chain, test_bitrate_late_start_pts);
+  tcase_add_test (tc_chain, test_single_byte_stuffing);
 
   return s;
 }

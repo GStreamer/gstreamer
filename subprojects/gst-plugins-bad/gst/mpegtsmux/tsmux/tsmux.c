@@ -1067,7 +1067,17 @@ tsmux_write_adaptation_field (guint8 * buf,
       buf[pos++] = 1;
       buf[pos++] = 0x1f;        /* lower 5 bits are reserved, and should be all 1 */
     }
+  } else {
+    /* Adaptation only to be used for stuffing */
+    if (G_UNLIKELY (min_length == 1)) {
+      /* Single stuffing byte needed, set zero length */
+      buf[0] = 0;
+      pos = 1;
+
+      goto out;
+    }
   }
+
   /* Write the flags at the start */
   buf[1] = flags;
 
@@ -1078,6 +1088,7 @@ tsmux_write_adaptation_field (guint8 * buf,
   /* Write the adaptation field length, which doesn't include its own byte */
   buf[0] = pos - 1;
 
+out:
   if (written)
     *written = pos;
 
