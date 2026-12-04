@@ -1698,6 +1698,7 @@ again:
     goto unlock_error;
   }
   gst_vulkan_command_buffer_unlock (cmd);
+  gst_clear_vulkan_command_buffer (&cmd);
 
   GError *error_internal = NULL;
   if (!submit_internal (self, &error_internal)) {
@@ -1705,7 +1706,6 @@ again:
             VK_ERROR_OUT_OF_DATE_KHR)) {
       GST_DEBUG_OBJECT (self, "Detected a synchronisation hazard, retrying");
       g_clear_error (&error_internal);
-      gst_vulkan_command_buffer_unlock (cmd);
       goto again;
     }
     GST_OBJECT_UNLOCK (self);
