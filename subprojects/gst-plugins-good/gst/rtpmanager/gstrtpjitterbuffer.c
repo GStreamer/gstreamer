@@ -248,7 +248,7 @@ enum
 #define JBUF_SIGNAL_TIMER(priv) G_STMT_START {            \
   if (G_UNLIKELY ((priv)->waiting_timer)) {               \
     GST_DEBUG ("signal timer, %d waiters", (priv)->waiting_timer); \
-    g_cond_signal (&(priv)->jbuf_timer);                  \
+    g_cond_broadcast (&(priv)->jbuf_timer);               \
   }                                                       \
 } G_STMT_END
 
