@@ -97,11 +97,21 @@ static void gst_value_register_subtract_func (GType minuend_type,
     GType subtrahend_type, GstValueSubtractFunc func);
 
 static gboolean _priv_gst_value_parse_list (gchar * s, gchar ** after,
-    GValue * value, GType type, GParamSpec * pspec);
+    GValue * value, GType type, GParamSpec * pspec, gint depth);
 static gboolean _priv_gst_value_parse_array (gchar * s, gchar ** after,
-    GValue * value, GType type, GParamSpec * pspec);
+    GValue * value, GType type, GParamSpec * pspec, gint depth);
 static gboolean _priv_gst_value_parse_strv (const gchar * s,
     const gchar ** after, GValue * dest);
+static gboolean gst_value_deserialize_structure_depth (GValue * dest,
+    const gchar * s, gint depth);
+static gboolean gst_value_deserialize_caps_depth (GValue * dest,
+    const gchar * s, gint depth);
+static gboolean gst_value_deserialize_segment_depth (GValue * dest,
+    const gchar * s, gint depth);
+static gboolean gst_value_deserialize_tag_list_depth (GValue * dest,
+    const gchar * s, gint depth);
+static gboolean gst_value_deserialize_sample_depth (GValue * dest,
+    const gchar * s, gint depth);
 
 typedef struct _GstValueUnionInfo GstValueUnionInfo;
 struct _GstValueUnionInfo
@@ -1463,7 +1473,7 @@ gst_value_deserialize_value_list (GValue * dest, const gchar * s,
     GParamSpec * pspec)
 {
   gchar *s2 = (gchar *) s;
-  return _priv_gst_value_parse_list (s2, &s2, dest, G_TYPE_INVALID, pspec);
+  return _priv_gst_value_parse_list (s2, &s2, dest, G_TYPE_INVALID, pspec, 1);
 }
 
 static gchar *
@@ -1478,7 +1488,7 @@ gst_value_deserialize_value_array (GValue * dest, const gchar * s,
     GParamSpec * pspec)
 {
   gchar *s2 = (gchar *) s;
-  return _priv_gst_value_parse_array (s2, &s2, dest, G_TYPE_INVALID, pspec);
+  return _priv_gst_value_parse_array (s2, &s2, dest, G_TYPE_INVALID, pspec, 1);
 }
 
 static gchar *
@@ -1506,7 +1516,7 @@ gst_value_deserialize_value_unique_list (GValue * dest, const gchar * s,
     GParamSpec * pspec)
 {
   gchar *s2 = (gchar *) s;
-  return _priv_gst_value_parse_list (s2, &s2, dest, G_TYPE_INVALID, pspec);
+  return _priv_gst_value_parse_list (s2, &s2, dest, G_TYPE_INVALID, pspec, 1);
 }
 
 /*************
@@ -2469,29 +2479,40 @@ gst_value_serialize_caps (const GValue * value)
 }
 
 static gboolean
-gst_value_deserialize_caps (GValue * dest, const gchar * s)
+gst_value_deserialize_caps_depth (GValue * dest, const gchar * s, gint depth)
 {
   GstCaps *caps;
+  gboolean ret;
 
   if (*s != '"') {
     /* this can happen if caps are ANY, EMPTY, or only contains a single
      * empty structure */
-    caps = gst_caps_from_string (s);
+    caps = gst_caps_new_empty ();
+    ret = priv_gst_caps_from_string_depth (caps, s, depth);
   } else {
     gchar *str = gst_string_unwrap (s);
 
     if (G_UNLIKELY (!str))
       return FALSE;
 
-    caps = gst_caps_from_string (str);
+    caps = gst_caps_new_empty ();
+    ret = priv_gst_caps_from_string_depth (caps, str, depth);
     g_free (str);
   }
 
-  if (caps) {
-    g_value_take_boxed (dest, caps);
-    return TRUE;
+  if (G_UNLIKELY (!ret)) {
+    gst_caps_unref (caps);
+    return FALSE;
   }
-  return FALSE;
+
+  g_value_take_boxed (dest, caps);
+  return TRUE;
+}
+
+static gboolean
+gst_value_deserialize_caps (GValue * dest, const gchar * s)
+{
+  return gst_value_deserialize_caps_depth (dest, s, 1);
 }
 
 /********************************************
@@ -2696,9 +2717,20 @@ _priv_gst_value_parse_string (gchar * s, gchar ** end, gchar ** next,
   return TRUE;
 }
 
+gboolean
+_priv_gst_value_parse_depth_exceeded (gint depth)
+{
+  if (G_UNLIKELY (depth > GST_VALUE_PARSE_MAX_DEPTH)) {
+    GST_WARNING ("Maximum value nesting depth (%d) exceeded while parsing",
+        GST_VALUE_PARSE_MAX_DEPTH);
+    return TRUE;
+  }
+  return FALSE;
+}
+
 static gboolean
 _priv_gst_value_parse_range (gchar * s, gchar ** after, GValue * value,
-    GType type)
+    GType type, gint depth)
 {
   const char *orig = s;
   GValue value1 = { 0 };
@@ -2711,7 +2743,7 @@ _priv_gst_value_parse_range (gchar * s, gchar ** after, GValue * value,
     return FALSE;
   s++;
 
-  ret = _priv_gst_value_parse_value (s, &s, &value1, type, NULL);
+  ret = _priv_gst_value_parse_value (s, &s, &value1, type, NULL, depth);
   if (!ret)
     goto err;
 
@@ -2725,7 +2757,7 @@ _priv_gst_value_parse_range (gchar * s, gchar ** after, GValue * value,
   while (g_ascii_isspace (*s))
     s++;
 
-  ret = _priv_gst_value_parse_value (s, &s, &value2, type, NULL);
+  ret = _priv_gst_value_parse_value (s, &s, &value2, type, NULL, depth);
   if (!ret)
     goto err;
 
@@ -2741,7 +2773,7 @@ _priv_gst_value_parse_range (gchar * s, gchar ** after, GValue * value,
       while (g_ascii_isspace (*s))
         s++;
 
-      ret = _priv_gst_value_parse_value (s, &s, &value3, type, NULL);
+      ret = _priv_gst_value_parse_value (s, &s, &value3, type, NULL, depth);
       if (!ret)
         goto err;
 
@@ -2950,7 +2982,7 @@ _priv_gst_value_parse_type_cast (gchar * s, gchar ** after, GType * type,
 
 static gboolean
 _priv_gst_value_parse_any_list (gchar * s, gchar ** after, GValue * value,
-    GType type, char begin, char end, GParamSpec * pspec)
+    GType type, char begin, char end, GParamSpec * pspec, gint depth)
 {
   GValue list_value = { 0 };
   gboolean ret;
@@ -2996,7 +3028,8 @@ _priv_gst_value_parse_any_list (gchar * s, gchar ** after, GValue * value,
 
     memset (&list_value, 0, sizeof (list_value));
 
-    ret = _priv_gst_value_parse_value (s, &s, &list_value, type, element_spec);
+    ret = _priv_gst_value_parse_value (s, &s, &list_value, type, element_spec,
+        depth);
     if (!ret) {
       /* parse_value() zeroes the element on failure; a no-op safeguard. */
       g_value_unset (&list_value);
@@ -3031,18 +3064,24 @@ _priv_gst_value_parse_any_list (gchar * s, gchar ** after, GValue * value,
 
 static gboolean
 _priv_gst_value_parse_list (gchar * s, gchar ** after, GValue * value,
-    GType type, GParamSpec * pspec)
+    GType type, GParamSpec * pspec, gint depth)
 {
+  if (_priv_gst_value_parse_depth_exceeded (depth))
+    return FALSE;
+
   return _priv_gst_value_parse_any_list (s, after, value, type, '{', '}',
-      pspec);
+      pspec, depth);
 }
 
 static gboolean
 _priv_gst_value_parse_array (gchar * s, gchar ** after, GValue * value,
-    GType type, GParamSpec * pspec)
+    GType type, GParamSpec * pspec, gint depth)
 {
+  if (_priv_gst_value_parse_depth_exceeded (depth))
+    return FALSE;
+
   return _priv_gst_value_parse_any_list (s, after, value, type, '<', '>',
-      pspec);
+      pspec, depth);
 }
 
 gboolean
@@ -3061,7 +3100,7 @@ _priv_gst_value_parse_simple_string (gchar * str, gchar ** end, char delim)
 
 static gboolean
 _priv_gst_value_parse_struct_or_caps (gchar * str, gchar ** after, GType type,
-    GValue * value)
+    GValue * value, gint depth)
 {
   gint openers = 1;
   gboolean ret = FALSE;
@@ -3090,8 +3129,13 @@ _priv_gst_value_parse_struct_or_caps (gchar * str, gchar ** after, GType type,
   t = *s;
   *s = '\0';
   g_value_init (value, type);
-  if (priv_gst_structure_parse_name (str, &start, &end, &next))
-    ret = gst_value_deserialize (value, str);
+  if (priv_gst_structure_parse_name (str, &start, &end, &next)) {
+    /* not via gst_value_deserialize(), which cannot pass on the depth */
+    if (type == GST_TYPE_STRUCTURE)
+      ret = gst_value_deserialize_structure_depth (value, str, depth);
+    else
+      ret = gst_value_deserialize_caps_depth (value, str, depth);
+  }
   if (G_UNLIKELY (!ret)) {
     *s = t;
     g_value_unset (value);
@@ -3142,19 +3186,19 @@ _priv_gst_value_bracket_may_be_caps (const gchar * str)
 
 static gboolean
 _priv_gst_value_parse_range_struct_caps (gchar * s, gchar ** after,
-    GValue * value, GType type)
+    GValue * value, GType type, gint depth)
 {
   gchar *tmp = s;
   gboolean ret = FALSE;
 
   if (type == GST_TYPE_CAPS || type == GST_TYPE_STRUCTURE)
-    ret = _priv_gst_value_parse_struct_or_caps (tmp, &tmp, type, value);
+    ret = _priv_gst_value_parse_struct_or_caps (tmp, &tmp, type, value, depth);
 
   if (ret)
     goto ok;
 
   tmp = s;
-  ret = _priv_gst_value_parse_range (tmp, &tmp, value, type);
+  ret = _priv_gst_value_parse_range (tmp, &tmp, value, type, depth);
   if (ret)
     goto ok;
 
@@ -3163,7 +3207,7 @@ _priv_gst_value_parse_range_struct_caps (gchar * s, gchar ** after,
 
   tmp = s;
   ret = _priv_gst_value_parse_struct_or_caps (tmp, &tmp, GST_TYPE_STRUCTURE,
-      value);
+      value, depth);
   if (ret)
     goto ok;
 
@@ -3175,7 +3219,8 @@ _priv_gst_value_parse_range_struct_caps (gchar * s, gchar ** after,
     return FALSE;
 
   tmp = s;
-  ret = _priv_gst_value_parse_struct_or_caps (tmp, &tmp, GST_TYPE_CAPS, value);
+  ret = _priv_gst_value_parse_struct_or_caps (tmp, &tmp, GST_TYPE_CAPS, value,
+      depth);
   if (ret)
     goto ok;
 
@@ -3188,13 +3233,16 @@ ok:
 
 gboolean
 _priv_gst_value_parse_value (gchar * str,
-    gchar ** after, GValue * value, GType type, GParamSpec * pspec)
+    gchar ** after, GValue * value, GType type, GParamSpec * pspec, gint depth)
 {
   gchar *value_s;
   gchar *value_end;
   gchar *s;
   int ret = 0;
   GType default_type = type, container_type = G_TYPE_INVALID;
+
+  if (_priv_gst_value_parse_depth_exceeded (depth))
+    return FALSE;
 
   s = str;
   if (_priv_gst_value_parse_type_cast (s, &s, &container_type, &default_type)) {
@@ -3211,7 +3259,8 @@ _priv_gst_value_parse_value (gchar * str,
   while (g_ascii_isspace (*s))
     s++;
   if (*s == '[') {
-    ret = _priv_gst_value_parse_range_struct_caps (s, &s, value, type);
+    ret = _priv_gst_value_parse_range_struct_caps (s, &s, value, type,
+        depth + 1);
   } else if (*s == '{') {
     /* A container type annotation is only honoured if it names a list-family
      * type: the list parser below accesses value->data[0].v_pointer as a
@@ -3226,7 +3275,7 @@ _priv_gst_value_parse_value (gchar * str,
       return FALSE;
     }
     g_value_init (value, container_type);
-    ret = _priv_gst_value_parse_list (s, &s, value, type, pspec);
+    ret = _priv_gst_value_parse_list (s, &s, value, type, pspec, depth + 1);
     if (G_UNLIKELY (!ret))
       g_value_unset (value);
   } else if (*s == '<') {
@@ -3235,7 +3284,7 @@ _priv_gst_value_parse_value (gchar * str,
       ret = _priv_gst_value_parse_strv (s, (const gchar **) &s, value);
     } else {
       g_value_init (value, GST_TYPE_ARRAY);
-      ret = _priv_gst_value_parse_array (s, &s, value, type, pspec);
+      ret = _priv_gst_value_parse_array (s, &s, value, type, pspec, depth + 1);
     }
     if (G_UNLIKELY (!ret))
       g_value_unset (value);
@@ -3297,7 +3346,19 @@ _priv_gst_value_parse_value (gchar * str,
       /* Set NULL terminator for deserialization */
       value_s = g_strndup (value_s, value_end - value_s);
 
-      ret = gst_value_deserialize_with_pspec (value, value_s, pspec);
+      /* Recurse into the depth-aware deserializers to keep nesting bounded. */
+      if (type == GST_TYPE_STRUCTURE)
+        ret = gst_value_deserialize_structure_depth (value, value_s, depth + 1);
+      else if (type == GST_TYPE_CAPS)
+        ret = gst_value_deserialize_caps_depth (value, value_s, depth + 1);
+      else if (type == GST_TYPE_SEGMENT)
+        ret = gst_value_deserialize_segment_depth (value, value_s, depth + 1);
+      else if (type == GST_TYPE_TAG_LIST)
+        ret = gst_value_deserialize_tag_list_depth (value, value_s, depth + 1);
+      else if (type == GST_TYPE_SAMPLE)
+        ret = gst_value_deserialize_sample_depth (value, value_s, depth + 1);
+      else
+        ret = gst_value_deserialize_with_pspec (value, value_s, pspec);
       if (G_UNLIKELY (!ret))
         g_value_unset (value);
     }
@@ -3353,7 +3414,7 @@ gst_value_serialize_segment (const GValue * value)
 
 static gboolean
 gst_value_deserialize_segment_internal (GValue * dest, const gchar * s,
-    gboolean unescape)
+    gboolean unescape, gint depth)
 {
   GstStructure *str;
   GstSegment seg;
@@ -3372,10 +3433,10 @@ gst_value_deserialize_segment_internal (GValue * dest, const gchar * s,
     t = g_strdup (s + 1);
     t[len - 2] = '\0';
     /* removed trailing '"' */
-    str = gst_structure_from_string (t, NULL);
+    str = priv_gst_structure_from_string (t, NULL, depth);
     g_free (t);
   } else {
-    str = gst_structure_from_string (s, NULL);
+    str = priv_gst_structure_from_string (s, NULL, depth);
   }
   if (G_UNLIKELY (str == NULL))
     return FALSE;
@@ -3401,9 +3462,15 @@ gst_value_deserialize_segment_internal (GValue * dest, const gchar * s,
 }
 
 static gboolean
+gst_value_deserialize_segment_depth (GValue * dest, const gchar * s, gint depth)
+{
+  return gst_value_deserialize_segment_internal (dest, s, TRUE, depth);
+}
+
+static gboolean
 gst_value_deserialize_segment (GValue * dest, const gchar * s)
 {
-  return gst_value_deserialize_segment_internal (dest, s, TRUE);
+  return gst_value_deserialize_segment_depth (dest, s, 1);
 }
 
 /****************
@@ -3474,7 +3541,8 @@ gst_value_serialize_structure (const GValue * value)
 }
 
 static gboolean
-gst_value_deserialize_structure (GValue * dest, const gchar * s)
+gst_value_deserialize_structure_depth (GValue * dest, const gchar * s,
+    gint depth)
 {
   GstStructure *structure;
 
@@ -3487,14 +3555,14 @@ gst_value_deserialize_structure (GValue * dest, const gchar * s)
      * sub-name. Similar to
      *     name, caps=(GstCaps)video/x-raw, val=(int)5;
      * which gst_structure_to_string can produce. */
-    structure = gst_structure_from_string (s, NULL);
+    structure = priv_gst_structure_from_string (s, NULL, depth);
   } else {
     gchar *str = gst_string_unwrap (s);
 
     if (G_UNLIKELY (!str))
       return FALSE;
 
-    structure = gst_structure_from_string (str, NULL);
+    structure = priv_gst_structure_from_string (str, NULL, depth);
     g_free (str);
   }
 
@@ -3503,6 +3571,12 @@ gst_value_deserialize_structure (GValue * dest, const gchar * s)
     return TRUE;
   }
   return FALSE;
+}
+
+static gboolean
+gst_value_deserialize_structure (GValue * dest, const gchar * s)
+{
+  return gst_value_deserialize_structure_depth (dest, s, 1);
 }
 
 static gboolean
@@ -3611,7 +3685,8 @@ gst_value_compare_tag_list (const GValue * value1, const GValue * value2)
 }
 
 static gboolean
-gst_value_deserialize_tag_list (GValue * dest, const gchar * s)
+gst_value_deserialize_tag_list_depth (GValue * dest, const gchar * s,
+    gint depth)
 {
   GstTagList *taglist;
 
@@ -3623,14 +3698,14 @@ gst_value_deserialize_tag_list (GValue * dest, const gchar * s)
      * and expect list to be read as an *empty* tag list. Similar to
      *     name, caps=(GstCaps)video/x-raw, val=(int)5;
      * which gst_structure_to_string can produce. */
-    taglist = gst_tag_list_new_from_string (s);
+    taglist = priv_gst_tag_list_from_string_depth (s, depth);
   } else {
     gchar *str = gst_string_unwrap (s);
 
     if (G_UNLIKELY (!str))
       return FALSE;
 
-    taglist = gst_tag_list_new_from_string (str);
+    taglist = priv_gst_tag_list_from_string_depth (str, depth);
     g_free (str);
   }
 
@@ -3639,6 +3714,12 @@ gst_value_deserialize_tag_list (GValue * dest, const gchar * s)
     return TRUE;
   }
   return FALSE;
+}
+
+static gboolean
+gst_value_deserialize_tag_list (GValue * dest, const gchar * s)
+{
+  return gst_value_deserialize_tag_list_depth (dest, s, 1);
 }
 
 static gchar *
@@ -3872,7 +3953,7 @@ gst_value_serialize_sample (const GValue * value)
 }
 
 static gboolean
-gst_value_deserialize_sample (GValue * dest, const gchar * s)
+gst_value_deserialize_sample_depth (GValue * dest, const gchar * s, gint depth)
 {
   GValue bval = G_VALUE_INIT, sval = G_VALUE_INIT;
   GstStructure *info;
@@ -3900,16 +3981,20 @@ gst_value_deserialize_sample (GValue * dest, const gchar * s)
     g_strdelimit (fields[1], "_", '=');
     g_base64_decode_inplace (fields[1], &outlen);
     GST_TRACE ("caps    : %s", fields[1]);
-    caps = gst_caps_from_string (fields[1]);
-    if (caps == NULL)
+    caps = gst_caps_new_empty ();
+    if (!priv_gst_caps_from_string_depth (caps, fields[1], depth)) {
+      gst_caps_unref (caps);
+      caps = NULL;
       goto fail;
+    }
   }
 
   if (strcmp (fields[2], "None") != 0) {
     g_strdelimit (fields[2], "_", '=');
     g_base64_decode_inplace (fields[2], &outlen);
     GST_TRACE ("segment : %s", fields[2]);
-    if (!gst_value_deserialize_segment_internal (&sval, fields[2], FALSE))
+    if (!gst_value_deserialize_segment_internal (&sval, fields[2], FALSE,
+            depth))
       goto fail;
   }
 
@@ -3917,7 +4002,7 @@ gst_value_deserialize_sample (GValue * dest, const gchar * s)
     g_strdelimit (fields[3], "_", '=');
     g_base64_decode_inplace (fields[3], &outlen);
     GST_TRACE ("info    : %s", fields[3]);
-    info = gst_structure_from_string (fields[3], NULL);
+    info = priv_gst_structure_from_string (fields[3], NULL, depth);
     if (info == NULL)
       goto fail;
   } else {
@@ -3942,6 +4027,12 @@ wrong_length:
   g_strfreev (fields);
 
   return ret;
+}
+
+static gboolean
+gst_value_deserialize_sample (GValue * dest, const gchar * s)
+{
+  return gst_value_deserialize_sample_depth (dest, s, 1);
 }
 
 /***********

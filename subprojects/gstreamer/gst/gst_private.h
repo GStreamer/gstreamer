@@ -192,7 +192,7 @@ G_GNUC_INTERNAL const char * _priv_gst_value_gtype_to_abbr (GType type);
 
 G_GNUC_INTERNAL gboolean _priv_gst_value_parse_string (gchar * s, gchar ** end, gchar ** next, gboolean unescape);
 G_GNUC_INTERNAL gboolean _priv_gst_value_parse_simple_string (gchar * str, gchar ** end, char delim);
-G_GNUC_INTERNAL gboolean _priv_gst_value_parse_value (gchar * str, gchar ** after, GValue * value, GType default_type, GParamSpec *pspec);
+G_GNUC_INTERNAL gboolean _priv_gst_value_parse_value (gchar * str, gchar ** after, GValue * value, GType default_type, GParamSpec *pspec, gint depth);
 G_GNUC_INTERNAL gchar * _priv_gst_value_serialize_any_list (const GValue * value, const gchar * begin, const gchar * end, gboolean print_type, GstSerializeFlags flags);
 
 /* Used in GstBin for manual state handling */
@@ -218,7 +218,20 @@ void priv_gst_caps_features_append_to_gstring (const GstCapsFeatures * features,
 G_GNUC_INTERNAL
 gboolean priv_gst_structure_parse_name (gchar * str, gchar **start, gchar ** end, gchar ** next);
 G_GNUC_INTERNAL
-gboolean priv_gst_structure_parse_fields (gchar *str, gchar ** end, GstStructure *structure);
+gboolean priv_gst_structure_parse_fields (gchar *str, gchar ** end, GstStructure *structure, gint depth);
+
+/* Maximum nesting level for the value/structure/caps string parsers. */
+#define GST_VALUE_PARSE_MAX_DEPTH 32
+
+G_GNUC_INTERNAL
+gboolean _priv_gst_value_parse_depth_exceeded (gint depth);
+
+G_GNUC_INTERNAL
+GstStructure * priv_gst_structure_from_string (const gchar * string, gchar ** end, gint depth);
+G_GNUC_INTERNAL
+gboolean priv_gst_caps_from_string_depth (GstCaps * caps, const gchar * string, gint depth);
+G_GNUC_INTERNAL
+GstTagList * priv_gst_tag_list_from_string_depth (const gchar * string, gint depth);
 
 /* used in gstvalue.c and gststructure.c */
 

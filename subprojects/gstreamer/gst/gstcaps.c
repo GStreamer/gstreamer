@@ -128,8 +128,6 @@ G_LOCK_DEFINE_STATIC (static_caps_lock);
 
 static void gst_caps_transform_to_string (const GValue * src_value,
     GValue * dest_value);
-static gboolean gst_caps_from_string_inplace (GstCaps * caps,
-    const gchar * string);
 static void gst_value_set_may_be_leaked (const GValue * value);
 
 GType _gst_caps_type = 0;
@@ -2818,11 +2816,15 @@ gst_caps_serialize (const GstCaps * caps, GstSerializeFlags flags)
   return caps_serialize (caps, flags);
 }
 
-static gboolean
-gst_caps_from_string_inplace (GstCaps * caps, const gchar * string)
+gboolean
+priv_gst_caps_from_string_depth (GstCaps * caps, const gchar * string,
+    gint depth)
 {
   GstStructure *structure;
   gchar *s, *copy, *end, *next, save;
+
+  if (_priv_gst_value_parse_depth_exceeded (depth))
+    return FALSE;
 
   if (strcmp ("ANY", string) == 0) {
     GST_CAPS_FLAGS (caps) = GST_CAPS_FLAG_ANY;
@@ -2896,7 +2898,7 @@ gst_caps_from_string_inplace (GstCaps * caps, const gchar * string)
       goto append;
     }
 
-    if (!priv_gst_structure_parse_fields (s, &s, structure)) {
+    if (!priv_gst_structure_parse_fields (s, &s, structure, depth)) {
       gst_structure_free (structure);
       if (features)
         gst_caps_features_free (features);
@@ -2935,7 +2937,7 @@ gst_caps_from_string (const gchar * string)
   g_return_val_if_fail (string, NULL);
 
   caps = gst_caps_new_empty ();
-  if (gst_caps_from_string_inplace (caps, string)) {
+  if (priv_gst_caps_from_string_depth (caps, string, 1)) {
     return caps;
   } else {
     gst_caps_unref (caps);
