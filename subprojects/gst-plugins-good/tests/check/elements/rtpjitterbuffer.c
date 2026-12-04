@@ -3569,6 +3569,245 @@ GST_START_TEST (test_gap_using_rtx_does_not_stall)
 
 GST_END_TEST;
 
+typedef struct
+{
+  GstElement *element;
+  GMutex lock;
+  GCond cond;
+  gboolean done;
+} ChangeStateCtx;
+
+static gpointer
+change_state_to_ready (gpointer data)
+{
+  ChangeStateCtx *ctx = data;
+
+  gst_element_set_state (ctx->element, GST_STATE_READY);
+
+  g_mutex_lock (&ctx->lock);
+  ctx->done = TRUE;
+  g_cond_broadcast (&ctx->cond);
+  g_mutex_unlock (&ctx->lock);
+
+  return NULL;
+}
+
+typedef struct
+{
+  GstSystemClock parent;
+  GMutex lock;
+  GCond cond;
+  gboolean hold;
+  guint waits;
+  guint unschedules;
+} TestHoldClock;
+
+typedef struct
+{
+  GstSystemClockClass parent_class;
+} TestHoldClockClass;
+
+GType test_hold_clock_get_type (void);
+G_DEFINE_TYPE (TestHoldClock, test_hold_clock, GST_TYPE_SYSTEM_CLOCK);
+
+#define TEST_HOLD_CLOCK_TIMEOUT (2 * G_TIME_SPAN_SECOND)
+
+static GstClockReturn
+test_hold_clock_wait (GstClock * clock, G_GNUC_UNUSED GstClockEntry * entry,
+    G_GNUC_UNUSED GstClockTimeDiff * jitter)
+{
+  TestHoldClock *self = (TestHoldClock *) clock;
+
+  g_mutex_lock (&self->lock);
+  self->waits++;
+  g_cond_broadcast (&self->cond);
+  while (self->hold)
+    g_cond_wait (&self->cond, &self->lock);
+  g_mutex_unlock (&self->lock);
+
+  return GST_CLOCK_UNSCHEDULED;
+}
+
+static void
+test_hold_clock_unschedule (GstClock * clock,
+    G_GNUC_UNUSED GstClockEntry * entry)
+{
+  TestHoldClock *self = (TestHoldClock *) clock;
+
+  g_mutex_lock (&self->lock);
+  self->unschedules++;
+  g_cond_broadcast (&self->cond);
+  g_mutex_unlock (&self->lock);
+}
+
+static guint
+test_hold_clock_get_unschedules (TestHoldClock * self)
+{
+  guint unschedules;
+
+  g_mutex_lock (&self->lock);
+  unschedules = self->unschedules;
+  g_mutex_unlock (&self->lock);
+
+  return unschedules;
+}
+
+static void
+test_hold_clock_wait_for_waits (TestHoldClock * self, guint waits)
+{
+  gint64 deadline = g_get_monotonic_time () + TEST_HOLD_CLOCK_TIMEOUT;
+
+  g_mutex_lock (&self->lock);
+  while (self->waits < waits) {
+    if (!g_cond_wait_until (&self->cond, &self->lock, deadline)) {
+      g_mutex_unlock (&self->lock);
+      g_error ("timed out waiting for %u clock waits", waits);
+    }
+  }
+  g_mutex_unlock (&self->lock);
+}
+
+static void
+test_hold_clock_wait_for_unschedules (TestHoldClock * self, guint unschedules)
+{
+  gint64 deadline = g_get_monotonic_time () + TEST_HOLD_CLOCK_TIMEOUT;
+
+  g_mutex_lock (&self->lock);
+  while (self->unschedules < unschedules) {
+    if (!g_cond_wait_until (&self->cond, &self->lock, deadline)) {
+      g_mutex_unlock (&self->lock);
+      g_error ("timed out waiting for %u clock unschedules", unschedules);
+    }
+  }
+  g_mutex_unlock (&self->lock);
+}
+
+static void
+test_hold_clock_release (TestHoldClock * self)
+{
+  g_mutex_lock (&self->lock);
+  self->hold = FALSE;
+  g_cond_broadcast (&self->cond);
+  g_mutex_unlock (&self->lock);
+}
+
+static void
+test_hold_clock_init (TestHoldClock * self)
+{
+  g_mutex_init (&self->lock);
+  g_cond_init (&self->cond);
+  self->hold = TRUE;
+  self->waits = 0;
+  self->unschedules = 0;
+}
+
+static void
+test_hold_clock_finalize (GObject * object)
+{
+  TestHoldClock *self = (TestHoldClock *) object;
+
+  g_mutex_clear (&self->lock);
+  g_cond_clear (&self->cond);
+
+  G_OBJECT_CLASS (test_hold_clock_parent_class)->finalize (object);
+}
+
+static void
+test_hold_clock_class_init (TestHoldClockClass * klass)
+{
+  GObjectClass *gobject_class = G_OBJECT_CLASS (klass);
+  GstClockClass *clock_class = GST_CLOCK_CLASS (klass);
+
+  gobject_class->finalize = test_hold_clock_finalize;
+  clock_class->wait = test_hold_clock_wait;
+  clock_class->unschedule = test_hold_clock_unschedule;
+}
+
+GST_START_TEST (test_change_state_during_eos_drain)
+{
+  const guint iterations = 16;
+  guint i;
+
+  for (i = 0; i < iterations; i++) {
+    GstHarness *h = gst_harness_new ("rtpjitterbuffer");
+    TestHoldClock *clock = g_object_new (test_hold_clock_get_type (), NULL);
+    GstCaps *caps = generate_caps ();
+    ChangeStateCtx ctx = { 0, };
+    GThread *thread;
+    gint64 deadline;
+    guint unschedules;
+
+    gst_object_ref_sink (GST_OBJECT (clock));
+
+    /* seqnum-base makes the first packet start the stream immediately.
+     * Without it the first buffer is held until the DEADLINE timer fires. */
+    gst_caps_set_simple (caps, "seqnum-base", G_TYPE_UINT, 0, NULL);
+    g_object_set (h->element, "latency", 60000, NULL);
+    fail_unless (gst_element_set_clock (h->element, GST_CLOCK_CAST (clock)));
+    gst_harness_set_src_caps (h, caps);
+    gst_harness_play (h);
+    gst_element_set_base_time (h->element,
+        gst_clock_get_time (GST_CLOCK_CAST (clock)));
+
+    /* Packet 0 starts the stream, packet 2 leaves a gap and a pending timer. */
+    fail_unless_equals_int (GST_FLOW_OK, gst_harness_push (h,
+            generate_test_buffer_full (0, 0, 0)));
+    fail_unless_equals_int (GST_FLOW_OK, gst_harness_push (h,
+            generate_test_buffer_full (0, 2, 2 * TEST_RTP_TS_DURATION)));
+
+    /* The timer thread is now waiting on the clock. */
+    test_hold_clock_wait_for_waits (clock, 1);
+    unschedules = test_hold_clock_get_unschedules (clock);
+
+    /* The EOS parks the streaming thread in the timer drain.  The drain calls
+     * unschedule_current_timer(), which lets us observe that it is parked. */
+    fail_unless (gst_harness_push_event (h, gst_event_new_eos ()));
+    test_hold_clock_wait_for_unschedules (clock, unschedules + 1);
+
+    /* Block the timer thread as well.  It is still held in the clock wait,
+     * which we release only after the element is PAUSED. */
+    fail_if (gst_element_set_state (h->element, GST_STATE_PAUSED) ==
+        GST_STATE_CHANGE_FAILURE);
+    test_hold_clock_release (clock);
+    g_usleep (10000);
+
+    /* Wake the streaming thread once more so that it re-enters the drain wait
+     * after the timer thread. */
+    fail_if (gst_element_set_state (h->element, GST_STATE_PLAYING) ==
+        GST_STATE_CHANGE_FAILURE);
+    g_usleep (10000);
+    fail_if (gst_element_set_state (h->element, GST_STATE_PAUSED) ==
+        GST_STATE_CHANGE_FAILURE);
+    g_usleep (10000);
+
+    ctx.element = h->element;
+    g_mutex_init (&ctx.lock);
+    g_cond_init (&ctx.cond);
+
+    thread = g_thread_new ("change-state", change_state_to_ready, &ctx);
+
+    deadline = g_get_monotonic_time () + 2 * G_TIME_SPAN_SECOND;
+    g_mutex_lock (&ctx.lock);
+    while (!ctx.done) {
+      if (!g_cond_wait_until (&ctx.cond, &ctx.lock, deadline)) {
+        g_mutex_unlock (&ctx.lock);
+        g_error ("PAUSED->READY did not complete while draining timers "
+            "(iteration %u)", i);
+      }
+    }
+    g_mutex_unlock (&ctx.lock);
+
+    g_thread_join (thread);
+    g_mutex_clear (&ctx.lock);
+    g_cond_clear (&ctx.cond);
+
+    gst_harness_teardown (h);
+    gst_object_unref (clock);
+  }
+}
+
+GST_END_TEST;
+
 GST_START_TEST (test_early_rtcp_sr_allows_meta)
 {
   GstElement *jitterbuffer;
@@ -3640,6 +3879,7 @@ rtpjitterbuffer_suite (void)
   tcase_add_test (tc_chain, test_push_backward_seq);
   tcase_add_test (tc_chain, test_push_unordered);
   tcase_add_test (tc_chain, test_push_eos);
+  tcase_add_test (tc_chain, test_change_state_during_eos_drain);
   tcase_add_test (tc_chain, test_basetime);
   tcase_add_test (tc_chain, test_clear_pt_map);
 
