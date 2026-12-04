@@ -420,6 +420,30 @@ gst_stream_synchronizer_src_event (GstPad * pad, GstObject * parent,
   GST_LOG_OBJECT (pad, "Handling event %s: %" GST_PTR_FORMAT,
       GST_EVENT_TYPE_NAME (event), event);
 
+  if (GST_EVENT_TYPE (event) == GST_EVENT_QOS) {
+    GstClockTimeDiff diff;
+    GstClockTime timestamp;
+    GstSyncStream *stream;
+    gint64 group_start;
+
+    gst_event_parse_qos (event, NULL, NULL, &diff, &timestamp);
+
+    GST_STREAM_SYNCHRONIZER_LOCK (self);
+    stream = gst_streamsync_pad_get_stream (pad);
+    group_start = stream->segment.base;
+    gst_syncstream_unref (stream);
+    GST_STREAM_SYNCHRONIZER_UNLOCK (self);
+
+    /* QoS about buffers of a previous group can't be expressed in the
+     * running time of the current group, drop it */
+    if (group_start != -1 && (timestamp < group_start ||
+            (diff < 0 && -diff > timestamp - group_start))) {
+      GST_DEBUG_OBJECT (pad, "QOS event from previous group, dropping");
+      gst_event_unref (event);
+      return TRUE;
+    }
+  }
+
   event = set_event_rt_offset (self, pad, event);
 
   ret = gst_pad_event_default (pad, parent, event);
