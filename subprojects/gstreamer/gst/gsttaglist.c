@@ -892,6 +892,12 @@ gst_tag_list_to_string (const GstTagList * list)
 GstTagList *
 gst_tag_list_new_from_string (const gchar * str)
 {
+  return priv_gst_tag_list_from_string_depth (str, 1);
+}
+
+G_GNUC_INTERNAL GstTagList *
+priv_gst_tag_list_from_string_depth (const gchar * str, gint depth)
+{
   GstTagList *tag_list;
   GstStructure *s;
 
@@ -901,7 +907,7 @@ gst_tag_list_new_from_string (const gchar * str)
     return NULL;
   }
 
-  s = gst_structure_from_string (str, NULL);
+  s = priv_gst_structure_from_string (str, NULL, depth);
   if (s == NULL)
     return NULL;
 

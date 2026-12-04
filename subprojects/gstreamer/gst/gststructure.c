@@ -3282,7 +3282,7 @@ gst_structure_serialize_full (const GstStructure * structure,
 
 static gboolean
 gst_structure_parse_field (gchar * str,
-    gchar ** after, GstStructureField * field)
+    gchar ** after, GstStructureField * field, gint depth)
 {
   gchar *name;
   gchar *name_end;
@@ -3316,7 +3316,7 @@ gst_structure_parse_field (gchar * str,
   *name_end = c;
 
   if (G_UNLIKELY (!_priv_gst_value_parse_value (s, &s, &field->value,
-              G_TYPE_INVALID, NULL))) {
+              G_TYPE_INVALID, NULL, depth))) {
     GST_WARNING ("failed to parse value %s", str);
     return FALSE;
   }
@@ -3365,7 +3365,7 @@ priv_gst_structure_parse_name (gchar * str, gchar ** start, gchar ** end,
 
 gboolean
 priv_gst_structure_parse_fields (gchar * str, gchar ** end,
-    GstStructure * structure)
+    GstStructure * structure, gint depth)
 {
   gchar *r;
   GstStructureField field;
@@ -3403,7 +3403,7 @@ priv_gst_structure_parse_fields (gchar * str, gchar ** end,
     }
 
     memset (&field, 0, sizeof (field));
-    if (G_UNLIKELY (!gst_structure_parse_field (r, &r, &field))) {
+    if (G_UNLIKELY (!gst_structure_parse_field (r, &r, &field, depth))) {
       GST_WARNING ("Failed to parse field, r=%s", r);
       return FALSE;
     }
@@ -3460,6 +3460,12 @@ gst_structure_new_from_string (const gchar * string)
 GstStructure *
 gst_structure_from_string (const gchar * string, gchar ** end)
 {
+  return priv_gst_structure_from_string (string, end, 1);
+}
+
+GstStructure *
+priv_gst_structure_from_string (const gchar * string, gchar ** end, gint depth)
+{
   char *name;
   char *copy;
   char *w;
@@ -3468,6 +3474,9 @@ gst_structure_from_string (const gchar * string, gchar ** end)
   GstStructure *structure = NULL;
 
   g_return_val_if_fail (string != NULL, NULL);
+
+  if (_priv_gst_value_parse_depth_exceeded (depth))
+    return NULL;
 
   copy = g_strdup (string);
   r = copy;
@@ -3483,7 +3492,7 @@ gst_structure_from_string (const gchar * string, gchar ** end)
   if (G_UNLIKELY (structure == NULL))
     goto error;
 
-  if (!priv_gst_structure_parse_fields (r, &r, structure))
+  if (!priv_gst_structure_parse_fields (r, &r, structure, depth))
     goto error;
 
   if (end)

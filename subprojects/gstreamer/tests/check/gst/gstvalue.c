@@ -4974,17 +4974,18 @@ GST_START_TEST (test_deserialize_deeply_nested_brackets)
 {
   /* Trying both a structure and a caps parse for every nested untyped
    * bracketed value made parsing of a failing value exponential in the
-   * nesting depth: at depth 28 this takes several minutes without the
-   * skip in _priv_gst_value_parse_range_struct_caps (). */
+   * nesting depth: with 28 nested brackets this takes several minutes
+   * without the skip in _priv_gst_value_parse_range_struct_caps (). */
   GValue value = G_VALUE_INIT;
-  GString *str = g_string_new (NULL);
+  GString *str = g_string_new ("{");
   guint i;
 
   for (i = 0; i < 28; i++)
-    g_string_append (str, "{[s, f= ");
+    g_string_append (str, "[s, f=");
   g_string_append (str, "$");
   for (i = 0; i < 28; i++)
-    g_string_append (str, "]}");
+    g_string_append (str, "]");
+  g_string_append (str, "}");
 
   g_value_init (&value, GST_TYPE_LIST);
   fail_if (gst_value_deserialize (&value, str->str));
