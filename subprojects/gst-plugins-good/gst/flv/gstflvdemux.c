@@ -436,14 +436,25 @@ _get_track_id_from_str (GstFlvDemux * demux, const gchar * id_str)
 
 /* `object_name` is the name of the Object/ECMA array
  * encapsulating the `key` object which we currently parse
+ *
+ * `depth` bounds the recursion over nested items
  */
+#define GST_FLV_METADATA_MAX_DEPTH 32
+
 static gboolean
 gst_flv_demux_parse_metadata_item (GstFlvDemux * demux, GstByteReader * reader,
-    gboolean * end_marker, const gchar * object_name, const gchar * key)
+    gboolean * end_marker, const gchar * object_name, const gchar * key,
+    gint depth)
 {
   gchar *tag_name = NULL;
   guint8 tag_type = 0;
   gint16 track_id = 0;
+
+  if (G_UNLIKELY (depth > GST_FLV_METADATA_MAX_DEPTH)) {
+    GST_WARNING_OBJECT (demux, "Maximum metadata nesting depth (%d) exceeded",
+        GST_FLV_METADATA_MAX_DEPTH);
+    return FALSE;
+  }
 
   if (object_name) {
     if (!strcmp (object_name, "audioTrackIdInfoMap")
@@ -649,7 +660,7 @@ gst_flv_demux_parse_metadata_item (GstFlvDemux * demux, GstByteReader * reader,
 
       while (!end_of_object_marker) {
         gboolean ok = gst_flv_demux_parse_metadata_item (demux, reader,
-            &end_of_object_marker, key, tag_name);
+            &end_of_object_marker, key, tag_name, depth + 1);
 
         if (G_UNLIKELY (!ok)) {
           GST_WARNING_OBJECT (demux, "failed reading a tag, skipping");
@@ -672,7 +683,7 @@ gst_flv_demux_parse_metadata_item (GstFlvDemux * demux, GstByteReader * reader,
 
       while (!end_of_object_marker) {
         gboolean ok = gst_flv_demux_parse_metadata_item (demux, reader,
-            &end_of_object_marker, key, tag_name);
+            &end_of_object_marker, key, tag_name, depth + 1);
 
         if (G_UNLIKELY (!ok)) {
           GST_WARNING_OBJECT (demux, "failed reading a tag, skipping");
@@ -874,7 +885,7 @@ gst_flv_demux_parse_tag_script (GstFlvDemux * demux, GstBuffer * buffer)
           while (!end_marker) {
             gboolean ok =
                 gst_flv_demux_parse_metadata_item (demux, &reader, &end_marker,
-                NULL, NULL);
+                NULL, NULL, 0);
 
             if (G_UNLIKELY (!ok)) {
               GST_WARNING_OBJECT (demux, "failed reading a tag, skipping");
