@@ -4477,6 +4477,32 @@ ghost_pad_event_probe (GstPad * pad, GstPadProbeInfo * info,
         ret = GST_PAD_PROBE_HANDLED;
     }
       break;
+    case GST_EVENT_QOS:
+    {
+      GstStream *output_stream = gst_pad_get_stream (output->src_pad);
+      gboolean drop = FALSE;
+
+      /* If the input of the slot has switched to a new stream which hasn't
+       * reached our output yet, the QoS is about buffers of the previous
+       * stream and is meaningless (in a different running time) for the
+       * new upstream elements */
+      SELECTION_LOCK (dbin);
+      if (output->slot && output->slot->pending_stream &&
+          output->slot->pending_stream != output_stream)
+        drop = TRUE;
+      SELECTION_UNLOCK (dbin);
+
+      if (output_stream)
+        gst_object_unref (output_stream);
+
+      if (drop) {
+        GST_DEBUG_OBJECT (pad, "Dropping QoS event for previous stream");
+        gst_event_unref (event);
+        GST_PAD_PROBE_INFO_DATA (info) = NULL;
+        ret = GST_PAD_PROBE_HANDLED;
+      }
+    }
+      break;
     default:
       break;
   }
