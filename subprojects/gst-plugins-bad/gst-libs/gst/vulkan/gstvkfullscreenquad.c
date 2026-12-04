@@ -1544,7 +1544,8 @@ fill_command_buffer_internal (GstVulkanFullScreenQuad * self,
   gst_vulkan_operation_add_frame_barrier (self->exec, priv->outbuf,
       VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | (priv->enable_clear ? 0 :
+          VK_ACCESS_COLOR_ATTACHMENT_READ_BIT),
       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, NULL);
 
   GstVulkanBarrierState *barriers =
