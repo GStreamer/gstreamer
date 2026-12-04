@@ -146,6 +146,9 @@ get_n_in_views (GstVulkanFullScreenQuad * self)
 {
   GstVulkanFullScreenQuadPrivate *priv = GET_PRIV (self);
 
+  if (priv->inbuf == NULL)
+    return 0;
+
   if (use_in_memory_views (self))
     return gst_buffer_n_memory (priv->inbuf);
 
@@ -613,11 +616,12 @@ create_descriptor_pool (GstVulkanFullScreenQuad * self, GError ** error)
   VkDescriptorPool pool;
   GstVulkanDescriptorPool *ret;
   VkResult err;
+  int n_mems = get_n_in_views (self);
 
   /* *INDENT-OFF* */
   pool_sizes[0] = (VkDescriptorPoolSize) {
       .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-      .descriptorCount = max_sets * get_n_in_views (self),
+      .descriptorCount = max_sets * n_mems,
   };
 
   pool_sizes[1] = (VkDescriptorPoolSize) {
@@ -629,8 +633,8 @@ create_descriptor_pool (GstVulkanFullScreenQuad * self, GError ** error)
       .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
       .pNext = NULL,
       .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
-      .poolSizeCount = G_N_ELEMENTS (pool_sizes),
-      .pPoolSizes = pool_sizes,
+      .poolSizeCount = n_mems ? G_N_ELEMENTS (pool_sizes) : 1,
+      .pPoolSizes = n_mems ? pool_sizes : &pool_sizes[1],
       .maxSets = max_sets
   };
   /* *INDENT-ON* */
@@ -1528,18 +1532,20 @@ fill_command_buffer_internal (GstVulkanFullScreenQuad * self,
 
   priv = GET_PRIV (self);
 
-  gst_vulkan_operation_add_dependency_frame (self->exec, priv->inbuf,
-      VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  if (priv->inbuf) {
+    gst_vulkan_operation_add_dependency_frame (self->exec, priv->inbuf,
+        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+
+    gst_vulkan_operation_add_frame_barrier (self->exec, priv->inbuf,
+        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, NULL);
+  }
 
   gst_vulkan_operation_add_dependency_frame (self->exec, priv->outbuf,
       VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
-
-  gst_vulkan_operation_add_frame_barrier (self->exec, priv->inbuf,
-      VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-      VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-      NULL);
 
   gst_vulkan_operation_add_frame_barrier (self->exec, priv->outbuf,
       VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
