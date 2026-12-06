@@ -18,10 +18,10 @@
 # License along with this library; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
 
+import overrides_hack
+from common import TestCase, unittest
 from gi.repository import Gst
 import gi
-from common import TestCase, unittest
-import overrides_hack
 overrides_hack
 
 

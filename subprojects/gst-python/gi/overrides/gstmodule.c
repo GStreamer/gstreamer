@@ -104,66 +104,79 @@ gi_gst_fraction_from_value (const GValue * value)
   return fraction;
 }
 
+static gboolean
+gi_gst_fraction_get_part (PyObject * object, const gchar * attr,
+    const gchar * name, gint * part)
+{
+  PyObject *obj, *is_integer;
+  gboolean ret = FALSE;
+
+  obj = PyObject_GetAttrString (object, attr);
+  if (obj == NULL)
+    return FALSE;
+
+  /* int.is_integer() only exists since Python 3.12 */
+  if (PyLong_Check (obj)) {
+    int overflow;
+    long v = PyLong_AsLongAndOverflow (obj, &overflow);
+
+    if (v == -1 && PyErr_Occurred ())
+      goto done;
+
+    if (!overflow && v >= -G_MAXINT && v <= G_MAXINT) {
+      *part = (gint) v;
+      ret = TRUE;
+    }
+  } else {
+    gdouble v;
+
+    is_integer = PyObject_CallMethod (obj, "is_integer", NULL);
+    if (is_integer != Py_True) {
+      if (is_integer || PyErr_ExceptionMatches (PyExc_AttributeError))
+        PyErr_Format (PyExc_TypeError, "%s %R is not an integer.", name, obj);
+      Py_XDECREF (is_integer);
+      goto done;
+    }
+    Py_DECREF (is_integer);
+
+    v = PyFloat_AsDouble (obj);
+    if (v == -1.0 && PyErr_Occurred ())
+      goto done;
+
+    if (v >= -G_MAXINT && v <= G_MAXINT) {
+      *part = (gint) v;
+      ret = TRUE;
+    }
+  }
+
+  if (!ret)
+    PyErr_Format (PyExc_ValueError, "%s %R is out of bound. [-%d - %d]",
+        name, obj, G_MAXINT, G_MAXINT);
+
+done:
+  Py_DECREF (obj);
+  return ret;
+}
+
 static int
 gi_gst_fraction_to_value (GValue * value, PyObject * object)
 {
-  glong numerator, denominator;
-  PyObject *numerator_obj, *denominator_obj, *is_integer;
+  gint numerator, denominator;
 
-  numerator_obj = PyObject_GetAttrString (object, "num");
-  if (numerator_obj == NULL)
-    goto fail;
+  if (!gi_gst_fraction_get_part (object, "num", "numerator", &numerator))
+    return -1;
 
-  is_integer = PyObject_CallMethod (numerator_obj, "is_integer", NULL);
-  if (is_integer != Py_True) {
-    PyErr_Format (PyExc_TypeError,
-        "numerator %f is not an integer.", PyFloat_AsDouble (numerator_obj));
-    Py_DECREF (is_integer);
-    goto fail;
-  }
-  Py_DECREF (is_integer);
+  if (!gi_gst_fraction_get_part (object, "denom", "denominator", &denominator))
+    return -1;
 
-  numerator = PyFloat_AsDouble (numerator_obj);
-  if (numerator < -G_MAXINT || numerator > G_MAXINT) {
-    PyErr_Format (PyExc_ValueError,
-        "numerator %" G_GINT64_FORMAT " is out of bound. [-%d - %d]",
-        numerator, G_MAXINT, G_MAXINT);
-    goto fail;
-  }
-
-  denominator_obj = PyObject_GetAttrString (object, "denom");
-  if (denominator_obj == NULL)
-    goto fail;
-
-  is_integer = PyObject_CallMethod (denominator_obj, "is_integer", NULL);
-  if (is_integer != Py_True) {
-    PyErr_Format (PyExc_TypeError,
-        "denominator %f is not an integer.",
-        PyFloat_AsDouble (denominator_obj));
-    Py_DECREF (is_integer);
-    goto fail;
-  }
-  Py_DECREF (is_integer);
-
-  denominator = PyFloat_AsDouble (denominator_obj);
   if (denominator == 0) {
     PyErr_SetString (PyExc_ValueError, "denominator is 0.");
-    goto fail;
-  }
-
-  if (denominator < -G_MAXINT || denominator > G_MAXINT) {
-    PyErr_Format (PyExc_ValueError,
-        "denominator %" G_GINT64_FORMAT " is out of bound. [-%d - %d]",
-        denominator, G_MAXINT, G_MAXINT);
-    goto fail;
+    return -1;
   }
 
   gst_value_set_fraction (value, numerator, denominator);
 
   return 0;
-
-fail:
-  return -1;
 }
 
 static PyObject *
