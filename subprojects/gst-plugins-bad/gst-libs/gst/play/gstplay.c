@@ -168,6 +168,8 @@ struct _GstPlay
   GstBus *api_bus;
 
   GstElement *playbin;
+  GstPad *video_sink_pad;
+  gulong video_sink_caps_handler;
   GstBus *bus;
   GstState target_state, current_state;
   gboolean is_live, is_eos;
@@ -1398,6 +1400,22 @@ notify_caps_cb (G_GNUC_UNUSED GObject * object,
   check_video_dimensions_changed (self);
 }
 
+/* Only called on the GstPlay main thread. */
+static void
+watch_video_sink_pad (GstPlay * self, GstPad * pad)
+{
+  if (self->video_sink_pad == pad)
+    return;
+
+  if (self->video_sink_pad)
+    g_clear_signal_handler (&self->video_sink_caps_handler,
+        self->video_sink_pad);
+  gst_object_replace ((GstObject **) & self->video_sink_pad, GST_OBJECT (pad));
+  if (pad)
+    self->video_sink_caps_handler = g_signal_connect (pad, "notify::caps",
+        (GCallback) notify_caps_cb, self);
+}
+
 static void
 on_duration_changed (GstPlay * self, GstClockTime duration)
 {
@@ -1460,7 +1478,7 @@ state_changed_cb (G_GNUC_UNUSED GstBus * bus, GstMessage * msg,
     if (old_state == GST_STATE_READY && new_state == GST_STATE_PAUSED
         && pending_state == GST_STATE_VOID_PENDING) {
       GstElement *video_sink;
-      GstPad *video_sink_pad;
+      GstPad *video_sink_pad = NULL;
       gint64 duration = -1;
 
       GST_DEBUG_OBJECT (self, "Initial PAUSED - pre-rolled");
@@ -1476,15 +1494,11 @@ state_changed_cb (G_GNUC_UNUSED GstBus * bus, GstMessage * msg,
 
       if (video_sink) {
         video_sink_pad = gst_element_get_static_pad (video_sink, "sink");
-
-        if (video_sink_pad) {
-          g_signal_connect (video_sink_pad, "notify::caps",
-              (GCallback) notify_caps_cb, self);
-          gst_object_unref (video_sink_pad);
-        }
         gst_object_unref (video_sink);
       }
 
+      watch_video_sink_pad (self, video_sink_pad);
+      gst_clear_object (&video_sink_pad);
       check_video_dimensions_changed (self);
       if (gst_element_query_duration (self->playbin, GST_FORMAT_TIME,
               &duration)) {
@@ -2779,6 +2793,7 @@ gst_play_main (gpointer data)
 
   self->target_state = GST_STATE_NULL;
   self->current_state = GST_STATE_NULL;
+  watch_video_sink_pad (self, NULL);
   if (self->playbin) {
     gst_element_set_state (self->playbin, GST_STATE_NULL);
     gst_object_unref (self->playbin);
