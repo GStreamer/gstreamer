@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include <gst/check/gstcheck.h>
+#include <gst/check/gstharness.h>
 #include <gst/audio/audio.h>
 #include "../../gst/gdp/dataprotocol.c"
 
@@ -400,6 +401,126 @@ GST_START_TEST (test_streamheader)
 
 GST_END_TEST;
 
+static GstBuffer *
+payload_segment (gboolean with_object)
+{
+  GstSegment segment;
+  GstEvent *event;
+  GstBuffer *buf;
+
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  event = gst_event_new_segment (&segment);
+  if (with_object) {
+    GstStream *stream = gst_stream_new ("stream-id", NULL,
+        GST_STREAM_TYPE_AUDIO, GST_STREAM_FLAG_NONE);
+
+    gst_structure_set (gst_event_writable_structure (event), "stream",
+        GST_TYPE_STREAM, stream, NULL);
+    gst_object_unref (stream);
+  }
+  buf = gst_dp_payload_event (event, 0);
+  gst_event_unref (event);
+
+  return buf;
+}
+
+static GstHarness *
+setup_gdpdepay_harness (void)
+{
+  GstHarness *h = gst_harness_new ("gdpdepay");
+  GstEvent *event;
+  GstCaps *caps;
+  GstBuffer *inbuffer;
+
+  gst_harness_set_src_caps_str (h, "application/x-gdp");
+
+  event = gst_event_new_stream_start ("stream-id");
+  inbuffer = gst_dp_payload_event (event, 0);
+  gst_event_unref (event);
+
+  caps = gst_caps_from_string (AUDIO_CAPS_STRING);
+  inbuffer = gst_buffer_append (inbuffer, gst_dp_payload_caps (caps, 0));
+  gst_caps_unref (caps);
+
+  fail_unless_equals_int (gst_harness_push (h, inbuffer), GST_FLOW_OK);
+
+  return h;
+}
+
+static GstBuffer *
+payload_data_buffer (void)
+{
+  GstBuffer *buffer = gst_buffer_new_and_alloc (4);
+  GstBuffer *buf = gst_dp_payload_buffer (buffer, 0);
+
+  gst_buffer_unref (buffer);
+
+  return buf;
+}
+
+GST_START_TEST (test_unparseable_events)
+{
+  GstHarness *h = setup_gdpdepay_harness ();
+  GstStreamCollection *collection;
+  GstToc *toc;
+  GstEvent *event;
+  GstBuffer *inbuffer;
+
+  inbuffer = payload_segment (FALSE);
+
+  collection = gst_stream_collection_new ("upstream-id");
+  event = gst_event_new_stream_collection (collection);
+  gst_object_unref (collection);
+  inbuffer = gst_buffer_append (inbuffer, gst_dp_payload_event (event, 0));
+  gst_event_unref (event);
+
+  toc = gst_toc_new (GST_TOC_SCOPE_GLOBAL);
+  event = gst_event_new_toc (toc, FALSE);
+  gst_toc_unref (toc);
+  inbuffer = gst_buffer_append (inbuffer, gst_dp_payload_event (event, 0));
+  gst_event_unref (event);
+
+  inbuffer = gst_buffer_append (inbuffer, payload_data_buffer ());
+  fail_unless_equals_int (gst_harness_push (h, inbuffer), GST_FLOW_OK);
+
+  fail_unless_equals_int (gst_harness_buffers_in_queue (h), 1);
+  fail_unless_equals_int (gst_harness_events_in_queue (h), 3);
+  event = gst_harness_pull_event (h);
+  fail_unless_equals_int (GST_EVENT_TYPE (event), GST_EVENT_STREAM_START);
+  gst_event_unref (event);
+  event = gst_harness_pull_event (h);
+  fail_unless_equals_int (GST_EVENT_TYPE (event), GST_EVENT_CAPS);
+  gst_event_unref (event);
+  event = gst_harness_pull_event (h);
+  fail_unless_equals_int (GST_EVENT_TYPE (event), GST_EVENT_SEGMENT);
+  gst_event_unref (event);
+
+  /* a replacement segment that can't be deserialized is fatal */
+  inbuffer = gst_buffer_append (payload_segment (TRUE), payload_data_buffer ());
+  fail_unless_equals_int (gst_harness_push (h, inbuffer), GST_FLOW_ERROR);
+  fail_unless_equals_int (gst_harness_buffers_in_queue (h), 1);
+  fail_unless_equals_int (gst_harness_events_in_queue (h), 0);
+
+  gst_harness_teardown (h);
+}
+
+GST_END_TEST;
+
+GST_START_TEST (test_unparseable_first_segment)
+{
+  GstHarness *h = setup_gdpdepay_harness ();
+  GstBuffer *inbuffer;
+
+  inbuffer = gst_buffer_append (payload_segment (TRUE), payload_data_buffer ());
+  fail_unless_equals_int (gst_harness_push (h, inbuffer), GST_FLOW_ERROR);
+  fail_unless_equals_int (gst_harness_buffers_in_queue (h), 0);
+  fail_unless_equals_int (gst_harness_events_in_queue (h), 2);
+
+  gst_harness_teardown (h);
+}
+
+GST_END_TEST;
+
 static Suite *
 gdpdepay_suite (void)
 {
@@ -410,6 +531,8 @@ gdpdepay_suite (void)
   tcase_add_test (tc_chain, test_audio_per_byte);
   tcase_add_test (tc_chain, test_audio_in_one_buffer);
   tcase_add_test (tc_chain, test_streamheader);
+  tcase_add_test (tc_chain, test_unparseable_events);
+  tcase_add_test (tc_chain, test_unparseable_first_segment);
 
   return s;
 }

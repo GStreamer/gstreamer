@@ -448,12 +448,18 @@ gst_gdp_depay_chain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
         event = gst_dp_event_from_packet (GST_DP_HEADER_LENGTH, this->header,
             payload);
         g_free (payload);
-        if (!event)
+        if (event) {
+          GST_DEBUG_OBJECT (this, "deserialized event %p of type %s, pushing",
+              event, gst_event_type_get_name (event->type));
+          gst_pad_push_event (this->srcpad, event);
+        } else if (this->payload_type - GST_DP_PAYLOAD_EVENT_NONE ==
+            GST_EVENT_SEGMENT) {
+          /* data after a lost segment would have the wrong timing */
           goto event_failed;
-
-        GST_DEBUG_OBJECT (this, "deserialized event %p of type %s, pushing",
-            event, gst_event_type_get_name (event->type));
-        gst_pad_push_event (this->srcpad, event);
+        } else {
+          GST_WARNING_OBJECT (this, "could not create event from GDP packet, "
+              "skipping it");
+        }
 
         GST_LOG_OBJECT (this, "switching to state HEADER");
         this->state = GST_GDP_DEPAY_STATE_HEADER;

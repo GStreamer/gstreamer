@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include <gst/check/gstcheck.h>
+#include <gst/check/gstharness.h>
 #include <gst/audio/audio.h>
 #include "../../gst/gdp/dataprotocol.c"
 
@@ -555,6 +556,65 @@ GST_START_TEST (test_crc)
 
 GST_END_TEST;
 
+GST_START_TEST (test_events_with_objects)
+{
+  GstHarness *h = gst_harness_new_parse ("gdppay ! gdpdepay");
+  GstStream *stream;
+  GstStreamCollection *collection;
+  GstToc *toc;
+  GstCaps *caps;
+  GstSegment segment;
+  GstEvent *event;
+  const gchar *stream_id;
+  guint group_id;
+
+  stream = gst_stream_new ("stream-id", NULL, GST_STREAM_TYPE_AUDIO,
+      GST_STREAM_FLAG_NONE);
+  event = gst_event_new_stream_start ("stream-id");
+  gst_event_set_stream (event, stream);
+  gst_event_set_group_id (event, 1);
+  fail_unless (gst_harness_push_event (h, event));
+
+  collection = gst_stream_collection_new ("upstream-id");
+  gst_stream_collection_add_stream (collection, stream);
+  fail_unless (gst_harness_push_event (h,
+          gst_event_new_stream_collection (collection)));
+  gst_object_unref (collection);
+
+  caps = gst_caps_from_string (AUDIO_CAPS_STRING);
+  fail_unless (gst_harness_push_event (h, gst_event_new_caps (caps)));
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  fail_unless (gst_harness_push_event (h, gst_event_new_segment (&segment)));
+
+  toc = gst_toc_new (GST_TOC_SCOPE_GLOBAL);
+  fail_unless (gst_harness_push_event (h, gst_event_new_toc (toc, FALSE)));
+  gst_toc_unref (toc);
+
+  fail_unless_equals_int (gst_harness_push (h, gst_buffer_new_and_alloc (4)),
+      GST_FLOW_OK);
+  fail_unless_equals_int (gst_harness_buffers_in_queue (h), 1);
+
+  fail_unless_equals_int (gst_harness_events_in_queue (h), 3);
+  event = gst_harness_pull_event (h);
+  fail_unless_equals_int (GST_EVENT_TYPE (event), GST_EVENT_STREAM_START);
+  gst_event_parse_stream_start (event, &stream_id);
+  fail_unless_equals_string (stream_id, "stream-id");
+  fail_unless (gst_event_parse_group_id (event, &group_id));
+  fail_unless_equals_int (group_id, 1);
+  gst_event_unref (event);
+  event = gst_harness_pull_event (h);
+  fail_unless_equals_int (GST_EVENT_TYPE (event), GST_EVENT_CAPS);
+  gst_event_unref (event);
+  event = gst_harness_pull_event (h);
+  fail_unless_equals_int (GST_EVENT_TYPE (event), GST_EVENT_SEGMENT);
+  gst_event_unref (event);
+
+  gst_caps_unref (caps);
+  gst_harness_teardown (h);
+}
+
+GST_END_TEST;
+
 
 static Suite *
 gdppay_suite (void)
@@ -568,6 +628,7 @@ gdppay_suite (void)
   tcase_add_test (tc_chain, test_first_no_new_segment);
   tcase_add_test (tc_chain, test_streamheader);
   tcase_add_test (tc_chain, test_crc);
+  tcase_add_test (tc_chain, test_events_with_objects);
 
   return s;
 }
