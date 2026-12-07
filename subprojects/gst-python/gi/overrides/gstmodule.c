@@ -108,7 +108,9 @@ static gboolean
 gi_gst_fraction_get_part (PyObject * object, const gchar * attr,
     const gchar * name, gint * part)
 {
-  PyObject *obj, *is_integer;
+  PyObject *obj, *int_obj = NULL;
+  int overflow;
+  long v;
   gboolean ret = FALSE;
 
   obj = PyObject_GetAttrString (object, attr);
@@ -116,21 +118,9 @@ gi_gst_fraction_get_part (PyObject * object, const gchar * attr,
     return FALSE;
 
   /* int.is_integer() only exists since Python 3.12 */
-  if (PyLong_Check (obj)) {
-    int overflow;
-    long v = PyLong_AsLongAndOverflow (obj, &overflow);
+  if (!PyLong_Check (obj)) {
+    PyObject *is_integer = PyObject_CallMethod (obj, "is_integer", NULL);
 
-    if (v == -1 && PyErr_Occurred ())
-      goto done;
-
-    if (!overflow && v >= -G_MAXINT && v <= G_MAXINT) {
-      *part = (gint) v;
-      ret = TRUE;
-    }
-  } else {
-    gdouble v;
-
-    is_integer = PyObject_CallMethod (obj, "is_integer", NULL);
     if (is_integer != Py_True) {
       if (is_integer || PyErr_ExceptionMatches (PyExc_AttributeError))
         PyErr_Format (PyExc_TypeError, "%s %R is not an integer.", name, obj);
@@ -139,21 +129,22 @@ gi_gst_fraction_get_part (PyObject * object, const gchar * attr,
     }
     Py_DECREF (is_integer);
 
-    v = PyFloat_AsDouble (obj);
-    if (v == -1.0 && PyErr_Occurred ())
+    int_obj = PyNumber_Long (obj);
+    if (int_obj == NULL)
       goto done;
-
-    if (v >= -G_MAXINT && v <= G_MAXINT) {
-      *part = (gint) v;
-      ret = TRUE;
-    }
   }
 
-  if (!ret)
+  v = PyLong_AsLongAndOverflow (int_obj ? int_obj : obj, &overflow);
+  if (!overflow && v >= -G_MAXINT && v <= G_MAXINT) {
+    *part = (gint) v;
+    ret = TRUE;
+  } else {
     PyErr_Format (PyExc_ValueError, "%s %R is out of bound. [-%d - %d]",
         name, obj, G_MAXINT, G_MAXINT);
+  }
 
 done:
+  Py_XDECREF (int_obj);
   Py_DECREF (obj);
   return ret;
 }
