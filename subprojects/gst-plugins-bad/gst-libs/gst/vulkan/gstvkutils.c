@@ -199,8 +199,40 @@ static void
 _vk_display_context_query (GstElement * element,
     GstVulkanDisplay ** display_ptr)
 {
+  GstContext *context;
+  GstVulkanDisplay *display = NULL;
+
   gst_vulkan_global_context_query (element,
       GST_VULKAN_DISPLAY_CONTEXT_TYPE_STR);
+
+  /* in case display_ptr does not alias the element's own field */
+  context = gst_element_get_context (element,
+      GST_VULKAN_DISPLAY_CONTEXT_TYPE_STR);
+  if (context) {
+    if (gst_context_get_vulkan_display (context, &display) && !*display_ptr)
+      *display_ptr = g_steal_pointer (&display);
+    gst_clear_object (&display);
+    gst_context_unref (context);
+  }
+}
+
+static void
+_vk_instance_context_retrieve (GstElement * element,
+    GstVulkanInstance ** instance_ptr)
+{
+  GstContext *context;
+  GstVulkanInstance *instance = NULL;
+
+  context = gst_element_get_context (element,
+      GST_VULKAN_INSTANCE_CONTEXT_TYPE_STR);
+  if (!context)
+    return;
+
+  if (gst_context_get_vulkan_instance (context, &instance) && !*instance_ptr)
+    *instance_ptr = g_steal_pointer (&instance);
+
+  gst_clear_object (&instance);
+  gst_context_unref (context);
 }
 
 /*  4) Create a context by itself and post a GST_MESSAGE_HAVE_CONTEXT
@@ -262,7 +294,9 @@ gst_vulkan_ensure_element_data (GstElement * element,
     gst_vulkan_global_context_query (element,
         GST_VULKAN_INSTANCE_CONTEXT_TYPE_STR);
 
-    /* Neighbour found and it updated the display */
+    _vk_instance_context_retrieve (element, instance_ptr);
+
+    /* Neighbour or application set an instance context */
     if (!*instance_ptr) {
 
       /* If no neighboor, or application not interested, use system default */
