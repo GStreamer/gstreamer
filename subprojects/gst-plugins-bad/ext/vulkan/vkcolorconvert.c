@@ -1476,30 +1476,45 @@ again:
       add_transfer_barriers (barriers, cmd_buf, render_img_mems[i],
           out_img_mems[i]);
 
+      /* *INDENT-OFF* */
       blit = (VkImageBlit) {
         .srcSubresource = {
           .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
           .mipLevel = 0,
           .baseArrayLayer = 0,
           .layerCount = 1,
-        },.srcOffsets = {
-          {0, 0, 0},
+        },
+        .srcOffsets = {
           {
-                plane_width,
-                plane_height,
-              1},
-        },.dstSubresource = {
+            .x = 0,
+            .y = 0,
+            .z = 0
+          },
+          {
+            .x = plane_width,
+            .y = plane_height,
+            .z = 1
+          },
+        },
+        .dstSubresource = {
           .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
           .mipLevel = 0,
           .baseArrayLayer = 0,
           .layerCount = 1,
-        },.dstOffsets = {
-          {0, 0, 0},
+        },
+        .dstOffsets = {
           {
-                plane_width,
-                plane_height,
-              1},
-      },};
+            .x = 0,
+            .y = 0,
+            .z = 0
+          },
+          {
+            .x = plane_width,
+            .y = plane_height,
+            .z = 1
+          },
+        },
+      };
       /* *INDENT-ON* */
 
       GST_LOG_OBJECT (conv, "blitting plane %u from %p to %p", i,
