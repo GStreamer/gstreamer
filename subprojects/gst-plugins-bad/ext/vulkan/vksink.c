@@ -402,9 +402,24 @@ static void
 gst_vulkan_sink_set_context (GstElement * element, GstContext * context)
 {
   GstVulkanSink *vk_sink = GST_VULKAN_SINK (element);
+  GstVulkanDisplay *display = NULL, *replaced_display = NULL;
+  GstVulkanInstance *instance = NULL, *replaced_instance = NULL;
 
-  gst_vulkan_handle_set_context (element, context, &vk_sink->display,
-      &vk_sink->instance);
+  gst_vulkan_handle_set_context (element, context, &display, &instance);
+
+  SINK_LOCK (vk_sink);
+  if (display) {
+    replaced_display = vk_sink->display;
+    vk_sink->display = g_steal_pointer (&display);
+  }
+  if (instance) {
+    replaced_instance = vk_sink->instance;
+    vk_sink->instance = g_steal_pointer (&instance);
+  }
+  SINK_UNLOCK (vk_sink);
+
+  gst_clear_object (&replaced_display);
+  gst_clear_object (&replaced_instance);
 
   GST_ELEMENT_CLASS (parent_class)->set_context (element, context);
 }
