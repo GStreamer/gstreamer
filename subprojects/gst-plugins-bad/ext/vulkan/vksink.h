@@ -33,8 +33,8 @@ struct _GstVulkanSink
 {
   GstVideoSink video_sink;
 
-  /* protects device (except its creation in NULL_TO_READY), window, swapper,
-   * the properties, v_info and set_window_handle */
+  /* protects display, instance, device, window, swapper, the properties,
+   * v_info and set_window_handle */
   GMutex lock;
 
   GstVulkanInstance *instance;

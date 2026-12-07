@@ -362,16 +362,31 @@ gst_vulkan_sink_query (GstBaseSink * bsink, GstQuery * query)
 
   switch (GST_QUERY_TYPE (query)) {
     case GST_QUERY_CONTEXT:{
+      GstVulkanDisplay *display;
+      GstVulkanInstance *instance;
+      GstVulkanDevice *device;
       GstVulkanQueue *queue = NULL;
       GstVulkanSwapper *swapper;
       gboolean handled = FALSE;
 
-      if (gst_vulkan_requested_extensions_handle_context_query (GST_ELEMENT
-              (vk_sink), query, GST_PAD_SRC, vk_sink->instance))
-        return TRUE;
+      SINK_LOCK (vk_sink);
+      display = vk_sink->display ? gst_object_ref (vk_sink->display) : NULL;
+      instance = vk_sink->instance ? gst_object_ref (vk_sink->instance) : NULL;
+      device = vk_sink->device ? gst_object_ref (vk_sink->device) : NULL;
+      SINK_UNLOCK (vk_sink);
 
-      if (gst_vulkan_handle_context_query (GST_ELEMENT (vk_sink), query,
-              vk_sink->display, vk_sink->instance, vk_sink->device))
+      handled =
+          gst_vulkan_requested_extensions_handle_context_query (GST_ELEMENT
+          (vk_sink), query, GST_PAD_SRC, instance);
+      if (!handled)
+        handled = gst_vulkan_handle_context_query (GST_ELEMENT (vk_sink),
+            query, display, instance, device);
+
+      gst_clear_object (&display);
+      gst_clear_object (&instance);
+      gst_clear_object (&device);
+
+      if (handled)
         return TRUE;
 
       /* The swapper only exists from READY_TO_PAUSED on, but upstream elements
