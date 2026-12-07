@@ -406,7 +406,11 @@ gst_pngenc_handle_frame (GstVideoEncoder * encoder, GstVideoCodecFrame * frame)
       gst_allocator_alloc (NULL, MAX (4096, GST_VIDEO_INFO_SIZE (info)), NULL);
   if (!pngenc->output_mem) {
     GST_ERROR_OBJECT (pngenc, "Failed to allocate memory");
-    return GST_FLOW_ERROR;
+    g_free (row_pointers);
+    gst_video_frame_unmap (&vframe);
+    png_destroy_write_struct (&pngenc->png_struct_ptr, &pngenc->png_info_ptr);
+    ret = GST_FLOW_ERROR;
+    goto done;
   }
 
   gst_memory_map (pngenc->output_mem, &pngenc->output_map, GST_MAP_READWRITE);
