@@ -570,6 +570,63 @@ GST_START_TEST (test_h266_sei_scalable_nesting_layers)
 
 GST_END_TEST;
 
+/* Prefix SEI NAL unit holding @n_messages minimal messages of an unhandled
+ * payload type (0x7e, payloadSize 0), terminated by rbsp trailing bits. */
+static GByteArray *
+build_many_messages_sei (guint n_messages)
+{
+  GByteArray *data = g_byte_array_new ();
+  const guint8 header[] = { 0x00, 0x00, 0x00, 0x01, 0x00, 0xb9 };
+  const guint8 message[] = { 0x7e, 0x00 };
+  guint i;
+
+  g_byte_array_append (data, header, sizeof (header));
+  for (i = 0; i < n_messages; i++)
+    g_byte_array_append (data, message, sizeof (message));
+  g_byte_array_append (data, (const guint8 *) "\x80", 1);
+
+  return data;
+}
+
+GST_START_TEST (test_h266_sei_message_cap)
+{
+  GstH266Parser *parser = gst_h266_parser_new ();
+  GstH266NalUnit nalu;
+  GstH266ParserResult res;
+  GArray *messages = NULL;
+  GByteArray *data;
+  guint i;
+
+  /* Keep in sync with GST_H266_MAX_SEI_MESSAGES in gsth266parser.c. */
+  const guint cap = 1024;
+
+  /* More messages than the cap: parsing must stop with an error and leave
+   * the messages parsed so far in the array. */
+  data = build_many_messages_sei (cap + 1);
+
+  res = gst_h266_parser_identify_nalu_unchecked (parser, data->data, 0,
+      data->len, &nalu);
+  assert_equals_int (res, GST_H266_PARSER_OK);
+
+  res = gst_h266_parser_parse_sei (parser, &nalu, &messages);
+  assert_equals_int (res, GST_H266_PARSER_ERROR);
+  fail_unless (messages != NULL);
+  assert_equals_int (messages->len, cap);
+
+  for (i = 0; i < messages->len; i++) {
+    GstH266SEIMessage *msg = &g_array_index (messages, GstH266SEIMessage, i);
+
+    assert_equals_int (msg->payloadType, 0x7e);
+  }
+
+  g_array_unref (messages);
+  g_byte_array_unref (data);
+  gst_h266_parser_free (parser);
+}
+
+GST_END_TEST;
+
+
 GST_START_TEST (test_h266_reject_forbidden_nals)
 {
   const guint8 annexb[] = { 0x00, 0x00, 0x01, 0x80, 0xa1, 0x80 };
@@ -635,6 +692,7 @@ h266parser_suite (void)
   tcase_add_test (tc_chain, test_h266_parse_decoder_config_record_gci);
 
   tcase_add_test (tc_chain, test_h266_sei_scalable_nesting_layers);
+  tcase_add_test (tc_chain, test_h266_sei_message_cap);
 
   return s;
 }

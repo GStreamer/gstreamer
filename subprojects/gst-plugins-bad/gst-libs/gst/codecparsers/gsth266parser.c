@@ -6207,10 +6207,22 @@ error:
  *
  * Parses @data, create and fills the @messages array.
  *
+ * The number of messages is capped at an internal limit well above any
+ * conforming stream: parsing stops with #GST_H266_PARSER_ERROR past it, and
+ * @messages holds the messages parsed so far.
+ *
  * Returns: a #GstH266ParserResult
  *
  * Since: 1.26
  */
+/* The spec puts no bound on the number of SEI messages in a NAL unit, and
+ * every message stored costs sizeof (GstH266SEIMessage) of array, so an
+ * uncapped loop lets a crafted NAL unit allocate memory without bound.
+ * Real streams hold single-digit counts; the largest conforming case is
+ * one du_info message per decoding unit, itself capped at
+ * GST_H266_MAX_DECODING_UNITS_IN_PIC_TIMING. */
+#define GST_H266_MAX_SEI_MESSAGES 1024
+
 GstH266ParserResult
 gst_h266_parser_parse_sei (GstH266Parser * nalparser, GstH266NalUnit * nalu,
     GArray ** messages)
@@ -6227,12 +6239,22 @@ gst_h266_parser_parse_sei (GstH266Parser * nalparser, GstH266NalUnit * nalu,
   g_array_set_clear_func (*messages, (GDestroyNotify) gst_h266_sei_clear);
 
   do {
+    if ((*messages)->len == GST_H266_MAX_SEI_MESSAGES) {
+      GST_WARNING ("More than %u SEI messages in NAL unit, not parsing "
+          "the rest", GST_H266_MAX_SEI_MESSAGES);
+      return GST_H266_PARSER_ERROR;
+    }
     res = gst_h266_parser_parse_sei_message (&sei, &nr, nalparser, nalu->type,
         nalu->temporal_id_plus1 - 1);
     if (res == GST_H266_PARSER_OK)
       g_array_append_val (*messages, sei);
-    else
+    else {
+      /* A message that failed to parse halfway holds heap data
+       * (registered user data payloads); the array never took ownership
+       * of it. */
+      gst_h266_sei_clear (&sei);
       break;
+    }
   } while (nal_reader_has_more_data (&nr));
 
   return res;
