@@ -325,6 +325,7 @@ gst_vulkan_sink_get_property (GObject * object, guint prop_id,
     GValue * value, GParamSpec * pspec)
 {
   GstVulkanSink *vk_sink = GST_VULKAN_SINK (object);
+  GstVulkanDevice *device;
   gboolean force_aspect_ratio;
   gint par_n, par_d;
 
@@ -343,7 +344,10 @@ gst_vulkan_sink_get_property (GObject * object, guint prop_id,
       gst_value_set_fraction (value, par_n, par_d);
       break;
     case PROP_DEVICE:
-      g_value_set_object (value, vk_sink->device);
+      SINK_LOCK (vk_sink);
+      device = vk_sink->device ? gst_object_ref (vk_sink->device) : NULL;
+      SINK_UNLOCK (vk_sink);
+      g_value_take_object (value, device);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -413,6 +417,8 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
   GstStateChangeReturn ret = GST_STATE_CHANGE_SUCCESS;
   GstVulkanSwapper *swapper = NULL;
   GstVulkanWindow *window = NULL;
+  GstVulkanDevice *device = NULL;
+  guintptr window_handle;
   gboolean force_aspect_ratio;
   gint par_n, par_d;
   GError *error = NULL;
@@ -443,12 +449,18 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
         return GST_STATE_CHANGE_FAILURE;
       }
 
-      if (!vk_sink->set_window_handle)
+      SINK_LOCK (vk_sink);
+      window_handle = vk_sink->set_window_handle;
+      SINK_UNLOCK (vk_sink);
+      if (!window_handle)
         gst_video_overlay_prepare_window_handle (GST_VIDEO_OVERLAY (vk_sink));
 
-      if (vk_sink->set_window_handle)
-        gst_vulkan_window_set_window_handle (window,
-            vk_sink->set_window_handle);
+      /* prepare_window_handle() may have set the handle meanwhile */
+      SINK_LOCK (vk_sink);
+      window_handle = vk_sink->set_window_handle;
+      SINK_UNLOCK (vk_sink);
+      if (window_handle)
+        gst_vulkan_window_set_window_handle (window, window_handle);
 
       if (!gst_vulkan_window_open (window, &error)) {
         GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
@@ -543,12 +555,16 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
       }
       break;
     case GST_STATE_CHANGE_READY_TO_NULL:
+      SINK_LOCK (vk_sink);
+      device = vk_sink->device;
+      vk_sink->device = NULL;
+      SINK_UNLOCK (vk_sink);
+
+      gst_clear_object (&device);
+
       if (vk_sink->display)
         gst_object_unref (vk_sink->display);
       vk_sink->display = NULL;
-      if (vk_sink->device)
-        gst_object_unref (vk_sink->device);
-      vk_sink->device = NULL;
       if (vk_sink->instance)
         gst_object_unref (vk_sink->instance);
       vk_sink->instance = NULL;
@@ -772,7 +788,9 @@ gst_vulkan_sink_set_window_handle (GstVideoOverlay * voverlay, guintptr handle)
 {
   GstVulkanSink *vk_sink = GST_VULKAN_SINK (voverlay);
 
+  SINK_LOCK (vk_sink);
   vk_sink->set_window_handle = handle;
+  SINK_UNLOCK (vk_sink);
 }
 
 static void
