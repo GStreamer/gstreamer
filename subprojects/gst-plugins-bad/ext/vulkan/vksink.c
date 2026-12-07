@@ -432,7 +432,6 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
   GstStateChangeReturn ret = GST_STATE_CHANGE_SUCCESS;
   GstVulkanSwapper *swapper = NULL;
   GstVulkanWindow *window = NULL;
-  GstVulkanDevice *device = NULL;
   guintptr window_handle;
   GError *error = NULL;
 
@@ -441,21 +440,65 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
       gst_state_get_name (GST_STATE_TRANSITION_NEXT (transition)));
 
   switch (transition) {
-    case GST_STATE_CHANGE_NULL_TO_READY:
-      if (!gst_vulkan_ensure_element_data (element, &vk_sink->display,
-              &vk_sink->instance)) {
+    case GST_STATE_CHANGE_NULL_TO_READY:{
+      GstVulkanDisplay *display, *old_display;
+      GstVulkanInstance *instance, *old_instance;
+      GstVulkanDevice *device, *old_device;
+      gboolean ok;
+
+      SINK_LOCK (vk_sink);
+      display = vk_sink->display ? gst_object_ref (vk_sink->display) : NULL;
+      instance = vk_sink->instance ? gst_object_ref (vk_sink->instance) : NULL;
+      device = vk_sink->device ? gst_object_ref (vk_sink->device) : NULL;
+      SINK_UNLOCK (vk_sink);
+
+      ok = gst_vulkan_ensure_element_data (element, &display, &instance);
+      if (!ok) {
         GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
             ("Failed to retrieve vulkan instance/display"), (NULL));
-        return GST_STATE_CHANGE_FAILURE;
+      } else {
+        ok = gst_vulkan_ensure_element_device (element, instance, &device,
+            klass->device_index);
       }
-      if (!gst_vulkan_ensure_element_device (element, vk_sink->instance,
-              &vk_sink->device, klass->device_index)) {
-        return GST_STATE_CHANGE_FAILURE;
+
+      SINK_LOCK (vk_sink);
+      old_display = vk_sink->display;
+      old_instance = vk_sink->instance;
+      old_device = vk_sink->device;
+      if (ok) {
+        vk_sink->display = g_steal_pointer (&display);
+        vk_sink->instance = g_steal_pointer (&instance);
+        vk_sink->device = g_steal_pointer (&device);
+      } else {
+        vk_sink->display = NULL;
+        vk_sink->instance = NULL;
+        vk_sink->device = NULL;
       }
+      SINK_UNLOCK (vk_sink);
+
+      gst_clear_object (&old_display);
+      gst_clear_object (&old_instance);
+      gst_clear_object (&old_device);
+      gst_clear_object (&display);
+      gst_clear_object (&instance);
+      gst_clear_object (&device);
+
+      if (!ok)
+        return GST_STATE_CHANGE_FAILURE;
       break;
+    }
     case GST_STATE_CHANGE_READY_TO_PAUSED:
       /* FIXME: this probably doesn't need to be so early in the setup process */
-      window = gst_vulkan_display_create_window (vk_sink->display);
+    {
+      GstVulkanDisplay *display;
+
+      SINK_LOCK (vk_sink);
+      display = vk_sink->display ? gst_object_ref (vk_sink->display) : NULL;
+      SINK_UNLOCK (vk_sink);
+
+      window = gst_vulkan_display_create_window (display);
+      gst_clear_object (&display);
+    }
       if (!window) {
         GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
             ("Failed to create a window"), (NULL));
@@ -483,7 +526,16 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
         return GST_STATE_CHANGE_FAILURE;
       }
 
-      swapper = gst_vulkan_swapper_new (vk_sink->device, window);
+      {
+        GstVulkanDevice *device;
+
+        SINK_LOCK (vk_sink);
+        device = vk_sink->device ? gst_object_ref (vk_sink->device) : NULL;
+        SINK_UNLOCK (vk_sink);
+
+        swapper = gst_vulkan_swapper_new (device, window);
+        gst_clear_object (&device);
+      }
       if (!swapper) {
         GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
             ("Failed to create a swapper"), (NULL));
@@ -560,21 +612,22 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
         gst_object_unref (window);
       }
       break;
-    case GST_STATE_CHANGE_READY_TO_NULL:
+    case GST_STATE_CHANGE_READY_TO_NULL:{
+      GstVulkanDisplay *display;
+      GstVulkanInstance *instance;
+      GstVulkanDevice *device;
+
       SINK_LOCK (vk_sink);
-      device = vk_sink->device;
-      vk_sink->device = NULL;
+      display = g_steal_pointer (&vk_sink->display);
+      instance = g_steal_pointer (&vk_sink->instance);
+      device = g_steal_pointer (&vk_sink->device);
       SINK_UNLOCK (vk_sink);
 
+      gst_clear_object (&display);
+      gst_clear_object (&instance);
       gst_clear_object (&device);
-
-      if (vk_sink->display)
-        gst_object_unref (vk_sink->display);
-      vk_sink->display = NULL;
-      if (vk_sink->instance)
-        gst_object_unref (vk_sink->instance);
-      vk_sink->instance = NULL;
       break;
+    }
     default:
       break;
   }
