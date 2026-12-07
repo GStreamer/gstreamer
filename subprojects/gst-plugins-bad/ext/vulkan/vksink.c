@@ -290,20 +290,29 @@ gst_vulkan_sink_set_property (GObject * object, guint prop_id,
     const GValue * value, GParamSpec * pspec)
 {
   GstVulkanSink *vk_sink = GST_VULKAN_SINK (object);
+  GstVulkanSwapper *swapper;
 
   switch (prop_id) {
     case PROP_FORCE_ASPECT_RATIO:
+      SINK_LOCK (vk_sink);
       vk_sink->force_aspect_ratio = g_value_get_boolean (value);
-      if (vk_sink->swapper)
-        g_object_set_property (G_OBJECT (vk_sink->swapper),
-            "force-aspect-ratio", value);
+      SINK_UNLOCK (vk_sink);
+      swapper = _ref_swapper (vk_sink);
+      if (swapper) {
+        g_object_set_property (G_OBJECT (swapper), "force-aspect-ratio", value);
+        gst_object_unref (swapper);
+      }
       break;
     case PROP_PIXEL_ASPECT_RATIO:
+      SINK_LOCK (vk_sink);
       vk_sink->par_n = gst_value_get_fraction_numerator (value);
       vk_sink->par_d = gst_value_get_fraction_denominator (value);
-      if (vk_sink->swapper)
-        g_object_set_property (G_OBJECT (vk_sink->swapper),
-            "pixel-aspect-ratio", value);
+      SINK_UNLOCK (vk_sink);
+      swapper = _ref_swapper (vk_sink);
+      if (swapper) {
+        g_object_set_property (G_OBJECT (swapper), "pixel-aspect-ratio", value);
+        gst_object_unref (swapper);
+      }
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -316,13 +325,22 @@ gst_vulkan_sink_get_property (GObject * object, guint prop_id,
     GValue * value, GParamSpec * pspec)
 {
   GstVulkanSink *vk_sink = GST_VULKAN_SINK (object);
+  gboolean force_aspect_ratio;
+  gint par_n, par_d;
 
   switch (prop_id) {
     case PROP_FORCE_ASPECT_RATIO:
-      g_value_set_boolean (value, vk_sink->force_aspect_ratio);
+      SINK_LOCK (vk_sink);
+      force_aspect_ratio = vk_sink->force_aspect_ratio;
+      SINK_UNLOCK (vk_sink);
+      g_value_set_boolean (value, force_aspect_ratio);
       break;
     case PROP_PIXEL_ASPECT_RATIO:
-      gst_value_set_fraction (value, vk_sink->par_n, vk_sink->par_d);
+      SINK_LOCK (vk_sink);
+      par_n = vk_sink->par_n;
+      par_d = vk_sink->par_d;
+      SINK_UNLOCK (vk_sink);
+      gst_value_set_fraction (value, par_n, par_d);
       break;
     case PROP_DEVICE:
       g_value_set_object (value, vk_sink->device);
@@ -395,6 +413,8 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
   GstStateChangeReturn ret = GST_STATE_CHANGE_SUCCESS;
   GstVulkanSwapper *swapper = NULL;
   GstVulkanWindow *window = NULL;
+  gboolean force_aspect_ratio;
+  gint par_n, par_d;
   GError *error = NULL;
 
   GST_DEBUG ("changing state: %s => %s",
@@ -446,8 +466,14 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
         return GST_STATE_CHANGE_FAILURE;
       }
 
-      g_object_set (swapper, "force-aspect-ratio", vk_sink->force_aspect_ratio,
-          "pixel-aspect-ratio", vk_sink->par_n, vk_sink->par_d, NULL);
+      SINK_LOCK (vk_sink);
+      force_aspect_ratio = vk_sink->force_aspect_ratio;
+      par_n = vk_sink->par_n;
+      par_d = vk_sink->par_d;
+      SINK_UNLOCK (vk_sink);
+
+      g_object_set (swapper, "force-aspect-ratio", force_aspect_ratio,
+          "pixel-aspect-ratio", par_n, par_d, NULL);
 
       {
         GstVulkanQueue *queue = NULL;
@@ -613,10 +639,11 @@ _configure_display_from_info (GstVulkanSink * vk_sink, GstVideoInfo * vinfo)
     par_n = 1;
 
   /* get display's PAR */
-  if (vk_sink->par_n != 0 && vk_sink->par_d != 0) {
-    display_par_n = vk_sink->par_n;
-    display_par_d = vk_sink->par_d;
-  } else {
+  SINK_LOCK (vk_sink);
+  display_par_n = vk_sink->par_n;
+  display_par_d = vk_sink->par_d;
+  SINK_UNLOCK (vk_sink);
+  if (display_par_n == 0 || display_par_d == 0) {
     display_par_n = 1;
     display_par_d = 1;
   }
