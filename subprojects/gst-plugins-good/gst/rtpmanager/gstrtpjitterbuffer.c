@@ -4823,7 +4823,7 @@ do_handle_sync_inband (GstRtpJitterBuffer * jitterbuffer, gint64 now)
       base_rtptime, clock_rate, priv->clock_base, GST_STR_NULL (cname));
 
   if (priv->have_synced_ntp && priv->last_sync_time != -1
-      && now - priv->last_sync_time < priv->sync_interval * 1000) {
+      && now - priv->last_sync_time < (gint64) priv->sync_interval * 1000) {
     GST_TRACE_OBJECT (jitterbuffer,
         "discarding inband NTP time for sync; "
         "previous NTP info too recent " "(previous NTP %" G_GUINT64_FORMAT
@@ -4918,7 +4918,7 @@ do_handle_sync (GstRtpJitterBuffer * jitterbuffer, gint64 now)
     return;
 
   if (priv->have_synced_ntp && priv->last_sync_time != -1
-      && now - priv->last_sync_time < priv->sync_interval * 1000) {
+      && now - priv->last_sync_time < (gint64) priv->sync_interval * 1000) {
     GST_TRACE_OBJECT (jitterbuffer, "discarding RTCP SR packet for sync; "
         "previous NTP info too recent "
         "(previous NTP %" G_GUINT64_FORMAT ", SR NTP %" G_GUINT64_FORMAT
