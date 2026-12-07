@@ -446,7 +446,7 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
         return GST_STATE_CHANGE_FAILURE;
       }
 
-      g_object_set (swapper, "force_aspect-ratio", vk_sink->force_aspect_ratio,
+      g_object_set (swapper, "force-aspect-ratio", vk_sink->force_aspect_ratio,
           "pixel-aspect-ratio", vk_sink->par_n, vk_sink->par_d, NULL);
 
       {
