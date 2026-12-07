@@ -9379,7 +9379,8 @@ gst_rtspsrc_open_from_sdp (GstRTSPSrc * src, GstSDPMessage * sdp,
     for (i = 0; i < len; i++) {
       guint32 ssrc = 0;
       guint j, jlen, mikey_id = 0;
-      gboolean mikey_found, other_keymgmt_found, ssrc_found = FALSE;
+      gboolean mikey_found = FALSE, other_keymgmt_found = FALSE;
+      gboolean ssrc_found = FALSE;
 
       const GstSDPMedia *media = gst_sdp_message_get_media (sdp, i);
 
