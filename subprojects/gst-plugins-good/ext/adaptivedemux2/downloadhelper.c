@@ -580,11 +580,9 @@ on_file_ready (GObject * source, GAsyncResult * result, gpointer user_data)
 
       if (request->state != DOWNLOAD_REQUEST_STATE_CANCELLED)
         request->state = DOWNLOAD_REQUEST_STATE_ERROR;
-      finish_transfer_task (dh, transfer_task, error);
     } else {
       /* Ignore error from cancelled operation */
-      g_error_free (error);
-      finish_transfer_task (dh, transfer_task, NULL);
+      g_clear_error (&error);
     }
     download_request_unlock (request);
 
@@ -685,11 +683,9 @@ on_request_sent (GObject * source, GAsyncResult * result, gpointer user_data)
 
       if (request->state != DOWNLOAD_REQUEST_STATE_CANCELLED)
         request->state = DOWNLOAD_REQUEST_STATE_ERROR;
-      finish_transfer_task (dh, transfer_task, error);
     } else {
       /* Ignore error from cancelled operation */
-      g_error_free (error);
-      finish_transfer_task (dh, transfer_task, NULL);
+      g_clear_error (&error);
     }
     download_request_unlock (request);
 
