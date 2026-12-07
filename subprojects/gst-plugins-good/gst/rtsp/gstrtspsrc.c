@@ -7690,6 +7690,7 @@ failed:
 no_ports:
   {
     GST_ERROR ("no more ports available");
+    g_string_free (result, TRUE);
     return GST_RTSP_ERROR;
   }
 }
