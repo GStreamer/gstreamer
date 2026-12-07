@@ -565,18 +565,20 @@ gst_vulkan_sink_get_times (GstBaseSink * bsink, GstBuffer * buf,
     GstClockTime * start, GstClockTime * end)
 {
   GstVulkanSink *vk_sink = GST_VULKAN_SINK (bsink);
+  gint fps_n, fps_d;
 
   if (GST_BUFFER_TIMESTAMP_IS_VALID (buf)) {
     *start = GST_BUFFER_TIMESTAMP (buf);
-    if (GST_BUFFER_DURATION_IS_VALID (buf))
+    if (GST_BUFFER_DURATION_IS_VALID (buf)) {
       *end = *start + GST_BUFFER_DURATION (buf);
-    else {
-      if (GST_VIDEO_INFO_FPS_N (&vk_sink->v_info) > 0) {
-        *end = *start +
-            gst_util_uint64_scale_int (GST_SECOND,
-            GST_VIDEO_INFO_FPS_D (&vk_sink->v_info),
-            GST_VIDEO_INFO_FPS_N (&vk_sink->v_info));
-      }
+    } else {
+      SINK_LOCK (vk_sink);
+      fps_n = GST_VIDEO_INFO_FPS_N (&vk_sink->v_info);
+      fps_d = GST_VIDEO_INFO_FPS_D (&vk_sink->v_info);
+      SINK_UNLOCK (vk_sink);
+
+      if (fps_n > 0)
+        *end = *start + gst_util_uint64_scale_int (GST_SECOND, fps_d, fps_n);
     }
   }
 }
@@ -715,7 +717,9 @@ gst_vulkan_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
     return FALSE;
   }
 
+  SINK_LOCK (vk_sink);
   vk_sink->v_info = v_info;
+  SINK_UNLOCK (vk_sink);
 
   return TRUE;
 }
@@ -784,8 +788,10 @@ _display_size_to_stream_size (GstVulkanSink * vk_sink,
 {
   gdouble stream_width, stream_height;
 
+  SINK_LOCK (vk_sink);
   stream_width = (gdouble) GST_VIDEO_INFO_WIDTH (&vk_sink->v_info);
   stream_height = (gdouble) GST_VIDEO_INFO_HEIGHT (&vk_sink->v_info);
+  SINK_UNLOCK (vk_sink);
 
   /* from display coordinates to stream coordinates */
   if (display_rect->w > 0)
