@@ -1269,6 +1269,25 @@ gst_vulkan_color_convert_stop (GstBaseTransform * bt)
   return GST_BASE_TRANSFORM_CLASS (parent_class)->stop (bt);
 }
 
+/* Transitions @src for a transfer read and @dst for a transfer write. */
+static void
+add_transfer_barriers (GstVulkanBarrierState * barriers,
+    GstVulkanCommandBuffer * cmd_buf, GstVulkanImageMemory * src,
+    GstVulkanImageMemory * dst)
+{
+  gst_vulkan_barrier_state_add_image_barrier (barriers, src,
+      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, NULL);
+  /* @dst was last written by a transfer (a plane of a previous frame or the
+   * previous plane of a composite image), not by color attachment output. */
+  gst_vulkan_barrier_state_add_image_barrier (barriers, dst,
+      VK_PIPELINE_STAGE_TRANSFER_BIT,
+      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, NULL);
+  gst_vulkan_barrier_state_pipeline_barrier (barriers, cmd_buf, 0);
+}
+
 /* Copies the top-left plane-sized region of the scratch render of @plane
  * (sub-sampled planes are already rendered down-sampled into that corner, see
  * the blit below) into the matching plane of the composite multi-planar image
@@ -1286,15 +1305,7 @@ copy_plane_to_composite (GstVulkanColorConvert * conv,
   video_info_get_plane_dimensions (&conv->quad->out_info, plane, &plane_width,
       &plane_height);
 
-  gst_vulkan_barrier_state_add_image_barrier (barriers, scratch,
-      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
-      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, NULL);
-  gst_vulkan_barrier_state_add_image_barrier (barriers, dst,
-      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, NULL);
-  gst_vulkan_barrier_state_pipeline_barrier (barriers, cmd_buf, 0);
+  add_transfer_barriers (barriers, cmd_buf, scratch, dst);
 
   copy.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
   copy.srcSubresource.layerCount = 1;
@@ -1462,17 +1473,8 @@ again:
       video_info_get_plane_dimensions (&conv->quad->out_info, i, &plane_width,
           &plane_height);
 
-      gst_vulkan_barrier_state_add_image_barrier (barriers, render_img_mems[i],
-          VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-          VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
-          VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, NULL);
-
-      gst_vulkan_barrier_state_add_image_barrier (barriers, out_img_mems[i],
-          VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-          VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, NULL);
-
-      gst_vulkan_barrier_state_pipeline_barrier (barriers, cmd_buf, 0);
+      add_transfer_barriers (barriers, cmd_buf, render_img_mems[i],
+          out_img_mems[i]);
 
       blit = (VkImageBlit) {
         .srcSubresource = {
