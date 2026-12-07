@@ -412,6 +412,7 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
         GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
             ("Failed to open window"), ("%s", error ? error->message : ""));
         g_clear_error (&error);
+        gst_clear_object (&vk_sink->window);
         return GST_STATE_CHANGE_FAILURE;
       }
 
@@ -419,6 +420,7 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
               gst_vulkan_swapper_new (vk_sink->device, vk_sink->window))) {
         GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
             ("Failed to create a swapper"), (NULL));
+        gst_clear_object (&vk_sink->window);
         return GST_STATE_CHANGE_FAILURE;
       }
 
@@ -439,6 +441,8 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
               ("Swapper failed to choose a compatible Vulkan Queue"),
               ("%s", error ? error->message : ""));
           g_clear_error (&error);
+          gst_clear_object (&vk_sink->swapper);
+          gst_clear_object (&vk_sink->window);
           return GST_STATE_CHANGE_FAILURE;
         }
       }
