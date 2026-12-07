@@ -5097,13 +5097,13 @@ gst_rtp_jitter_buffer_chain_rtcp (GstPad * pad, GstObject * parent,
     }
   }
 out:
+  if (!have_sr)
+    goto empty_buffer;
+
   gst_rtcp_buffer_unmap (&rtcp);
 
   GST_DEBUG_OBJECT (jitterbuffer, "received RTCP of SSRC %08x from CNAME %s",
       ssrc, GST_STR_NULL (cname));
-
-  if (!have_sr)
-    goto empty_buffer;
 
   JBUF_LOCK (priv);
   if (cname)
