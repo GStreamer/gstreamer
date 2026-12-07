@@ -2986,6 +2986,9 @@ gst_qt_mux_prepare_moov_recovery (GstQTMux * qtmux)
 
 fail:
   /* cleanup */
+  atom_ftyp_free (ftyp);
+  if (prefix)
+    gst_buffer_unref (prefix);
   fclose (qtmux->moov_recov_file);
   qtmux->moov_recov_file = NULL;
 }
