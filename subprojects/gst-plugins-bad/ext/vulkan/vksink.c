@@ -688,6 +688,8 @@ gst_vulkan_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
   GstVulkanSink *vk_sink = GST_VULKAN_SINK (bsink);
   GError *error = NULL;
   GstVideoInfo v_info;
+  GstVulkanSwapper *swapper;
+  gboolean ok;
 
   GST_DEBUG_OBJECT (bsink, "set caps with %" GST_PTR_FORMAT, caps);
 
@@ -697,7 +699,16 @@ gst_vulkan_sink_set_caps (GstBaseSink * bsink, GstCaps * caps)
   if (!_configure_display_from_info (vk_sink, &v_info))
     return FALSE;
 
-  if (!gst_vulkan_swapper_set_caps (vk_sink->swapper, caps, &error)) {
+  swapper = _ref_swapper (vk_sink);
+  if (!swapper) {
+    GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
+        ("Failed to configure caps"), ("The sink has no window"));
+    return FALSE;
+  }
+
+  ok = gst_vulkan_swapper_set_caps (swapper, caps, &error);
+  gst_object_unref (swapper);
+  if (!ok) {
     GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
         ("Failed to configure caps"), ("%s", error ? error->message : ""));
     g_clear_error (&error);
@@ -727,11 +738,22 @@ static GstFlowReturn
 gst_vulkan_sink_show_frame (GstVideoSink * vsink, GstBuffer * buf)
 {
   GstVulkanSink *vk_sink = GST_VULKAN_SINK (vsink);
+  GstVulkanSwapper *swapper;
   GError *error = NULL;
+  gboolean ok;
 
   GST_TRACE_OBJECT (vk_sink, "rendering buffer %" GST_PTR_FORMAT, buf);
 
-  if (!gst_vulkan_swapper_render_buffer (vk_sink->swapper, buf, &error)) {
+  swapper = _ref_swapper (vk_sink);
+  if (!swapper) {
+    GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
+        ("Failed to render buffer"), ("The sink has no window"));
+    return GST_FLOW_ERROR;
+  }
+
+  ok = gst_vulkan_swapper_render_buffer (swapper, buf, &error);
+  gst_object_unref (swapper);
+  if (!ok) {
     GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
         ("Failed to render buffer"), ("%s", error ? error->message : ""));
     g_clear_error (&error);
