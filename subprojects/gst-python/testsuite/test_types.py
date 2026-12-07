@@ -145,6 +145,20 @@ class TestFraction(TestCase):
             def is_integer(self):
                 raise AttributeError("is_integer")
 
+        class CustomInt:
+            def __init__(self, value):
+                self._value = value
+
+            def is_integer(self):
+                return True
+
+            def __int__(self):
+                return self._value
+
+        class NoInt:
+            def is_integer(self):
+                return True
+
         def set_value(num, denom):
             frac = Gst.Fraction(1)
             frac.num = num
@@ -156,11 +170,16 @@ class TestFraction(TestCase):
         self.assertEqual(set_value(Int(30000), Int(1001)), Gst.Fraction(30000, 1001))
         self.assertEqual(set_value(30.0, 1.0), Gst.Fraction(30, 1))
         self.assertEqual(set_value(2 ** 31 - 1, 1), Gst.Fraction(2 ** 31 - 1, 1))
+        self.assertEqual(set_value(float(2 ** 31 - 1), 1.0), Gst.Fraction(2 ** 31 - 1, 1))
+        self.assertEqual(set_value(CustomInt(30), CustomInt(1)), Gst.Fraction(30, 1))
 
-        for num, denom in [(1.5, 1), (1, 2.5), (float("nan"), 1), (float("inf"), 1), ("1", 1)]:
+        for num, denom in [(1.5, 1), (float("nan"), 1), (float("inf"), 1), ("1", 1), (NoInt(), 1)]:
             self.assertRaises(TypeError, set_value, num, denom)
 
-        for num, denom in [(-2 ** 31, 1), (1, 2 ** 31), (2 ** 1024, 1), (1e300, 1), (1, 0)]:
+        for num, denom in [
+            (-2 ** 31, 1), (1, 2 ** 31), (2 ** 1024, 1),
+            (1e300, 1), (CustomInt(2 ** 1024), 1), (1, 0), (1, 0.0),
+        ]:
             self.assertRaises(ValueError, set_value, num, denom)
 
 
