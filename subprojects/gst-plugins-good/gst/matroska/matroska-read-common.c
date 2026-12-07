@@ -1568,7 +1568,8 @@ gst_matroska_read_common_parse_header (GstMatroskaReadCommon * common,
         if (num > sizeof (guint64)) {
           GST_ERROR_OBJECT (common->sinkpad,
               "Unsupported EBML maximum size %" G_GUINT64_FORMAT, num);
-          return GST_FLOW_ERROR;
+          ret = GST_FLOW_ERROR;
+          goto exit_error;
         }
         GST_DEBUG_OBJECT (common->sinkpad,
             "EbmlMaxSizeLength: %" G_GUINT64_FORMAT, num);
@@ -1585,7 +1586,8 @@ gst_matroska_read_common_parse_header (GstMatroskaReadCommon * common,
         if (num > sizeof (guint32)) {
           GST_ERROR_OBJECT (common->sinkpad,
               "Unsupported EBML maximum ID %" G_GUINT64_FORMAT, num);
-          return GST_FLOW_ERROR;
+          ret = GST_FLOW_ERROR;
+          goto exit_error;
         }
         GST_DEBUG_OBJECT (common->sinkpad,
             "EbmlMaxIdLength: %" G_GUINT64_FORMAT, num);
