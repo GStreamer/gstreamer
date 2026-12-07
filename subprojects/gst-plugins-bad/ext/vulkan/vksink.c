@@ -419,8 +419,6 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
   GstVulkanWindow *window = NULL;
   GstVulkanDevice *device = NULL;
   guintptr window_handle;
-  gboolean force_aspect_ratio;
-  gint par_n, par_d;
   GError *error = NULL;
 
   GST_DEBUG ("changing state: %s => %s",
@@ -478,15 +476,6 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
         return GST_STATE_CHANGE_FAILURE;
       }
 
-      SINK_LOCK (vk_sink);
-      force_aspect_ratio = vk_sink->force_aspect_ratio;
-      par_n = vk_sink->par_n;
-      par_d = vk_sink->par_d;
-      SINK_UNLOCK (vk_sink);
-
-      g_object_set (swapper, "force-aspect-ratio", force_aspect_ratio,
-          "pixel-aspect-ratio", par_n, par_d, NULL);
-
       {
         GstVulkanQueue *queue = NULL;
         GError *error = NULL;
@@ -514,6 +503,8 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
           G_CALLBACK (gst_vulkan_sink_mouse_event_cb), vk_sink);
 
       SINK_LOCK (vk_sink);
+      g_object_set (swapper, "force-aspect-ratio", vk_sink->force_aspect_ratio,
+          "pixel-aspect-ratio", vk_sink->par_n, vk_sink->par_d, NULL);
       vk_sink->window = g_steal_pointer (&window);
       vk_sink->swapper = g_steal_pointer (&swapper);
       SINK_UNLOCK (vk_sink);
