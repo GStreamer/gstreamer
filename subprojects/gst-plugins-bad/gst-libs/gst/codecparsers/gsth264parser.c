@@ -2780,8 +2780,19 @@ gst_h264_sei_clear (GstH264SEIMessage * sei)
  * Parses @nalu containing one or more Supplementary Enhancement Information messages,
  * and allocates and fills the @messages array.
  *
+ * The number of messages is capped at an internal limit well above any
+ * real-world stream: parsing stops with #GST_H264_PARSER_ERROR past it, and
+ * @messages holds the messages parsed so far.
+ *
  * Returns: a #GstH264ParserResult
  */
+/* The spec puts no bound on the number of SEI messages in a NAL unit, and
+ * every message stored costs sizeof (GstH264SEIMessage) of array, so an
+ * uncapped loop lets a crafted NAL unit allocate memory without bound.
+ * Real streams hold single-digit counts; the cap matches the one used by
+ * the h265 and h266 parsers. */
+#define GST_H264_MAX_SEI_MESSAGES 1024
+
 GstH264ParserResult
 gst_h264_parser_parse_sei (GstH264NalParser * nalparser, GstH264NalUnit * nalu,
     GArray ** messages)
@@ -2797,6 +2808,11 @@ gst_h264_parser_parse_sei (GstH264NalParser * nalparser, GstH264NalUnit * nalu,
   g_array_set_clear_func (*messages, (GDestroyNotify) gst_h264_sei_clear);
 
   do {
+    if ((*messages)->len == GST_H264_MAX_SEI_MESSAGES) {
+      GST_WARNING ("More than %u SEI messages in NAL unit, not parsing "
+          "the rest", GST_H264_MAX_SEI_MESSAGES);
+      return GST_H264_PARSER_ERROR;
+    }
     res = gst_h264_parser_parse_sei_message (nalparser, &nr, &sei);
     if (res == GST_H264_PARSER_OK)
       g_array_append_val (*messages, sei);

@@ -1695,6 +1695,77 @@ GST_START_TEST (test_h265_reject_forbidden_nals)
 
 GST_END_TEST;
 
+/* Prefix SEI NAL unit holding @n_messages minimal messages of an unhandled
+ * payload type (0x7e, payloadSize 0), terminated by rbsp trailing bits. */
+static GByteArray *
+build_many_messages_sei (guint n_messages)
+{
+  GByteArray *data = g_byte_array_new ();
+  const guint8 header[] = { 0x00, 0x00, 0x00, 0x01, 0x4e, 0x01 };
+  const guint8 message[] = { 0x7e, 0x00 };
+  guint i;
+
+  g_byte_array_append (data, header, sizeof (header));
+  for (i = 0; i < n_messages; i++)
+    g_byte_array_append (data, message, sizeof (message));
+  g_byte_array_append (data, (const guint8 *) "\x80", 1);
+
+  return data;
+}
+
+GST_START_TEST (test_h265_sei_message_cap)
+{
+  GstH265Parser *parser = gst_h265_parser_new ();
+  GstH265NalUnit nalu;
+  GstH265ParserResult res;
+  GArray *messages = NULL;
+  GByteArray *data;
+  guint i;
+
+  /* Keep in sync with GST_H265_MAX_SEI_MESSAGES in gsth265parser.c. */
+  const guint cap = 1024;
+
+  /* More messages than the cap: parsing must stop with an error and leave
+   * the messages parsed so far in the array. */
+  data = build_many_messages_sei (cap + 1);
+
+  res = gst_h265_parser_identify_nalu_unchecked (parser, data->data, 0,
+      data->len, &nalu);
+  assert_equals_int (res, GST_H265_PARSER_OK);
+  assert_equals_int (nalu.type, GST_H265_NAL_PREFIX_SEI);
+
+  res = gst_h265_parser_parse_sei (parser, &nalu, &messages);
+  assert_equals_int (res, GST_H265_PARSER_ERROR);
+  fail_unless (messages != NULL);
+  assert_equals_int (messages->len, cap);
+
+  for (i = 0; i < messages->len; i++) {
+    GstH265SEIMessage *msg = &g_array_index (messages, GstH265SEIMessage, i);
+
+    assert_equals_int (msg->payloadType, 0x7e);
+  }
+
+  g_array_free (messages, TRUE);
+  g_byte_array_unref (data);
+
+  /* Exactly the cap still parses fine. */
+  data = build_many_messages_sei (cap);
+
+  res = gst_h265_parser_identify_nalu_unchecked (parser, data->data, 0,
+      data->len, &nalu);
+  assert_equals_int (res, GST_H265_PARSER_OK);
+
+  res = gst_h265_parser_parse_sei (parser, &nalu, &messages);
+  assert_equals_int (res, GST_H265_PARSER_OK);
+  assert_equals_int (messages->len, cap);
+
+  g_array_free (messages, TRUE);
+  g_byte_array_unref (data);
+  gst_h265_parser_free (parser);
+}
+
+GST_END_TEST;
+
 static Suite *
 h265parser_suite (void)
 {
@@ -1720,6 +1791,7 @@ h265parser_suite (void)
   tcase_add_test (tc_chain, test_h265_nal_type_classification);
   tcase_add_test (tc_chain, test_h265_sei_registered_user_data);
   tcase_add_test (tc_chain, test_h265_sei_user_data_unregistered_ebsp_size);
+  tcase_add_test (tc_chain, test_h265_sei_message_cap);
   tcase_add_test (tc_chain, test_h265_create_sei);
   tcase_add_test (tc_chain, test_h265_split_hevc);
   tcase_add_test (tc_chain, test_h265_decoder_config_record);

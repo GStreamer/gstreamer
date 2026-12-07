@@ -1342,6 +1342,76 @@ GST_START_TEST (test_h264_forbidden_trailer)
 
 GST_END_TEST;
 
+/* SEI NAL unit holding @n_messages minimal messages of an unhandled
+ * payload type (0x7e, payloadSize 0), terminated by rbsp trailing bits. */
+static GByteArray *
+build_many_messages_sei (guint n_messages)
+{
+  GByteArray *data = g_byte_array_new ();
+  const guint8 header[] = { 0x00, 0x00, 0x00, 0x01, 0x06 };
+  const guint8 message[] = { 0x7e, 0x00 };
+  guint i;
+
+  g_byte_array_append (data, header, sizeof (header));
+  for (i = 0; i < n_messages; i++)
+    g_byte_array_append (data, message, sizeof (message));
+  g_byte_array_append (data, (const guint8 *) "\x80", 1);
+
+  return data;
+}
+
+GST_START_TEST (test_h264_sei_message_cap)
+{
+  GstH264NalParser *parser = gst_h264_nal_parser_new ();
+  GstH264NalUnit nalu;
+  GstH264ParserResult res;
+  GArray *seis = NULL;
+  GByteArray *data;
+  guint i;
+
+  /* Keep in sync with GST_H264_MAX_SEI_MESSAGES in gsth264parser.c. */
+  const guint cap = 1024;
+
+  /* More messages than the cap: parsing must stop with an error and leave
+   * the messages parsed so far in the array. */
+  data = build_many_messages_sei (cap + 1);
+
+  res = gst_h264_parser_identify_nalu (parser, data->data, 0, data->len, &nalu);
+  assert_equals_int (res, GST_H264_PARSER_NO_NAL_END);
+  assert_equals_int (nalu.type, GST_H264_NAL_SEI);
+
+  res = gst_h264_parser_parse_sei (parser, &nalu, &seis);
+  assert_equals_int (res, GST_H264_PARSER_ERROR);
+  fail_unless (seis != NULL);
+  assert_equals_int (seis->len, cap);
+
+  for (i = 0; i < seis->len; i++) {
+    GstH264SEIMessage *sei = &g_array_index (seis, GstH264SEIMessage, i);
+
+    assert_equals_int (sei->payloadType, GST_H264_SEI_UNHANDLED_PAYLOAD);
+    assert_equals_int (sei->payload.unhandled_payload.payloadType, 0x7e);
+  }
+
+  g_array_free (seis, TRUE);
+  g_byte_array_unref (data);
+
+  /* Exactly the cap still parses fine. */
+  data = build_many_messages_sei (cap);
+
+  res = gst_h264_parser_identify_nalu (parser, data->data, 0, data->len, &nalu);
+  assert_equals_int (res, GST_H264_PARSER_NO_NAL_END);
+
+  res = gst_h264_parser_parse_sei (parser, &nalu, &seis);
+  assert_equals_int (res, GST_H264_PARSER_OK);
+  assert_equals_int (seis->len, cap);
+
+  g_array_free (seis, TRUE);
+  g_byte_array_unref (data);
+  gst_h264_nal_parser_free (parser);
+}
+
+GST_END_TEST;
+
 static Suite *
 h264parser_suite (void)
 {
@@ -1363,6 +1433,7 @@ h264parser_suite (void)
   tcase_add_test (tc_chain, test_h264_parse_overflow_framerate);
   tcase_add_test (tc_chain, test_h264_parse_sei_frame_packing_epb);
   tcase_add_test (tc_chain, test_h264_parse_sei_frame_packing_overrun);
+  tcase_add_test (tc_chain, test_h264_sei_message_cap);
   tcase_add_test (tc_chain, test_h264_parse_sps_huge_width);
   tcase_add_test (tc_chain, test_h264_parse_sps_huge_width_height);
 
