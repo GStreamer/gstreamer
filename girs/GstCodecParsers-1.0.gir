@@ -11019,7 +11019,11 @@ sure @parser is up to date.</doc>
         </parameters>
       </method>
       <method name="parse_sei" c:identifier="gst_h266_parser_parse_sei" version="1.26">
-        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gsth266parser.c">Parses @data, create and fills the @messages array.</doc>
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gsth266parser.c">Parses @data, create and fills the @messages array.
+
+The number of messages is capped at an internal limit well above any
+conforming stream: parsing stops with #GST_H266_PARSER_ERROR past it, and
+@messages holds the messages parsed so far.</doc>
         <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gsth266parser.h"/>
         <return-value transfer-ownership="none">
           <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/codecparsers/gsth266parser.c">a #GstH266ParserResult</doc>
