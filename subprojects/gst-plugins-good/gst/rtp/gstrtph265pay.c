@@ -1321,7 +1321,7 @@ gst_rtp_h265_pay_send_bundle (GstRtpH265Pay * rtph265pay, gboolean marker)
     GST_DEBUG_OBJECT (rtph265pay,
         "sending NAL Unit unaggregated: datasize=%u", bundle_size - 2);
   } else {
-    guint8 ap_header[2];
+    guint8 ap_header[2] = { 0, };
     guint i;
     guint8 layer_id = 0xFF;
     guint8 temporal_id = 0xFF;
@@ -1362,7 +1362,7 @@ gst_rtp_h265_pay_send_bundle (GstRtpH265Pay * rtph265pay, gboolean marker)
       outbuf = gst_buffer_append (outbuf, gst_buffer_ref (buf));
     }
 
-    ap_header[0] = (AP_TYPE_ID << 1) | (layer_id & 0x20);
+    ap_header[0] |= (AP_TYPE_ID << 1) | ((layer_id >> 5) & 0x01);
     ap_header[1] = ((layer_id & 0x1F) << 3) | (temporal_id & 0x07);
 
     gst_buffer_fill (outbuf, 0, &ap_header, sizeof ap_header);
