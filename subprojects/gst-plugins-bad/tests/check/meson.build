@@ -93,6 +93,7 @@ base_tests = [
   [['elements/vkcolorconvert.c'], not gstvulkan_dep.found(), [gstvulkan_dep]],
   [['elements/vkdownload.c'], not gstvulkan_dep.found(), [gstvulkan_dep]],
   [['elements/vkdeviceprovider.c'], not gstvulkan_dep.found(), [gstvulkan_dep]],
+  [['elements/vkimageidentity.c'], not gstvulkan_dep.found(), [gstvulkan_dep]],
   [['elements/vkupload.c'], not gstvulkan_dep.found(), [gstvulkan_dep]],
   [['elements/vkav1dec.c'], not gstvulkan_dep.found() or vulkan_conf.get('GST_VULKAN_HAVE_VIDEO_EXTENSIONS') != 1, [gstvulkan_dep]],
   [['elements/vkh264dec.c'], not gstvulkan_dep.found() or vulkan_conf.get('GST_VULKAN_HAVE_VIDEO_EXTENSIONS') != 1, [gstvulkan_dep]],
@@ -155,6 +156,13 @@ base_tests = [
   [['libs/cudamemory.c'], not gstcuda_dep.found(), [gstcuda_dep, gstcuda_stub_dep]],
   [['libs/d3d12device.cpp'], not gstd3d12_dep.found(), [gstd3d12_dep]],
 ]
+
+# Needs the SPIR-V shaders compiled for the vulkan plugin
+if gstvulkan_dep.found() and is_variable('vulkan_compiled_shader_sources') and vulkan_compiled_shader_sources.length() > 0
+  base_tests += [
+    [['libs/vkfullscreenquad.c'], false, [gstvulkan_dep], vulkan_compiled_shader_sources],
+  ]
+endif
 
 # Make sure our headers are C++ clean
 if add_languages('cpp', native: false, required: false)
