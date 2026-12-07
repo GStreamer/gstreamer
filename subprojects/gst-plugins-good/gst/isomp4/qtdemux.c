@@ -7071,7 +7071,8 @@ gst_qtdemux_push_buffer (GstQTDemux * qtdemux, QtDemuxStream * stream,
     num_start_padding_pcm_frames =
         qtdemux->gapless_audio_info.num_start_padding_pcm_frames;
 
-    audio_sample_offset = stream->sample_index * stream->stts_duration;
+    audio_sample_offset =
+        (guint64) stream->sample_index * stream->stts_duration;
     audio_sample_offset_end = audio_sample_offset + stream->stts_duration;
     start_of_trailing_padding = num_start_padding_pcm_frames +
         qtdemux->gapless_audio_info.num_valid_pcm_frames;
