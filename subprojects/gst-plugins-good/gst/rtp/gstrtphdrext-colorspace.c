@@ -346,7 +346,7 @@ gst_rtp_header_extension_colorspace_read (GstRTPHeaderExtension * ext,
   GstVideoChromaSite chroma_site;
   GstVideoMasteringDisplayInfo mdi;
   GstVideoContentLightLevel cll;
-  gboolean caps_update_needed;
+  gboolean caps_update_needed = FALSE;
   gboolean result;
 
   if (size != GST_RTP_HDREXT_COLORSPACE_SIZE &&
