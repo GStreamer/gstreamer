@@ -649,6 +649,8 @@ gst_image_sequence_src_create (GstPushSrc * src, GstBuffer ** buffer)
       GST_ELEMENT_ERROR (self, STREAM, TYPE_NOT_FOUND, (NULL),
           ("Could not determine image type."));
 
+      gst_buffer_unref (buf);
+      g_free (filename);
       return GST_FLOW_NOT_SUPPORTED;
     }
 
