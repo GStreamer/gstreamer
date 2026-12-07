@@ -814,18 +814,22 @@ gst_vulkan_sink_navigation_send_event (GstNavigation * navigation,
 {
   GstVulkanSink *vk_sink = GST_VULKAN_SINK (navigation);
   GstVideoRectangle display_rect;
+  GstVulkanSwapper *swapper;
   gboolean handled;
   gdouble x, y;
 
-  if (!vk_sink->swapper || !vk_sink->swapper->window) {
+  swapper = _ref_swapper (vk_sink);
+  if (!swapper || !swapper->window) {
+    gst_clear_object (&swapper);
     gst_event_unref (event);
     return;
   }
 
   event = gst_event_make_writable (event);
 
-  gst_vulkan_swapper_get_surface_rectangles (vk_sink->swapper, NULL, NULL,
+  gst_vulkan_swapper_get_surface_rectangles (swapper, NULL, NULL,
       &display_rect);
+  gst_clear_object (&swapper);
 
   /* Converting pointer coordinates to the non scaled geometry */
   if (display_rect.w != 0 && display_rect.h != 0
