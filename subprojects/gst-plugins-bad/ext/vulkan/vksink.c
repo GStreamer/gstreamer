@@ -42,6 +42,9 @@ GST_DEBUG_CATEGORY (gst_debug_vulkan_sink);
 #define GST_VULKAN_SINK_GET_CLASS(obj)  (G_TYPE_INSTANCE_GET_CLASS ((obj), G_TYPE_FROM_INSTANCE (obj), GstVulkanSinkClass))
 #define GST_VULKAN_SINK_CLASS(klass)    ((GstVulkanSinkClass *) klass)
 
+#define SINK_LOCK(obj)    g_mutex_lock (&GST_VULKAN_SINK (obj)->lock)
+#define SINK_UNLOCK(obj)  g_mutex_unlock (&GST_VULKAN_SINK (obj)->lock)
+
 typedef struct _GstVulkanSink GstVulkanSink;
 typedef struct _GstVulkanSinkClass GstVulkanSinkClass;
 
@@ -255,17 +258,31 @@ gst_vulkan_sink_init (GTypeInstance * instance, gpointer g_class)
   vk_sink->par_n = DEFAULT_PIXEL_ASPECT_RATIO_N;
   vk_sink->par_d = DEFAULT_PIXEL_ASPECT_RATIO_D;
 
-//  g_mutex_init (&vk_sink->drawing_lock);
+  g_mutex_init (&vk_sink->lock);
 }
 
 static void
 gst_vulkan_sink_finalize (GObject * object)
 {
-//  GstVulkanSink *vk_sink = GST_VULKAN_SINK (object);
-//  g_mutex_clear (&vk_sink->drawing_lock);
+  GstVulkanSink *vk_sink = GST_VULKAN_SINK (object);
 
-//  GST_DEBUG ("finalized");
+  g_mutex_clear (&vk_sink->lock);
+
   G_OBJECT_CLASS (parent_class)->finalize (object);
+}
+
+/* The swapper is created in READY->PAUSED and released again in the other
+ * direction, so grab a strong reference under the mutex here. */
+static GstVulkanSwapper *
+_ref_swapper (GstVulkanSink * vk_sink)
+{
+  GstVulkanSwapper *swapper;
+
+  SINK_LOCK (vk_sink);
+  swapper = vk_sink->swapper ? gst_object_ref (vk_sink->swapper) : NULL;
+  SINK_UNLOCK (vk_sink);
+
+  return swapper;
 }
 
 static void
@@ -324,6 +341,8 @@ gst_vulkan_sink_query (GstBaseSink * bsink, GstQuery * query)
   switch (GST_QUERY_TYPE (query)) {
     case GST_QUERY_CONTEXT:{
       GstVulkanQueue *queue = NULL;
+      GstVulkanSwapper *swapper;
+      gboolean handled = FALSE;
 
       if (gst_vulkan_requested_extensions_handle_context_query (GST_ELEMENT
               (vk_sink), query, GST_PAD_SRC, vk_sink->instance))
@@ -335,16 +354,17 @@ gst_vulkan_sink_query (GstBaseSink * bsink, GstQuery * query)
 
       /* The swapper only exists from READY_TO_PAUSED on, but upstream elements
        * can already query the queue during NULL_TO_READY. */
-      if (!vk_sink->swapper)
-        break;
+      swapper = _ref_swapper (vk_sink);
+      if (swapper) {
+        if (swapper->exec)
+          queue = gst_vulkan_operation_get_command_pool (swapper->exec)->queue;
 
-      if (vk_sink->swapper->exec)
-        queue =
-            gst_vulkan_operation_get_command_pool (vk_sink->swapper->
-            exec)->queue;
+        handled = gst_vulkan_queue_handle_context_query (GST_ELEMENT (vk_sink),
+            query, queue);
+        gst_object_unref (swapper);
+      }
 
-      if (gst_vulkan_queue_handle_context_query (GST_ELEMENT (vk_sink), query,
-              queue))
+      if (handled)
         return TRUE;
 
       break;
@@ -373,6 +393,8 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
   GstVulkanSink *vk_sink = GST_VULKAN_SINK (element);
   GstVulkanSinkClass *klass = GST_VULKAN_SINK_GET_CLASS (element);
   GstStateChangeReturn ret = GST_STATE_CHANGE_SUCCESS;
+  GstVulkanSwapper *swapper = NULL;
+  GstVulkanWindow *window = NULL;
   GError *error = NULL;
 
   GST_DEBUG ("changing state: %s => %s",
@@ -394,8 +416,8 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
       break;
     case GST_STATE_CHANGE_READY_TO_PAUSED:
       /* FIXME: this probably doesn't need to be so early in the setup process */
-      if (!(vk_sink->window =
-              gst_vulkan_display_create_window (vk_sink->display))) {
+      window = gst_vulkan_display_create_window (vk_sink->display);
+      if (!window) {
         GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
             ("Failed to create a window"), (NULL));
         return GST_STATE_CHANGE_FAILURE;
@@ -405,28 +427,27 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
         gst_video_overlay_prepare_window_handle (GST_VIDEO_OVERLAY (vk_sink));
 
       if (vk_sink->set_window_handle)
-        gst_vulkan_window_set_window_handle (vk_sink->window,
+        gst_vulkan_window_set_window_handle (window,
             vk_sink->set_window_handle);
 
-      if (!gst_vulkan_window_open (vk_sink->window, &error)) {
+      if (!gst_vulkan_window_open (window, &error)) {
         GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
             ("Failed to open window"), ("%s", error ? error->message : ""));
         g_clear_error (&error);
-        gst_clear_object (&vk_sink->window);
+        gst_object_unref (window);
         return GST_STATE_CHANGE_FAILURE;
       }
 
-      if (!(vk_sink->swapper =
-              gst_vulkan_swapper_new (vk_sink->device, vk_sink->window))) {
+      swapper = gst_vulkan_swapper_new (vk_sink->device, window);
+      if (!swapper) {
         GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
             ("Failed to create a swapper"), (NULL));
-        gst_clear_object (&vk_sink->window);
+        gst_object_unref (window);
         return GST_STATE_CHANGE_FAILURE;
       }
 
-      g_object_set (vk_sink->swapper, "force_aspect-ratio",
-          vk_sink->force_aspect_ratio, "pixel-aspect-ratio", vk_sink->par_n,
-          vk_sink->par_d, NULL);
+      g_object_set (swapper, "force_aspect-ratio", vk_sink->force_aspect_ratio,
+          "pixel-aspect-ratio", vk_sink->par_n, vk_sink->par_d, NULL);
 
       {
         GstVulkanQueue *queue = NULL;
@@ -434,25 +455,30 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
 
         gst_vulkan_queue_run_context_query (GST_ELEMENT (vk_sink), &queue);
         gboolean chosen =
-            gst_vulkan_swapper_choose_queue (vk_sink->swapper, queue, &error);
+            gst_vulkan_swapper_choose_queue (swapper, queue, &error);
         gst_clear_object (&queue);
         if (!chosen) {
           GST_ELEMENT_ERROR (vk_sink, RESOURCE, NOT_FOUND,
               ("Swapper failed to choose a compatible Vulkan Queue"),
               ("%s", error ? error->message : ""));
           g_clear_error (&error);
-          gst_clear_object (&vk_sink->swapper);
-          gst_clear_object (&vk_sink->window);
+          gst_object_unref (swapper);
+          gst_object_unref (window);
           return GST_STATE_CHANGE_FAILURE;
         }
       }
 
       vk_sink->key_sig_id =
-          g_signal_connect (vk_sink->window, "key-event",
+          g_signal_connect (window, "key-event",
           G_CALLBACK (gst_vulkan_sink_key_event_cb), vk_sink);
       vk_sink->mouse_sig_id =
-          g_signal_connect (vk_sink->window, "mouse-event",
+          g_signal_connect (window, "mouse-event",
           G_CALLBACK (gst_vulkan_sink_mouse_event_cb), vk_sink);
+
+      SINK_LOCK (vk_sink);
+      vk_sink->window = g_steal_pointer (&window);
+      vk_sink->swapper = g_steal_pointer (&swapper);
+      SINK_UNLOCK (vk_sink);
 
       break;
     case GST_STATE_CHANGE_PAUSED_TO_PLAYING:
@@ -469,22 +495,26 @@ gst_vulkan_sink_change_state (GstElement * element, GstStateChange transition)
     case GST_STATE_CHANGE_PLAYING_TO_PAUSED:
       break;
     case GST_STATE_CHANGE_PAUSED_TO_READY:
-      if (vk_sink->swapper)
-        gst_object_unref (vk_sink->swapper);
+      SINK_LOCK (vk_sink);
+      swapper = vk_sink->swapper;
       vk_sink->swapper = NULL;
-      if (vk_sink->window) {
-        gst_vulkan_window_close (vk_sink->window);
+      window = vk_sink->window;
+      vk_sink->window = NULL;
+      SINK_UNLOCK (vk_sink);
+
+      gst_clear_object (&swapper);
+      if (window) {
+        gst_vulkan_window_close (window);
 
         if (vk_sink->key_sig_id)
-          g_signal_handler_disconnect (vk_sink->window, vk_sink->key_sig_id);
+          g_signal_handler_disconnect (window, vk_sink->key_sig_id);
         vk_sink->key_sig_id = 0;
         if (vk_sink->mouse_sig_id)
-          g_signal_handler_disconnect (vk_sink->window, vk_sink->mouse_sig_id);
+          g_signal_handler_disconnect (window, vk_sink->mouse_sig_id);
         vk_sink->mouse_sig_id = 0;
 
-        gst_object_unref (vk_sink->window);
+        gst_object_unref (window);
       }
-      vk_sink->window = NULL;
       break;
     case GST_STATE_CHANGE_READY_TO_NULL:
       if (vk_sink->display)
@@ -531,11 +561,14 @@ gst_vulkan_sink_get_caps (GstBaseSink * bsink, GstCaps * filter)
   GstVulkanSink *vk_sink = GST_VULKAN_SINK (bsink);
   GstCaps *tmp = NULL;
   GstCaps *result = NULL;
+  GstVulkanSwapper *swapper;
   GError *error = NULL;
 
-  if (vk_sink->swapper) {
-    if (!(result =
-            gst_vulkan_swapper_get_supported_caps (vk_sink->swapper, &error))) {
+  swapper = _ref_swapper (vk_sink);
+  if (swapper) {
+    result = gst_vulkan_swapper_get_supported_caps (swapper, &error);
+    gst_object_unref (swapper);
+    if (!result) {
       GST_ELEMENT_ERROR (bsink, RESOURCE, NOT_FOUND, ("%s",
               error ? error->message : ""), (NULL));
       g_clear_error (&error);

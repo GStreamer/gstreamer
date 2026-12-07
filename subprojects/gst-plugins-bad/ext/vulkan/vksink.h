@@ -33,6 +33,9 @@ struct _GstVulkanSink
 {
   GstVideoSink video_sink;
 
+  /* protects window and swapper */
+  GMutex lock;
+
   GstVulkanInstance *instance;
   GstVulkanDevice *device;
 
