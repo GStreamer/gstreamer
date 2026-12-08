@@ -27,6 +27,7 @@
 #include "gstamfutils.h"
 #include "gstvkamfextensions.h"
 
+#include <core/Compute.h>
 #include <core/Version.h>
 #include <string.h>
 #include <mutex>
@@ -85,6 +86,8 @@ ensure_debug_category (void)
 /* Timeout for host waits on GPU sync objects shared with AMF, so a stuck
  * GPU makes us fail the frame's zero-copy path instead of hanging. */
 #define GST_AMF_VK_SYNC_WAIT_TIMEOUT_NS G_GUINT64_CONSTANT (1000000000)
+
+static void gst_amf_vk_sync_back_released (GstAmfVkPrivate * vk);
 
 /**
  * gst_amf_vk_attach_requested_extensions_context:
@@ -165,6 +168,7 @@ gst_amf_vk_private_init (GstAmfVkPrivate * vk)
   vk->instance = nullptr;
   vk->device = nullptr;
   vk->amf_device = nullptr;
+  vk->queue = nullptr;
   vk->use_timeline_semaphores = FALSE;
   vk->input_exec = nullptr;
 }
@@ -232,6 +236,68 @@ gst_amf_vk_prepare_zero_copy_device (GstAmfVkPrivate * vk,
   return TRUE;
 }
 
+struct GstAmfVkFindQueueData
+{
+  VkQueue handle;
+  GstVulkanQueue *queue;
+};
+
+static gboolean
+gst_amf_vk_match_queue (GstVulkanDevice * device, GstVulkanQueue * queue,
+    GstAmfVkFindQueueData * data)
+{
+  if (queue->queue != data->handle)
+    return TRUE;
+
+  data->queue = (GstVulkanQueue *) gst_object_ref (queue);
+  return FALSE;
+}
+
+/* Finds the GstVulkanQueue for the VkQueue AMF really submits to, since AMF
+ * may ignore AMF_CONTEXT_VULKAN_COMPUTE_QUEUE for an external device. A
+ * neighbour's queue object is preferred, so its submit lock is shared.
+ *
+ * Returns: (transfer full) (nullable): %NULL if AMF's queue isn't one
+ *     GStreamer opened, so nothing else submits to it */
+static GstVulkanQueue *
+gst_amf_vk_find_amf_queue (GstElement * element, GstVulkanDevice * device,
+    AMFContext * context)
+{
+  AMFComputePtr compute;
+  GstAmfVkFindQueueData data = { VK_NULL_HANDLE, nullptr };
+
+  context->GetCompute (AMF_MEMORY_VULKAN, &compute);
+  if (compute)
+    data.handle = (VkQueue) compute->GetNativeCommandQueue ();
+
+  if (!data.handle) {
+    GST_WARNING_OBJECT (element, "Couldn't get AMF's Vulkan queue, assuming "
+        "the requested compute queue");
+    return gst_vulkan_device_select_queue (device, VK_QUEUE_COMPUTE_BIT);
+  }
+
+  if (gst_vulkan_queue_run_context_query (element, &data.queue)) {
+    if (data.queue->device == device && data.queue->queue == data.handle) {
+      GST_DEBUG_OBJECT (element, "Sharing AMF's queue with peer elements");
+      return data.queue;
+    }
+    gst_clear_object (&data.queue);
+  }
+
+  gst_vulkan_device_foreach_queue (device,
+      (GstVulkanDeviceForEachQueueFunc) gst_amf_vk_match_queue, &data);
+
+  if (data.queue) {
+    GST_DEBUG_OBJECT (element, "AMF uses queue family %u index %u",
+        data.queue->family, data.queue->index);
+  } else {
+    GST_INFO_OBJECT (element, "AMF's queue %p is not opened by GStreamer",
+        data.handle);
+  }
+
+  return data.queue;
+}
+
 /* Gets the shared Vulkan instance and device and binds them to @context.
  * amf_device stays %NULL if zero-copy is unavailable.
  *
@@ -270,6 +336,10 @@ gst_amf_vk_open_context (GstAmfVkPrivate * vk, GstElement * element,
     return FALSE;
   }
 
+  /* Only a shared device can share a queue with AMF. */
+  if (vk->amf_device)
+    vk->queue = gst_amf_vk_find_amf_queue (element, vk->device, context);
+
   return TRUE;
 }
 
@@ -284,10 +354,49 @@ gst_amf_vk_open_context (GstAmfVkPrivate * vk, GstElement * element,
 void
 gst_amf_vk_private_clear (GstAmfVkPrivate * vk)
 {
+  /* AMF released all input surfaces in Terminate(). */
+  gst_amf_vk_sync_back_released (vk);
+
   gst_clear_object (&vk->input_exec);
+  gst_clear_object (&vk->queue);
   g_clear_pointer (&vk->amf_device, g_free);
   gst_clear_object (&vk->device);
   gst_clear_object (&vk->instance);
+}
+
+/**
+ * gst_amf_vk_lock:
+ * @vk: a #GstAmfVkPrivate
+ *
+ * Locks the queue shared with AMF for an AMF call that may submit to it.
+ * No-op if AMF runs on its own device. Not recursive: no GStreamer submit
+ * to that queue may happen until gst_amf_vk_unlock().
+ *
+ * Since: 1.30
+ */
+void
+gst_amf_vk_lock (GstAmfVkPrivate * vk)
+{
+  if (vk->queue)
+    gst_vulkan_queue_submit_lock (vk->queue);
+}
+
+/**
+ * gst_amf_vk_unlock:
+ * @vk: a #GstAmfVkPrivate
+ *
+ * Unlocks what gst_amf_vk_lock() locked, then syncs back input surfaces AMF
+ * released meanwhile.
+ *
+ * Since: 1.30
+ */
+void
+gst_amf_vk_unlock (GstAmfVkPrivate * vk)
+{
+  if (vk->queue)
+    gst_vulkan_queue_submit_unlock (vk->queue);
+
+  gst_amf_vk_sync_back_released (vk);
 }
 
 /**
@@ -336,6 +445,11 @@ gst_amf_vk_handle_context_query (GstElement * element, GstQuery * query,
   if (vk->instance && vk->device
       && gst_vulkan_handle_context_query (element, query, nullptr,
           vk->instance, vk->device))
+    return TRUE;
+
+  /* Lets peers submit through our queue object, sharing its submit lock with
+   * AMF calls. */
+  if (gst_vulkan_queue_handle_context_query (element, query, vk->queue))
     return TRUE;
 
   return FALSE;
@@ -561,14 +675,15 @@ gst_amf_vk_fill_surface_desc (GstVulkanImageMemory * vk_mem,
  * releases the surface. AMF reads them until then, which with HQ rate
  * control can be as late as Terminate().
  *
- * AMF updates the timeline value and layout in place. On release they are
+ * AMF updates the timeline value and layout in place. After release they are
  * copied back to the memory, so the next user waits for AMF and
- * transitions from the right layout. */
+ * transitions from the right layout. The buffer ref is dropped only after
+ * that, so the buffer can't be reused before. */
 class GstAmfVkInputSurfaceHolder:public AMFSurfaceObserver
 {
 public:
-  explicit GstAmfVkInputSurfaceHolder (GstBuffer * buffer)
-  :m_buffer (gst_buffer_ref (buffer))
+  explicit GstAmfVkInputSurfaceHolder (GstAmfVkPrivate * vk, GstBuffer * buffer)
+  :m_vk (vk), m_buffer (gst_buffer_ref (buffer))
   {
     memset (&desc, 0, sizeof (desc));
     memset (&timeline, 0, sizeof (timeline));
@@ -580,12 +695,15 @@ public:
     gst_buffer_unref (m_buffer);
   }
 
+  /* May run with the queue submit lock held, or on an AMF thread that
+   * thread waits for, so no memory locks here. Only queue for
+   * gst_amf_vk_sync_back_released(). */
   void AMF_STD_CALL OnSurfaceDataRelease (AMFSurface * surface) override
   {
-    GST_LOG ("input surface %p released, freeing descriptor %p", surface,
-        &desc);
-    SyncBack ();
-    delete this;
+    GST_LOG ("input surface %p released, deferring sync-back of descriptor %p",
+        surface, &desc);
+    std::lock_guard < std::mutex > lk (m_vk->released_lock);
+    m_vk->released.push_back (this);
   }
   /* *INDENT-ON* */
 
@@ -596,10 +714,7 @@ public:
     m_submitted_layout = (VkImageLayout) desc.eCurrentLayout;
   }
 
-  AMFVulkanSurface desc;
-  AMFVulkanTimeline timeline;
-
-private:
+  /* Must not be called with the queue submit lock held. */
   void SyncBack ()
   {
     GstVulkanImageMemory *vk_mem =
@@ -643,10 +758,35 @@ private:
     }
   }
 
+  AMFVulkanSurface desc;
+  AMFVulkanTimeline timeline;
+
+private:
+  GstAmfVkPrivate * m_vk;
   GstBuffer *m_buffer;
   guint64 m_submitted_count = 0;
   VkImageLayout m_submitted_layout = VK_IMAGE_LAYOUT_UNDEFINED;
 };
+
+/* *INDENT-OFF* */
+/* Syncs back and frees the input surfaces AMF released. The list is taken
+ * first, so no memory lock is taken under released_lock. */
+static void
+gst_amf_vk_sync_back_released (GstAmfVkPrivate * vk)
+{
+  std::vector < GstAmfVkInputSurfaceHolder * >released;
+
+  {
+    std::lock_guard < std::mutex > lk (vk->released_lock);
+    released.swap (vk->released);
+  }
+
+  for (auto holder:released) {
+    holder->SyncBack ();
+    delete holder;
+  }
+}
+/* *INDENT-ON* */
 
 /**
  * gst_amf_vk_create_surface:
@@ -681,7 +821,7 @@ gst_amf_vk_create_surface (GstElement * element, AMFContext * context,
   }
 
   vk_mem = (GstVulkanImageMemory *) mem;
-  holder = new GstAmfVkInputSurfaceHolder (buffer);
+  holder = new GstAmfVkInputSurfaceHolder (vk, buffer);
   desc = &holder->desc;
   gst_amf_vk_fill_surface_desc (vk_mem, desc);
 
@@ -824,10 +964,11 @@ gst_amf_vk_get_valid_surface_desc (AMFSurface * surface)
   return amf_vk;
 }
 
-/* Creates *exec on a compute queue of @device if not created yet. */
+/* Creates *exec if not created yet, on AMF's queue so our submits and AMF
+ * calls take the same submit lock, else on a compute queue of @vk->device. */
 static gboolean
 gst_amf_vk_ensure_compute_operation (GstElement * element,
-    GstVulkanDevice * device, GstVulkanOperation ** exec)
+    GstAmfVkPrivate * vk, GstVulkanOperation ** exec)
 {
   GstVulkanQueue *queue;
   GstVulkanCommandPool *pool;
@@ -836,7 +977,10 @@ gst_amf_vk_ensure_compute_operation (GstElement * element,
   if (*exec)
     return TRUE;
 
-  queue = gst_vulkan_device_select_queue (device, VK_QUEUE_COMPUTE_BIT);
+  if (vk->queue)
+    queue = (GstVulkanQueue *) gst_object_ref (vk->queue);
+  else
+    queue = gst_vulkan_device_select_queue (vk->device, VK_QUEUE_COMPUTE_BIT);
   if (!queue)
     return FALSE;
 
@@ -912,7 +1056,7 @@ gst_amf_vk_add_amf_image_barrier (GstVulkanOperation * exec,
 /**
  * gst_amf_vk_copy_surface_to_buffer:
  * @element: a #GstElement
- * @device: a #GstVulkanDevice
+ * @vk: a #GstAmfVkPrivate
  * @exec: (inout): a #GstVulkanOperation, created on first use
  * @surface: the AMF output surface
  * @outbuf: the #GstBuffer to copy @surface into
@@ -928,10 +1072,12 @@ gst_amf_vk_add_amf_image_barrier (GstVulkanOperation * exec,
  */
 gboolean
 gst_amf_vk_copy_surface_to_buffer (GstElement * element,
-    GstVulkanDevice * device, GstVulkanOperation ** exec, AMFSurface * surface,
+    GstAmfVkPrivate * vk, GstVulkanOperation ** exec, AMFSurface * surface,
     GstBuffer * outbuf, const GstVideoInfo * out_info)
 {
+  GstVulkanDevice *device = vk->device;
   GError *error = NULL;
+  AMF_RESULT result;
   GstMemory *mem;
   GstVulkanImageMemory *dst_img;
   AMFVulkanSurface *amf_vk;
@@ -957,11 +1103,16 @@ gst_amf_vk_copy_surface_to_buffer (GstElement * element,
     return FALSE;
   }
 
-  if (surface->GetMemoryType () != AMF_MEMORY_VULKAN
-      && surface->Convert (AMF_MEMORY_VULKAN) != AMF_OK) {
-    GST_WARNING_OBJECT (element,
-        "AMF surface Convert(VULKAN) failed; host copy");
-    return FALSE;
+  if (surface->GetMemoryType () != AMF_MEMORY_VULKAN) {
+    gst_amf_vk_lock (vk);
+    result = surface->Convert (AMF_MEMORY_VULKAN);
+    gst_amf_vk_unlock (vk);
+
+    if (result != AMF_OK) {
+      GST_WARNING_OBJECT (element,
+          "AMF surface Convert(VULKAN) failed; host copy");
+      return FALSE;
+    }
   }
 
   amf_vk = gst_amf_vk_get_valid_surface_desc (surface);
@@ -1003,7 +1154,7 @@ gst_amf_vk_copy_surface_to_buffer (GstElement * element,
 
   n_planes = GST_VIDEO_INFO_N_PLANES (out_info);
 
-  if (!gst_amf_vk_ensure_compute_operation (element, device, exec)) {
+  if (!gst_amf_vk_ensure_compute_operation (element, vk, exec)) {
     GST_WARNING_OBJECT (element,
         "Failed to set up the output copy operation; host copy");
     return FALSE;
@@ -1179,9 +1330,11 @@ gst_amf_vk_create_surface_via_gpu_copy (GstElement * element,
       return AMF_INVALID_ARG;
   }
 
+  gst_amf_vk_lock (vk);
   result = context->AllocSurface (AMF_MEMORY_VULKAN, amf_fmt,
       GST_VIDEO_INFO_WIDTH (in_info), GST_VIDEO_INFO_HEIGHT (in_info),
       &amf_surface);
+  gst_amf_vk_unlock (vk);
   if (result != AMF_OK) {
     GST_WARNING_OBJECT (element, "AllocSurface failed, result %"
         GST_AMF_RESULT_FORMAT, GST_AMF_RESULT_ARGS (result));
@@ -1197,8 +1350,7 @@ gst_amf_vk_create_surface_via_gpu_copy (GstElement * element,
   /* UNDEFINED is fine here, every pixel gets overwritten. */
   dst_old_layout = (VkImageLayout) amf_vk->eCurrentLayout;
 
-  if (!gst_amf_vk_ensure_compute_operation (element, vk->device,
-          &vk->input_exec)) {
+  if (!gst_amf_vk_ensure_compute_operation (element, vk, &vk->input_exec)) {
     GST_WARNING_OBJECT (element, "Failed to set up the input copy operation");
     return AMF_FAIL;
   }

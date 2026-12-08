@@ -630,7 +630,9 @@ gst_amf_encoder_reset (GstAmfEncoder * self)
   }
 
   if (priv->comp) {
+    gst_amf_encoder_lock (self);
     priv->comp->Terminate ();
+    gst_amf_encoder_unlock (self);
     priv->comp->Release ();
     priv->comp = nullptr;
   }
@@ -737,7 +739,9 @@ gst_amf_encoder_query_output (GstAmfEncoder * self, AMFBuffer ** buffer)
   AMFDataPtr data;
   AMFBufferPtr buf;
 
+  gst_amf_encoder_lock (self);
   result = priv->comp->QueryOutput (&data);
+  gst_amf_encoder_unlock (self);
   if (result != AMF_OK)
     return result;
 
@@ -805,7 +809,9 @@ gst_amf_encoder_drain (GstAmfEncoder * self, gboolean flushing)
   if (flushing)
     goto done;
 
+  gst_amf_encoder_lock (self);
   result = priv->comp->Drain ();
+  gst_amf_encoder_unlock (self);
   if (result != AMF_OK) {
     GST_WARNING_OBJECT (self, "Drain returned %" GST_AMF_RESULT_FORMAT,
         GST_AMF_RESULT_ARGS (result));
@@ -851,7 +857,9 @@ gst_amf_encoder_close (GstVideoEncoder * encoder)
 #endif
 
   if (priv->context) {
+    gst_amf_encoder_lock (self);
     priv->context->Terminate ();
+    gst_amf_encoder_unlock (self);
     priv->context->Release ();
     priv->context = nullptr;
   }
@@ -1014,7 +1022,9 @@ gst_amf_encoder_submit_input (GstAmfEncoder * self, GstVideoCodecFrame * frame,
   GstFlowReturn ret = GST_FLOW_OK;
 
   do {
+    gst_amf_encoder_lock (self);
     result = priv->comp->SubmitInput (surface);
+    gst_amf_encoder_unlock (self);
     if (result == AMF_OK || result == AMF_NEED_MORE_INPUT) {
       GST_TRACE_OBJECT (self, "SubmitInput returned %" GST_AMF_RESULT_FORMAT,
           GST_AMF_RESULT_ARGS (result));
@@ -1458,6 +1468,54 @@ gst_amf_encoder_get_configured_api (GstAmfEncoder * encoder)
   g_return_val_if_fail (GST_IS_AMF_ENCODER (encoder), GST_AMF_DEFAULT_API);
 
   return encoder->priv->api.configured;
+}
+
+/* Serializes an AMF call that may submit GPU work against GStreamer's
+ * submits on the same queue/context. D3D11: the immediate context. Vulkan:
+ * the compute queue shared with AMF, not recursive, so no GStreamer submit to
+ * it may happen until unlock. D3D12: no-op, AMF has its own command queue. */
+void
+gst_amf_encoder_lock (GstAmfEncoder * encoder)
+{
+  GstAmfEncoderPrivate *priv = encoder->priv;
+
+  switch (priv->api.active) {
+#ifdef G_OS_WIN32
+    case GST_AMF_API_D3D11:
+      if (priv->d3d.d3d11_device)
+        gst_d3d11_device_lock (priv->d3d.d3d11_device);
+      break;
+#endif
+#ifdef HAVE_GST_VULKAN
+    case GST_AMF_API_VULKAN:
+      gst_amf_vk_lock (&priv->vk);
+      break;
+#endif
+    default:
+      break;
+  }
+}
+
+void
+gst_amf_encoder_unlock (GstAmfEncoder * encoder)
+{
+  GstAmfEncoderPrivate *priv = encoder->priv;
+
+  switch (priv->api.active) {
+#ifdef G_OS_WIN32
+    case GST_AMF_API_D3D11:
+      if (priv->d3d.d3d11_device)
+        gst_d3d11_device_unlock (priv->d3d.d3d11_device);
+      break;
+#endif
+#ifdef HAVE_GST_VULKAN
+    case GST_AMF_API_VULKAN:
+      gst_amf_vk_unlock (&priv->vk);
+      break;
+#endif
+    default:
+      break;
+  }
 }
 
 AMF_RESULT

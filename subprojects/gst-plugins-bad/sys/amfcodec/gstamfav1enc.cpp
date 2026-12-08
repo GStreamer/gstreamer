@@ -1571,7 +1571,9 @@ gst_amf_av1_enc_set_format (GstAmfEncoder * encoder,
     }
   }
 
+  gst_amf_encoder_lock (encoder);
   result = comp->Init (surface_format, info->width, info->height);
+  gst_amf_encoder_unlock (encoder);
   if (result != AMF_OK) {
     GST_ERROR_OBJECT (self, "Failed to init component, result %"
         GST_AMF_RESULT_FORMAT, GST_AMF_RESULT_ARGS (result));

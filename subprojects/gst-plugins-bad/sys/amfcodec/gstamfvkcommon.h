@@ -29,9 +29,13 @@
 #include <core/VulkanAMF.h>
 #include <components/Component.h>
 #include "gstamfutils.h"
+#include <mutex>
+#include <vector>
 
 #ifdef __cplusplus
 using namespace amf;
+
+class GstAmfVkInputSurfaceHolder;
 #endif
 
 G_BEGIN_DECLS
@@ -64,6 +68,8 @@ typedef struct _GstAmfVkPrivate
   GstVulkanInstance *instance;
   GstVulkanDevice *device;
   AMFVulkanDevice *amf_device;
+  /* Queue AMF submits to, shared with GStreamer. Set with amf_device. */
+  GstVulkanQueue *queue;
 
   /* AMF accepted AMF_CONTEXT_VULKAN_USE_TIMELINE_SEMAPHORES, so we pass it our
    * timeline semaphores instead of waiting on the host. */
@@ -71,6 +77,12 @@ typedef struct _GstAmfVkPrivate
 
   /* Used by gst_amf_vk_create_surface_via_gpu_copy(). */
   GstVulkanOperation *input_exec;
+
+  /* Input surfaces AMF released, synced back in gst_amf_vk_unlock(). AMF may
+   * release them while the queue submit lock is held, where taking memory
+   * locks would invert the lock order. released_lock is taken last. */
+  std::mutex released_lock;
+  std::vector < GstAmfVkInputSurfaceHolder * >released;
 } GstAmfVkPrivate;
 
 void gst_amf_vk_attach_requested_extensions_context (GstElement * element);
@@ -81,6 +93,10 @@ gboolean gst_amf_vk_open_context (GstAmfVkPrivate * vk, GstElement * element,
     AMFContext * context);
 
 void gst_amf_vk_private_clear (GstAmfVkPrivate * vk);
+
+void gst_amf_vk_lock (GstAmfVkPrivate * vk);
+
+void gst_amf_vk_unlock (GstAmfVkPrivate * vk);
 
 void gst_amf_vk_set_context (GstElement * element, GstContext * context,
     GstAmfVkPrivate * vk);
@@ -109,7 +125,7 @@ GstBufferPool *gst_amf_vk_new_pool (GstVulkanDevice * device, GstCaps * caps,
     const GstVideoInfo * info);
 
 gboolean gst_amf_vk_copy_surface_to_buffer (GstElement * element,
-    GstVulkanDevice * device, GstVulkanOperation ** exec,
+    GstAmfVkPrivate * vk, GstVulkanOperation ** exec,
     AMFSurface * surface, GstBuffer * outbuf, const GstVideoInfo * out_info);
 
 gboolean gst_amf_vk_wrap_output_buffer (GstElement * element,

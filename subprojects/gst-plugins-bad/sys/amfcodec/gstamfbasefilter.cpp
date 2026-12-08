@@ -707,6 +707,54 @@ gst_amf_base_filter_get_configured_api (GstAmfBaseFilter * filter)
   return filter->priv->api.configured;
 }
 
+/* Serializes an AMF call that may submit GPU work against GStreamer's
+ * submits on the same queue/context. D3D11: the immediate context. Vulkan:
+ * the compute queue shared with AMF, not recursive, so no GStreamer submit to
+ * it may happen until unlock. D3D12: no-op, AMF has its own command queue. */
+void
+gst_amf_base_filter_lock (GstAmfBaseFilter * filter)
+{
+  GstAmfBaseFilterPrivate *priv = filter->priv;
+
+  switch (priv->api.active) {
+#ifdef G_OS_WIN32
+    case GST_AMF_API_D3D11:
+      if (priv->d3d.d3d11_device)
+        gst_d3d11_device_lock (priv->d3d.d3d11_device);
+      break;
+#endif
+#ifdef HAVE_GST_VULKAN
+    case GST_AMF_API_VULKAN:
+      gst_amf_vk_lock (&priv->vk);
+      break;
+#endif
+    default:
+      break;
+  }
+}
+
+void
+gst_amf_base_filter_unlock (GstAmfBaseFilter * filter)
+{
+  GstAmfBaseFilterPrivate *priv = filter->priv;
+
+  switch (priv->api.active) {
+#ifdef G_OS_WIN32
+    case GST_AMF_API_D3D11:
+      if (priv->d3d.d3d11_device)
+        gst_d3d11_device_unlock (priv->d3d.d3d11_device);
+      break;
+#endif
+#ifdef HAVE_GST_VULKAN
+    case GST_AMF_API_VULKAN:
+      gst_amf_vk_unlock (&priv->vk);
+      break;
+#endif
+    default:
+      break;
+  }
+}
+
 static void
 gst_amf_base_filter_set_context (GstElement * element, GstContext * context)
 {
@@ -793,7 +841,9 @@ gst_amf_base_filter_close_context (GstAmfBaseFilter * self)
 #endif
 
   if (priv->context) {
+    gst_amf_base_filter_lock (self);
     priv->context->Terminate ();
+    gst_amf_base_filter_unlock (self);
     priv->context->Release ();
     priv->context = nullptr;
   }
@@ -824,7 +874,9 @@ gst_amf_base_filter_close_component (GstAmfBaseFilter * self)
 
   if (priv->component) {
     priv->component->SetOutputDataAllocatorCB (nullptr);
+    gst_amf_base_filter_lock (self);
     priv->component->Terminate ();
+    gst_amf_base_filter_unlock (self);
     priv->component->Release ();
     priv->component = nullptr;
   }
@@ -881,8 +933,10 @@ gst_amf_base_filter_open_component (GstAmfBaseFilter * self)
     return FALSE;
   }
 
+  gst_amf_base_filter_lock (self);
   result = comp->Init (in_amf_fmt, GST_VIDEO_INFO_WIDTH (&self->in_info),
       GST_VIDEO_INFO_HEIGHT (&self->in_info));
+  gst_amf_base_filter_unlock (self);
   if (result != AMF_OK) {
     GST_ERROR_OBJECT (self, "AMF component Init() failed, result %"
         GST_AMF_RESULT_FORMAT, GST_AMF_RESULT_ARGS (result));
@@ -1580,6 +1634,7 @@ gst_amf_base_filter_copy_amf_to_d3d11 (GstAmfBaseFilter * self,
   ID3D11DeviceContext *ctx;
   amf_size num_planes;
   guint n_mem;
+  AMF_RESULT result;
 
   dst_mem = gst_buffer_peek_memory (outbuf, 0);
   if (!gst_is_d3d11_memory (dst_mem))
@@ -1591,7 +1646,10 @@ gst_amf_base_filter_copy_amf_to_d3d11 (GstAmfBaseFilter * self,
   /* Ensure the AMF surface is accessible via DX11. */
   if (surface->GetMemoryType () != AMF_MEMORY_DX11) {
     GST_WARNING_OBJECT (self, "AMF surface is not DX11");
-    if (surface->Convert (AMF_MEMORY_DX11) != AMF_OK) {
+    gst_amf_base_filter_lock (self);
+    result = surface->Convert (AMF_MEMORY_DX11);
+    gst_amf_base_filter_unlock (self);
+    if (result != AMF_OK) {
       GST_WARNING_OBJECT (self, "AMF surface Convert(DX11) failed");
       return FALSE;
     }
@@ -1719,7 +1777,9 @@ gst_amf_base_filter_query_output (GstAmfBaseFilter * self,
   /* AMF VPP-style components are 1-in/1-out.  QueryOutput may return
    * AMF_REPEAT while GPU conversion is still in flight. */
   for (int retries = 0; retries < 100; retries++) {
+    gst_amf_base_filter_lock (self);
     result = priv->component->QueryOutput (&out_data);
+    gst_amf_base_filter_unlock (self);
     if (result == AMF_OK)
       return AMF_OK;
     if (result != AMF_REPEAT)
@@ -1861,7 +1921,9 @@ gst_amf_base_filter_transform (GstBaseTransform * trans, GstBuffer * inbuf,
   in_surface->SetCrop (0, 0, GST_VIDEO_INFO_WIDTH (&self->in_info),
       GST_VIDEO_INFO_HEIGHT (&self->in_info));
 
+  gst_amf_base_filter_lock (self);
   result = priv->component->SubmitInput (in_surface);
+  gst_amf_base_filter_unlock (self);
   if (result != AMF_OK && result != AMF_NEED_MORE_INPUT) {
     GST_ERROR_OBJECT (self, "SubmitInput failed, result %"
         GST_AMF_RESULT_FORMAT, GST_AMF_RESULT_ARGS (result));
@@ -1962,13 +2024,14 @@ gst_amf_base_filter_transform (GstBaseTransform * trans, GstBuffer * inbuf,
    * Vulkan image on our device. */
   if (priv->api.active == GST_AMF_API_VULKAN && priv->vk.amf_device
       && gst_amf_vk_copy_surface_to_buffer (GST_ELEMENT (self),
-          priv->vk.device, &priv->vk_exec, out_surface, outbuf,
-          &self->out_info))
+          &priv->vk, &priv->vk_exec, out_surface, outbuf, &self->out_info))
     return GST_FLOW_OK;
 #endif
 
   GST_LOG_OBJECT (self, "Host-copy output fallback");
+  gst_amf_base_filter_lock (self);
   result = out_surface->Convert (AMF_MEMORY_HOST);
+  gst_amf_base_filter_unlock (self);
   if (result != AMF_OK) {
     GST_ERROR_OBJECT (self,
         "Failed to bring AMF output to host memory, result %"

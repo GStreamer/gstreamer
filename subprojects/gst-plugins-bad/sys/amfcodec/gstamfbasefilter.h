@@ -123,6 +123,10 @@ GstAmfApi gst_amf_base_filter_get_api (GstAmfBaseFilter * filter);
 
 GstAmfApi gst_amf_base_filter_get_configured_api (GstAmfBaseFilter * filter);
 
+void gst_amf_base_filter_lock (GstAmfBaseFilter * filter);
+
+void gst_amf_base_filter_unlock (GstAmfBaseFilter * filter);
+
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(GstAmfBaseFilter, gst_object_unref)
 
 G_END_DECLS

@@ -119,6 +119,10 @@ GstAmfApi gst_amf_encoder_get_api (GstAmfEncoder * encoder);
 
 GstAmfApi gst_amf_encoder_get_configured_api (GstAmfEncoder * encoder);
 
+void gst_amf_encoder_lock (GstAmfEncoder * encoder);
+
+void gst_amf_encoder_unlock (GstAmfEncoder * encoder);
+
 AMF_RESULT gst_amf_encoder_set_pre_analysis_options (GstAmfEncoder * self,
                                                      amf::AMFComponent * comp,
                                                      const GstAmfEncoderPreAnalysis * pa,
