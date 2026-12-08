@@ -28,8 +28,19 @@ import sys
 
 import gi
 gi.require_version("Gst", "1.0")
-from gi.repository import Gst
+from gi.repository import Gst, GObject
 Gst.init(None)
+
+
+def _new_custom_gvalue(testcase, gtype, sample):
+    val = GObject.Value(gtype)
+    try:
+        val.set_value(sample)
+    except TypeError as exc:
+        if "Unknown value type" in str(exc):
+            testcase.skipTest("GObject.Value.set_value() lacks custom GType support")
+        raise
+    return val
 
 
 def _check_int_range_converter(testcase, range_cls, min_val, max_val):
@@ -242,6 +253,7 @@ class TestFraction(TestCase):
         st = Gst.Structure.new_empty("test")
         st["f"] = Gst.Fraction(1, 2)
         st["fr"] = Gst.FractionRange(Gst.Fraction(1, 30), Gst.Fraction(1, 2))
+        st["bm"] = Gst.Bitmask(1)
 
         st["fr"]
         gc.collect()
@@ -276,7 +288,7 @@ class TestFraction(TestCase):
         orig_overrides = gst_dict["_overrides_module"]
         try:
             del gst_dict["_overrides_module"]
-            for key in ("f", "fr"):
+            for key in ("f", "fr", "bm"):
                 with self.assertRaises(KeyError):
                     _ = st[key]
         finally:
@@ -649,6 +661,61 @@ class TestBitmask(TestCase):
             self.assertEqual(str(r), '0x20')
         else:
             self.assertEqual(str(r), '0x20L')
+
+    def test64BitAndValidationAndRefcounts(self):
+        Gst.init(None)
+
+        st = Gst.Structure.new_empty("test")
+        for mask, expected in (
+            (0, 0),
+            (1 << 31, 1 << 31),
+            (1 << 63, 1 << 63),
+            ((1 << 64) - 1, (1 << 64) - 1),
+            (-1, (1 << 64) - 1),
+            (-2 ** 63, 1 << 63),
+        ):
+            st["bm"] = Gst.Bitmask(mask)
+            self.assertEqual(st["bm"].v, expected)
+
+        for hex_str, expected in (
+            ("0x8000000000000000", 1 << 63),
+            ("0xffffffffffffffff", (1 << 64) - 1),
+        ):
+            parsed = Gst.Structure.from_string(f"test, bm=(bitmask){hex_str}")[0]
+            self.assertEqual(parsed["bm"].v, expected)
+
+        bm = Gst.Bitmask(1 << 40)
+        st["bm"] = bm
+        gc.collect()
+        v_rc = sys.getrefcount(bm.v)
+        for _ in range(20):
+            st["bm"] = bm
+        gc.collect()
+        self.assertEqual(sys.getrefcount(bm.v), v_rc)
+
+        for bad_val in (-2 ** 63 - 1, 1 << 64):
+            bad_bm = Gst.Bitmask(bad_val)
+            v_rc = sys.getrefcount(bad_bm.v)
+            with self.assertRaises(OverflowError):
+                st["bm"] = bad_bm
+            self.assertEqual(sys.getrefcount(bad_bm.v), v_rc)
+
+        bad_bm = Gst.Bitmask(1)
+        bad_bm.v = "bad"
+        v_rc = sys.getrefcount(bad_bm.v)
+        with self.assertRaises(TypeError):
+            st["bm"] = bad_bm
+        self.assertEqual(sys.getrefcount(bad_bm.v), v_rc)
+
+        del bad_bm.v
+        with self.assertRaises(AttributeError):
+            st["bm"] = bad_bm
+
+    def testGValueMissingAttribute(self):
+        Gst.init(None)
+        val = _new_custom_gvalue(self, Gst.Bitmask.__gtype__, Gst.Bitmask(1))
+        with self.assertRaises(AttributeError):
+            val.set_value(1)
 
 
 class TestFloat(TestCase):

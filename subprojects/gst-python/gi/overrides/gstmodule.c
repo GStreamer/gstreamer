@@ -591,8 +591,11 @@ gi_gst_bitmask_from_value (const GValue * value)
   PyObject *val, *bitmask_type;
 
   bitmask_type = gi_gst_get_type ("Bitmask");
-  val = PyObject_CallFunction (bitmask_type, "L",
-      gst_value_get_bitmask (value));
+  if (bitmask_type == NULL)
+    return NULL;
+
+  val = PyObject_CallFunction (bitmask_type, "K",
+      (unsigned long long) gst_value_get_bitmask (value));
   Py_DECREF (bitmask_type);
 
   return val;
@@ -601,17 +604,36 @@ gi_gst_bitmask_from_value (const GValue * value)
 static int
 gi_gst_bitmask_to_value (GValue * value, PyObject * object)
 {
-  PyObject *v = PyObject_GetAttrString (object, "v");
-  if (v == NULL)
-    goto fail;
+  PyObject *v;
+  unsigned long long bitmask;
 
-  gst_value_set_bitmask (value, PyLong_AsLong (v));
+  G_STATIC_ASSERT (sizeof (unsigned long long) == sizeof (guint64));
+
+  v = PyObject_GetAttrString (object, "v");
+  if (v == NULL)
+    return -1;
+
+  bitmask = PyLong_AsUnsignedLongLong (v);
+  if (bitmask == (unsigned long long) -1 && PyErr_Occurred ()) {
+    long long signed_bitmask;
+
+    if (!PyErr_ExceptionMatches (PyExc_OverflowError)) {
+      Py_DECREF (v);
+      return -1;
+    }
+    PyErr_Clear ();
+    signed_bitmask = PyLong_AsLongLong (v);
+    if (signed_bitmask == -1 && PyErr_Occurred ()) {
+      Py_DECREF (v);
+      return -1;
+    }
+    bitmask = (unsigned long long) signed_bitmask;
+  }
+  Py_DECREF (v);
+
+  gst_value_set_bitmask (value, bitmask);
 
   return 0;
-
-fail:
-  PyErr_SetString (PyExc_KeyError, "Object is not compatible with Gst.Bitmask");
-  return -1;
 }
 
 static PyObject *
