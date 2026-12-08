@@ -229,13 +229,19 @@ pam_acolorhashtoacolorhist (const struct acolorhash_table *acht,
   double total_weight;
   unsigned int i, j, k;
 
-  if (!hist || !acht)
+  if (!hist)
     return NULL;
+  if (!acht) {
+    free (hist);
+    return NULL;
+  }
   *hist = (histogram) {
   .achv = malloc (acht->colors * sizeof (hist->achv[0])),.size =
         acht->colors,.free = free,.ignorebits = acht->ignorebits,};
-  if (!hist->achv)
+  if (!hist->achv) {
+    free (hist);
     return NULL;
+  }
 
   to_f_set_gamma (gamma_lut, gamma);
 
