@@ -1064,6 +1064,8 @@ block_score_for_row_32detect (GstFieldAnalysis * filter,
       GST_VIDEO_FRAME_WIDTH (&(*history)[0].frame) -
       (GST_VIDEO_FRAME_WIDTH (&(*history)[0].frame) % block_width);
 
+  memset (block_scores, 0, sizeof (*block_scores) * (width / block_width));
+
   fjm2 = base_fj - stridex2;
   fjm1 = base_fjp1 - stridex2;
   fj = base_fj;
@@ -1098,9 +1100,10 @@ block_score_for_row_32detect (GstFieldAnalysis * filter,
         comb_mask[i] = FALSE;
       }
 
-      if (i == 1 && comb_mask[i - 1] && comb_mask[i]) {
+      if (i == 1) {
         /* left edge */
-        block_scores[res_idx]++;
+        if (comb_mask[i - 1] && comb_mask[i])
+          block_scores[res_idx]++;
       } else if (i == width - 1) {
         /* right edge */
         if (comb_mask[i - 2] && comb_mask[i - 1] && comb_mask[i])
@@ -1124,8 +1127,6 @@ block_score_for_row_32detect (GstFieldAnalysis * filter,
       block_score = block_scores[i];
   }
 
-  g_free (block_scores);
-  g_free (comb_mask);
   return block_score;
 }
 
@@ -1151,6 +1152,8 @@ block_score_for_row_iscombed (GstFieldAnalysis * filter,
   const gint width =
       GST_VIDEO_FRAME_WIDTH (&(*history)[0].frame) -
       (GST_VIDEO_FRAME_WIDTH (&(*history)[0].frame) % block_width);
+
+  memset (block_scores, 0, sizeof (*block_scores) * (width / block_width));
 
   fjm1 = base_fjp1 - stridex2;
   fj = base_fj;
@@ -1187,9 +1190,10 @@ block_score_for_row_iscombed (GstFieldAnalysis * filter,
         comb_mask[i] = FALSE;
       }
 
-      if (i == 1 && comb_mask[i - 1] && comb_mask[i]) {
+      if (i == 1) {
         /* left edge */
-        block_scores[res_idx]++;
+        if (comb_mask[i - 1] && comb_mask[i])
+          block_scores[res_idx]++;
       } else if (i == width - 1) {
         /* right edge */
         if (comb_mask[i - 2] && comb_mask[i - 1] && comb_mask[i])
@@ -1212,8 +1216,6 @@ block_score_for_row_iscombed (GstFieldAnalysis * filter,
       block_score = block_scores[i];
   }
 
-  g_free (block_scores);
-  g_free (comb_mask);
   return block_score;
 }
 
@@ -1240,6 +1242,7 @@ block_score_for_row_5_tap (GstFieldAnalysis * filter,
       GST_VIDEO_FRAME_WIDTH (&(*history)[0].frame) -
       (GST_VIDEO_FRAME_WIDTH (&(*history)[0].frame) % block_width);
 
+  memset (block_scores, 0, sizeof (*block_scores) * (width / block_width));
 
   fjm2 = base_fj - stridex2;
   fjm1 = base_fjp1 - stridex2;
@@ -1296,9 +1299,10 @@ block_score_for_row_5_tap (GstFieldAnalysis * filter,
         comb_mask[i] = FALSE;
       }
 
-      if (i == 1 && comb_mask[i - 1] && comb_mask[i]) {
+      if (i == 1) {
         /* left edge */
-        block_scores[res_idx]++;
+        if (comb_mask[i - 1] && comb_mask[i])
+          block_scores[res_idx]++;
       } else if (i == width - 1) {
         /* right edge */
         if (comb_mask[i - 2] && comb_mask[i - 1] && comb_mask[i])
@@ -1323,8 +1327,6 @@ block_score_for_row_5_tap (GstFieldAnalysis * filter,
       block_score = block_scores[i];
   }
 
-  g_free (block_scores);
-  g_free (comb_mask);
   return block_score;
 }
 
