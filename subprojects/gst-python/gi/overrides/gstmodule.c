@@ -177,6 +177,41 @@ gi_gst_fraction_to_value (GValue * value, PyObject * object)
   return 0;
 }
 
+static gboolean
+gi_gst_pyobject_to_gint (PyObject * obj, gint * out)
+{
+  int overflow;
+  long long v;
+
+  v = PyLong_AsLongLongAndOverflow (obj, &overflow);
+  if (v == -1 && PyErr_Occurred ())
+    return FALSE;
+
+  if (overflow || v < G_MININT || v > G_MAXINT) {
+    PyErr_Format (PyExc_OverflowError,
+        "value is out of range for gint [%d, %d]", G_MININT, G_MAXINT);
+    return FALSE;
+  }
+
+  *out = (gint) v;
+  return TRUE;
+}
+
+static gboolean
+gi_gst_pyobject_to_gint64 (PyObject * obj, gint64 * out)
+{
+  long long v;
+
+  G_STATIC_ASSERT (sizeof (long long) == sizeof (gint64));
+
+  v = PyLong_AsLongLong (obj);
+  if (v == -1 && PyErr_Occurred ())
+    return FALSE;
+
+  *out = (gint64) v;
+  return TRUE;
+}
+
 static PyObject *
 gi_gst_int_range_from_value (const GValue * value)
 {
@@ -188,10 +223,17 @@ gi_gst_int_range_from_value (const GValue * value)
   step = gst_value_get_int_range_step (value);
 
   int_range_type = gi_gst_get_type ("IntRange");
+  if (int_range_type == NULL)
+    return NULL;
+
   range = PyObject_CallFunction ((PyObject *) & PyRange_Type, "iii",
       min, max, step);
-  int_range = PyObject_CallFunction (int_range_type, "O", range);
+  if (range == NULL) {
+    Py_DECREF (int_range_type);
+    return NULL;
+  }
 
+  int_range = PyObject_CallFunction (int_range_type, "O", range);
   Py_DECREF (int_range_type);
   Py_DECREF (range);
 
@@ -201,33 +243,62 @@ gi_gst_int_range_from_value (const GValue * value)
 static int
 gi_gst_int_range_to_value (GValue * value, PyObject * object)
 {
-  PyObject *range, *min, *max, *step;
+  PyObject *range = NULL, *min_obj = NULL, *max_obj = NULL, *step_obj = NULL;
+  gint min, max, step;
+  int ret = -1;
 
   range = PyObject_GetAttrString (object, "range");
   if (range == NULL)
-    goto fail;
+    goto done;
 
-  min = PyObject_GetAttrString (range, "start");
-  if (min == NULL)
-    goto fail;
+  min_obj = PyObject_GetAttrString (range, "start");
+  if (min_obj == NULL)
+    goto done;
 
-  max = PyObject_GetAttrString (range, "stop");
-  if (max == NULL)
-    goto fail;
+  max_obj = PyObject_GetAttrString (range, "stop");
+  if (max_obj == NULL)
+    goto done;
 
-  step = PyObject_GetAttrString (range, "step");
-  if (step == NULL)
-    goto fail;
+  step_obj = PyObject_GetAttrString (range, "step");
+  if (step_obj == NULL)
+    goto done;
 
-  gst_value_set_int_range_step (value, PyLong_AsLong (min),
-      PyLong_AsLong (max), PyLong_AsLong (step));
+  if (!gi_gst_pyobject_to_gint (min_obj, &min) ||
+      !gi_gst_pyobject_to_gint (max_obj, &max) ||
+      !gi_gst_pyobject_to_gint (step_obj, &step))
+    goto done;
 
-  return 0;
+  if (min >= max) {
+    PyErr_SetString (PyExc_ValueError, "Range start must be smaller than stop");
+    goto done;
+  }
 
-fail:
-  PyErr_SetString (PyExc_KeyError,
-      "Object is not compatible with Gst.IntRange");
-  return -1;
+  if (step <= 0) {
+    PyErr_SetString (PyExc_ValueError, "Range step must be positive");
+    goto done;
+  }
+
+  if (min % step != 0) {
+    PyErr_SetString (PyExc_ValueError,
+        "Range start must be a multiple of the step");
+    goto done;
+  }
+
+  if (max % step != 0) {
+    PyErr_SetString (PyExc_ValueError,
+        "Range stop must be a multiple of the step");
+    goto done;
+  }
+
+  gst_value_set_int_range_step (value, min, max, step);
+  ret = 0;
+
+done:
+  Py_XDECREF (step_obj);
+  Py_XDECREF (max_obj);
+  Py_XDECREF (min_obj);
+  Py_XDECREF (range);
+  return ret;
 }
 
 static PyObject *
@@ -240,11 +311,18 @@ gi_gst_int64_range_from_value (const GValue * value)
   max = gst_value_get_int64_range_max (value);
   step = gst_value_get_int64_range_step (value);
 
-  range = PyObject_CallFunction ((PyObject *) & PyRange_Type, "LLL",
-      min, max, step);
   int64_range_type = gi_gst_get_type ("Int64Range");
-  int64_range = PyObject_CallFunction (int64_range_type, "O", range);
+  if (int64_range_type == NULL)
+    return NULL;
 
+  range = PyObject_CallFunction ((PyObject *) & PyRange_Type, "LLL",
+      (long long) min, (long long) max, (long long) step);
+  if (range == NULL) {
+    Py_DECREF (int64_range_type);
+    return NULL;
+  }
+
+  int64_range = PyObject_CallFunction (int64_range_type, "O", range);
   Py_DECREF (int64_range_type);
   Py_DECREF (range);
 
@@ -254,33 +332,62 @@ gi_gst_int64_range_from_value (const GValue * value)
 static int
 gi_gst_int64_range_to_value (GValue * value, PyObject * object)
 {
-  PyObject *range, *min, *max, *step;
+  PyObject *range = NULL, *min_obj = NULL, *max_obj = NULL, *step_obj = NULL;
+  gint64 min, max, step;
+  int ret = -1;
 
   range = PyObject_GetAttrString (object, "range");
   if (range == NULL)
-    goto fail;
+    goto done;
 
-  min = PyObject_GetAttrString (range, "start");
-  if (min == NULL)
-    goto fail;
+  min_obj = PyObject_GetAttrString (range, "start");
+  if (min_obj == NULL)
+    goto done;
 
-  max = PyObject_GetAttrString (range, "stop");
-  if (max == NULL)
-    goto fail;
+  max_obj = PyObject_GetAttrString (range, "stop");
+  if (max_obj == NULL)
+    goto done;
 
-  step = PyObject_GetAttrString (range, "step");
-  if (step == NULL)
-    goto fail;
+  step_obj = PyObject_GetAttrString (range, "step");
+  if (step_obj == NULL)
+    goto done;
 
-  gst_value_set_int64_range_step (value, PyLong_AsLongLong (min),
-      PyLong_AsLongLong (max), PyLong_AsLongLong (step));
+  if (!gi_gst_pyobject_to_gint64 (min_obj, &min) ||
+      !gi_gst_pyobject_to_gint64 (max_obj, &max) ||
+      !gi_gst_pyobject_to_gint64 (step_obj, &step))
+    goto done;
 
-  return 0;
+  if (min >= max) {
+    PyErr_SetString (PyExc_ValueError, "Range start must be smaller than stop");
+    goto done;
+  }
 
-fail:
-  PyErr_SetString (PyExc_KeyError,
-      "Object is not compatible with Gst.Int64Range");
-  return -1;
+  if (step <= 0) {
+    PyErr_SetString (PyExc_ValueError, "Range step must be positive");
+    goto done;
+  }
+
+  if (min % step != 0) {
+    PyErr_SetString (PyExc_ValueError,
+        "Range start must be a multiple of the step");
+    goto done;
+  }
+
+  if (max % step != 0) {
+    PyErr_SetString (PyExc_ValueError,
+        "Range stop must be a multiple of the step");
+    goto done;
+  }
+
+  gst_value_set_int64_range_step (value, min, max, step);
+  ret = 0;
+
+done:
+  Py_XDECREF (step_obj);
+  Py_XDECREF (max_obj);
+  Py_XDECREF (min_obj);
+  Py_XDECREF (range);
+  return ret;
 }
 
 static PyObject *

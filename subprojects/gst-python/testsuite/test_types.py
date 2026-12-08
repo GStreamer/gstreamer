@@ -32,6 +32,59 @@ from gi.repository import Gst
 Gst.init(None)
 
 
+def _check_int_range_converter(testcase, range_cls, min_val, max_val):
+    st = Gst.Structure.new_empty("test")
+    for r in (range(min_val, max_val, 1), range(min_val, 0, 2)):
+        st["range"] = range_cls(r)
+        testcase.assertEqual(st["range"], r)
+
+    ir = range_cls(range(100000, 200000, 1000))
+    st["range"] = ir
+    gc.collect()
+    rcs = (
+        sys.getrefcount(ir.range),
+        sys.getrefcount(ir.range.start),
+        sys.getrefcount(ir.range.stop),
+        sys.getrefcount(ir.range.step),
+    )
+    for _ in range(20):
+        st["range"] = ir
+    gc.collect()
+    testcase.assertEqual((
+        sys.getrefcount(ir.range),
+        sys.getrefcount(ir.range.start),
+        sys.getrefcount(ir.range.stop),
+        sys.getrefcount(ir.range.step),
+    ), rcs)
+
+    for bad in (range(0, max_val + 1, 2), range(min_val - 2, 0, 2), range(0, 10 ** 5000, 2)):
+        with testcase.assertRaises(OverflowError):
+            st["range"] = range_cls(bad)
+
+    mut = range_cls(range(0, 10, 2))
+    for bad in (range(10, 0, 2), range(0, 10, -2), range(1, 10, 2), range(0, 9, 2)):
+        mut.range = bad
+        rc = sys.getrefcount(mut.range)
+        with testcase.assertRaises(ValueError):
+            st["range"] = mut
+        testcase.assertEqual(sys.getrefcount(mut.range), rc)
+
+    for attrs, exc in (
+        ({"start": 100000, "stop": 200000, "step": 0}, ValueError),
+        ({"start": 100000, "stop": 200000, "step": "bad"}, TypeError),
+        ({"start": 100000, "stop": 200000}, AttributeError),
+    ):
+        mut.range = type("FakeRange", (), attrs)()
+        start_rc = sys.getrefcount(mut.range.start)
+        with testcase.assertRaises(exc):
+            st["range"] = mut
+        testcase.assertEqual(sys.getrefcount(mut.range.start), start_rc)
+
+    del mut.range
+    with testcase.assertRaises(AttributeError):
+        st["range"] = mut
+
+
 class TestFraction(TestCase):
     def testConstructor(self):
         Gst.init(None)
@@ -297,6 +350,10 @@ class TestInt64Range(TestCase):
 
         self.assertEqual(value, range(0, 10, 2))
 
+    def testSetValueValidationAndRefcounts(self):
+        Gst.init(None)
+        _check_int_range_converter(self, Gst.Int64Range, -2 ** 63, 2 ** 63 - 1)
+
 
 class TestParamSpec(TestCase):
     def testParamSpecArray(self):
@@ -473,6 +530,13 @@ class TestIntRange(TestCase):
         value = st["range"]
 
         self.assertEqual(value, range(0, 10, 2))
+
+    def testSetValueValidationAndRefcounts(self):
+        Gst.init(None)
+        _check_int_range_converter(self, Gst.IntRange, -2 ** 31, 2 ** 31 - 1)
+        st = Gst.Structure.new_empty("test")
+        with self.assertRaises(OverflowError):
+            st["range"] = Gst.IntRange(range(0, 2 ** 32, 2))
 
 
 class TestBitmask(TestCase):
