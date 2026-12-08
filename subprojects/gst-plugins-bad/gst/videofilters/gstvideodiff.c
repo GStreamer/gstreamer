@@ -138,8 +138,11 @@ gst_video_diff_transform_frame (GstVideoFilter * filter,
   if (videodiff->previous_buffer) {
     GstVideoFrame oldframe;
 
-    gst_video_frame_map (&oldframe, &videodiff->oldinfo,
-        videodiff->previous_buffer, GST_MAP_READ);
+    if (!gst_video_frame_map (&oldframe, &videodiff->oldinfo,
+            videodiff->previous_buffer, GST_MAP_READ)) {
+      GST_ERROR_OBJECT (videodiff, "Failed to map previous frame");
+      return GST_FLOW_ERROR;
+    }
 
     switch (inframe->info.finfo->format) {
       case GST_VIDEO_FORMAT_I420:
