@@ -2065,7 +2065,6 @@ gst_curl_http_src_get_header (void *header, size_t size, size_t nmemb,
             header_tpl[1]);
         gst_structure_set ((GstStructure *) response_headers, header_key,
             G_TYPE_STRING, header_value, NULL);
-        g_free (header_value);
       } else {
         header_value = header_tpl[1];
         gst_structure_set ((GstStructure *) response_headers, header_key,
@@ -2076,10 +2075,12 @@ gst_curl_http_src_get_header (void *header, size_t size, size_t nmemb,
       if (g_strcmp0 (header_key, "content-type") == 0) {
         gst_curl_http_src_negotiate_caps (src);
       } else if (g_strcmp0 (header_key, "accept-ranges") == 0 &&
-          g_ascii_strcasecmp (header_value, "none") == 0) {
+          g_ascii_strcasecmp (header_tpl[1], "none") == 0) {
         s->seekable = GSTCURL_SEEKABLE_FALSE;
       }
 
+      if (header_value != header_tpl[1])
+        g_free (header_value);
       g_free (header_key);
       g_strfreev (header_tpl);
     }
