@@ -1036,7 +1036,7 @@ gst_h266_parse_collect_nal (GstH266Parse * h266parse, const guint8 * data,
   complete = (nal_type == GST_H266_NAL_EOS || nal_type == GST_H266_NAL_EOB);
 
   /* 7.4.2.4.3 */
-  complete = h266parse->picture_start &&
+  complete |= h266parse->picture_start &&
       (nal_type == GST_H266_NAL_AUD || nal_type == GST_H266_NAL_OPI ||
       nal_type == GST_H266_NAL_DCI || nal_type == GST_H266_NAL_VPS ||
       nal_type == GST_H266_NAL_SPS || nal_type == GST_H266_NAL_PPS ||
