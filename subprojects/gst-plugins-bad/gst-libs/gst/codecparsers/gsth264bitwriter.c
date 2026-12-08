@@ -1628,11 +1628,11 @@ gst_h264_bit_writer_convert_to_nal (guint nal_prefix_size, gboolean packetized,
 
   if (has_startcode) {
     /* Skip the start code, the NalWriter will add it automatically. */
-    if (raw_size >= 4 && raw_data[0] == 0
+    if (raw_size >= 4 * 8 && raw_data[0] == 0
         && raw_data[1] == 0 && raw_data[2] == 0 && raw_data[3] == 0x01) {
       raw_data += 4;
       raw_size -= 4 * 8;
-    } else if (raw_size >= 3 && raw_data[0] == 0 && raw_data[1] == 0
+    } else if (raw_size >= 3 * 8 && raw_data[0] == 0 && raw_data[1] == 0
         && raw_data[2] == 0x01) {
       raw_data += 3;
       raw_size -= 3 * 8;
