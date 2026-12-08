@@ -20120,7 +20120,7 @@ qtdemux_video_caps (GstQTDemux * qtdemux, QtDemuxStream * stream,
 
       if (!qtdemux_parse_uncC (qtdemux, &reader, &uncC)) {
         GST_WARNING_OBJECT (qtdemux, "Failed parsing uncC box");
-        break;
+        goto uncv_done;
       }
 
       cmpd_node =
@@ -20129,12 +20129,12 @@ qtdemux_video_caps (GstQTDemux * qtdemux, QtDemuxStream * stream,
       if (uncC.version == 0 && !cmpd_node) {
         GST_WARNING_OBJECT (qtdemux,
             "Expected to find cmpd box when parsing uncv");
-        break;
+        goto uncv_done;
       }
 
       if (cmpd_node && !qtdemux_parse_cmpd (qtdemux, &reader, &cmpd)) {
         GST_WARNING_OBJECT (qtdemux, "Failed parsing cmpd box");
-        break;
+        goto uncv_done;
       }
 
       /* Parse cpat if present */
@@ -20188,6 +20188,7 @@ qtdemux_video_caps (GstQTDemux * qtdemux, QtDemuxStream * stream,
           format = GST_VIDEO_FORMAT_UNKNOWN;
       }
 
+    uncv_done:
       /* Free Memory */
       qtdemux_clear_cpat (&cpat);
       qtdemux_clear_uncC (&uncC);
