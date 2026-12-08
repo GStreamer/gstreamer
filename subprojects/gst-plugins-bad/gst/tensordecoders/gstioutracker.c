@@ -301,6 +301,7 @@ gst_iou_tracker_transform_ip (GstBaseTransform * trans, GstBuffer * buf)
     GstAnalyticsODMtd nearest_mtd;
     GstAnalyticsTrackingMtd tmtd;
     gfloat max_iou_score = 0.0f;
+    gboolean have_nearest_mtd = FALSE;
     gpointer state = NULL;
     BBox *cbox;
 
@@ -308,6 +309,7 @@ gst_iou_tracker_transform_ip (GstBaseTransform * trans, GstBuffer * buf)
     if (!gst_analytics_relation_meta_add_tracking_mtd (rmeta,
             tdata->id, tdata->first_seen, &tmtd)) {
       GST_DEBUG_OBJECT (self, "Failed to add tracking meta to relation meta");
+      track = track->next;
       continue;
     }
 
@@ -343,10 +345,11 @@ gst_iou_tracker_transform_ip (GstBaseTransform * trans, GstBuffer * buf)
       if (iou_score > max_iou_score) {
         max_iou_score = iou_score;
         nearest_mtd = *od_mtd;
+        have_nearest_mtd = TRUE;
       }
     }
 
-    if (max_iou_score >= self->iou_score_threshold) {
+    if (have_nearest_mtd && max_iou_score >= self->iou_score_threshold) {
       BBox *new_box = g_new0 (BBox, 1);
 
       gst_analytics_od_mtd_get_location (&nearest_mtd, &new_box->x,
@@ -379,6 +382,7 @@ gst_iou_tracker_transform_ip (GstBaseTransform * trans, GstBuffer * buf)
             tdata->id);
         GList *nexttrack = track->next;
         guint64 trackid = tdata->id;    // Logging purpose
+        guint unseen_frame_count = tdata->unseen_frame_count;
         // Remove current track from the list
         // caution: list element is freed within iteration
         gst_iou_tracker_track_data_free (tdata);
@@ -387,7 +391,7 @@ gst_iou_tracker_transform_ip (GstBaseTransform * trans, GstBuffer * buf)
 
         GST_DEBUG_OBJECT (self,
             "Track %" G_GUINT64_FORMAT " FORMAT after %u unseen frames",
-            trackid, tdata->unseen_frame_count);
+            trackid, unseen_frame_count);
 
         continue;               // start next iteration
       } else {
