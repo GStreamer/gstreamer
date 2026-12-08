@@ -1424,6 +1424,9 @@ _av1_bit_writer_loop_restoration_params (const GstAV1FrameHeaderOBU *
 
   GST_DEBUG ("writing loop restoration params");
 
+  if (seq_header->num_planes != 1 && seq_header->num_planes != 3)
+    goto error;
+
   if (frame_header->all_lossless || frame_header->allow_intrabc
       || !seq_header->enable_restoration)
     goto success;
