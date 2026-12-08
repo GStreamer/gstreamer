@@ -1013,6 +1013,7 @@ gst_hls_media_playlist_parse (gchar * data,
         current_key = NULL;
         while (data && parse_attributes (&data, &a, &v)) {
           if (g_str_equal (a, "URI")) {
+            g_free (current_key);
             current_key =
                 uri_join (self->base_uri ? self->base_uri : self->uri, v);
           } else if (g_str_equal (a, "IV")) {
@@ -1081,6 +1082,7 @@ gst_hls_media_playlist_parse (gchar * data,
 
         while (data != NULL && parse_attributes (&data, &a, &v)) {
           if (strcmp (a, "URI") == 0) {
+            g_free (header_uri);
             header_uri =
                 uri_join (self->base_uri ? self->base_uri : self->uri, v);
           } else if (strcmp (a, "BYTERANGE") == 0) {
@@ -2913,6 +2915,7 @@ gst_hls_variant_parse (gchar * data, const gchar * base_uri)
         GST_WARNING ("Error while reading FRAME-RATE");
       }
     } else if (stream->iframe && g_str_equal (a, "URI")) {
+      g_free (stream->uri);
       stream->uri = uri_join (base_uri, v);
     } else if (g_str_equal (a, "AUDIO")) {
       g_free (stream->media_groups[GST_HLS_RENDITION_STREAM_TYPE_AUDIO]);
