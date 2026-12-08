@@ -587,6 +587,12 @@ gst_mpegts_descriptor_from_dvb_service (GstMpegtsDVBServiceType service_type,
     goto beach;
   }
 
+  if (3 + provider_size + service_size > G_MAXUINT8) {
+    GST_WARNING ("Service descriptor payload too big (%" G_GSIZE_FORMAT ")",
+        3 + provider_size + service_size);
+    goto beach;
+  }
+
   descriptor =
       _new_descriptor (GST_MTS_DESC_DVB_SERVICE,
       3 + provider_size + service_size);
