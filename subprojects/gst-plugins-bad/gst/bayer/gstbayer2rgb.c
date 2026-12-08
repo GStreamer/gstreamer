@@ -751,7 +751,7 @@ gst_bayer2rgb_process (GstBayer2RGB * bayer2rgb, uint8_t * dest,
     }
   }
 
-  if (bayersrc16)
+  if (bayersrc16 || bayerdst16)
     g_free (dtmp);
   g_free (tmp);
 }
