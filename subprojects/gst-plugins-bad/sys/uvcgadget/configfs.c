@@ -696,8 +696,10 @@ configfs_parse_streaming_format (const char *path,
 
   format->num_frames = n_entries;
   format->frames = calloc (sizeof *format->frames, format->num_frames);
-  if (!format->frames)
-    return -ENOMEM;
+  if (!format->frames) {
+    ret = -ENOMEM;
+    goto done;
+  }
 
   for (i = 0; i < (unsigned int) n_entries; ++i) {
     char *frame;
@@ -783,8 +785,10 @@ configfs_parse_streaming_header (const char *path,
 
   cfg->num_formats = n_entries;
   cfg->formats = calloc (sizeof *cfg->formats, cfg->num_formats);
-  if (!cfg->formats)
-    return -ENOMEM;
+  if (!cfg->formats) {
+    ret = -ENOMEM;
+    goto done;
+  }
 
   for (i = 0; i < (unsigned int) n_entries; ++i) {
     char *format;
