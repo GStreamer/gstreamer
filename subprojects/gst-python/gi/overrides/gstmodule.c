@@ -61,45 +61,52 @@ GST_DEBUG_CATEGORY_STATIC (pygst_debug);
 static PyObject *
 gi_gst_get_type (const gchar * type_name)
 {
-  PyObject *module, *dict;
+  PyObject *module, *overrides, *dict, *type;
 
   module = PyImport_ImportModule ("gi.repository.Gst");
-
-  if (module == NULL) {
-    PyErr_SetString (PyExc_KeyError,
-        "Could not get module for gi.repository.Gst");
+  if (module == NULL)
     return NULL;
-  }
 
   dict = PyModule_GetDict (module);
-  Py_DECREF (module);
+  if (dict == NULL) {
+    Py_DECREF (module);
+    return NULL;
+  }
 
   /* For some reason we need this intermediary step */
-  module = PyMapping_GetItemString (dict, "_overrides_module");
-  if (module == NULL) {
-    PyErr_SetString (PyExc_KeyError,
-        "Could not get module for _overrides_module");
+  overrides = PyMapping_GetItemString (dict, "_overrides_module");
+  Py_DECREF (module);
+  if (overrides == NULL)
+    return NULL;
+
+  dict = PyModule_GetDict (overrides);
+  if (dict == NULL) {
+    Py_DECREF (overrides);
     return NULL;
   }
 
-  dict = PyModule_GetDict (module);
-  return PyMapping_GetItemString (dict, type_name);
+  type = PyMapping_GetItemString (dict, type_name);
+  Py_DECREF (overrides);
+
+  return type;
 }
 
 static PyObject *
 gi_gst_fraction_from_value (const GValue * value)
 {
-  PyObject *fraction_type, *args, *fraction;
+  PyObject *fraction_type, *fraction;
   gint numerator, denominator;
 
   numerator = gst_value_get_fraction_numerator (value);
   denominator = gst_value_get_fraction_denominator (value);
 
   fraction_type = gi_gst_get_type ("Fraction");
+  if (fraction_type == NULL)
+    return NULL;
 
-  args = Py_BuildValue ("(ii)", numerator, denominator);
-  fraction = PyObject_Call (fraction_type, args, NULL);
-  Py_DECREF (args);
+  fraction = PyObject_CallFunction (fraction_type, "ii",
+      numerator, denominator);
+  Py_DECREF (fraction_type);
 
   return fraction;
 }

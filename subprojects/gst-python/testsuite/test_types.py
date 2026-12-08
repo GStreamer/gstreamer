@@ -23,6 +23,7 @@ overrides_hack
 
 from common import TestCase
 import unittest
+import gc
 import sys
 
 import gi
@@ -181,6 +182,33 @@ class TestFraction(TestCase):
             (1e300, 1), (CustomInt(2 ** 1024), 1), (1, 0), (1, 0.0),
         ]:
             self.assertRaises(ValueError, set_value, num, denom)
+
+    def testGetValueRefcountsAndErrors(self):
+        Gst.init(None)
+
+        st = Gst.Structure.new_empty("test")
+        st["f"] = Gst.Fraction(1, 2)
+        st["fr"] = Gst.FractionRange(Gst.Fraction(1, 30), Gst.Fraction(1, 2))
+
+        st["fr"]
+        gc.collect()
+        mod_before = sys.getrefcount(Gst._overrides_module)
+        frac_before = sys.getrefcount(Gst.Fraction)
+        for _ in range(20):
+            val = st["fr"]
+            del val
+        gc.collect()
+        self.assertEqual(sys.getrefcount(Gst._overrides_module), mod_before)
+        self.assertEqual(sys.getrefcount(Gst.Fraction), frac_before)
+
+        gst_dict = Gst.__dict__
+        orig_overrides = gst_dict["_overrides_module"]
+        try:
+            del gst_dict["_overrides_module"]
+            with self.assertRaises(KeyError):
+                _ = st["f"]
+        finally:
+            gst_dict["_overrides_module"] = orig_overrides
 
 
 class TestFractionRange(TestCase):
