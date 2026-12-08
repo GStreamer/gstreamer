@@ -11078,12 +11078,53 @@ qtdemux_merge_sample_table (GstQTDemux * qtdemux, QtDemuxStream * stream)
   gst_byte_reader_init (&stream->stsc, stream->stsc.data, stream->stsc.size);
 }
 
+/* Some old files describe a compressed payload with PCM-like tables: the
+ * stts/stsc "sample" counts are raw sample ticks, each chunk holds several
+ * fixed-size frames, and the per-frame size/length is only known from the
+ * sample entry (samples_per_frame / bytes_per_frame).  In that case a chunk
+ * must be split into one sample per frame so decoders receive single frames.
+ *
+ * Return the number of frames a chunk holding @samples_per_chunk ticks
+ * contains, or 0 if the sample entry does not describe a usable uniform
+ * frame size. */
+static guint32
+qtdemux_frames_in_chunk (QtDemuxStream * stream, guint32 samples_per_chunk)
+{
+  gint n_channels = CUR_STREAM (stream)->n_channels;
+  guint samples_per_frame = CUR_STREAM (stream)->samples_per_frame;
+  guint bytes_per_frame = CUR_STREAM (stream)->bytes_per_frame;
+
+  if (n_channels <= 0 || samples_per_frame == 0 || bytes_per_frame == 0)
+    return 0;
+
+  /* a "frame" holding a single sample per channel is not a frame-based
+   * codec (raw PCM, ulaw, alaw, ...); their chunks are fine as one buffer
+   * each, so don't split them */
+  if (samples_per_frame <= n_channels)
+    return 0;
+
+  /* the duration of a frame in track ticks must be integral */
+  if (samples_per_frame % n_channels != 0)
+    return 0;
+
+  /* the number of frames in the chunk must be integral */
+  if ((guint64) samples_per_chunk * n_channels % samples_per_frame != 0)
+    return 0;
+
+  return (guint32) ((guint64) samples_per_chunk * n_channels /
+      samples_per_frame);
+}
+
 /* initialise bytereaders for stbl sub-atoms */
 static gboolean
 qtdemux_stbl_init (GstQTDemux * qtdemux, QtDemuxStream * stream, GNode * stbl)
 {
   stream->stbl_index = -1;      /* no samples have yet been parsed */
   stream->sample_index = -1;
+  stream->split_chunks_into_frames = FALSE;
+  stream->chunk_offset_loaded = FALSE;
+  stream->n_frames_in_chunk = 0;
+  stream->n_frames_written = 0;
 
   /* time-to-sample atom */
   if (!qtdemux_tree_get_child_by_type_full (stbl, FOURCC_stts, &stream->stts))
@@ -11209,14 +11250,135 @@ qtdemux_stbl_init (GstQTDemux * qtdemux, QtDemuxStream * stream, GNode * stbl)
   stream->chunks_are_samples = stream->sample_size
       && !CUR_STREAM (stream)->sampled;
   if (stream->chunks_are_samples) {
+    guint32 num_chunks;
+
     /* treat chunks as samples */
-    if (!gst_byte_reader_get_uint32_be (&stream->stco, &stream->n_samples))
+    if (!gst_byte_reader_get_uint32_be (&stream->stco, &num_chunks))
       goto corrupt_file;
 
     /* make sure there's enough data */
-    if (!qt_atom_parser_has_chunks (&stream->stco, stream->n_samples,
-            stream->co_size))
+    if (!qt_atom_parser_has_chunks (&stream->stco, num_chunks, stream->co_size))
       goto corrupt_file;
+
+    /* If the sample entry describes a uniform frame size and it is
+     * consistent with every chunk, expand each chunk into one sample per
+     * frame (see qtdemux_frames_in_chunk); otherwise keep treating each
+     * chunk as a single sample. */
+    {
+      GstByteReader stsc_scan;
+      guint64 total_frames = 0;
+      guint32 entry;
+      gboolean consistent = TRUE;
+
+      /* the last stsc entry may describe more samples than are actually
+       * present in the file; make sure we know the size of the upstream
+       * stream so that the scan below can take truncation into account
+       * (this is a no-op if it is already known) */
+      gst_qtdemux_check_seekability (qtdemux);
+
+      /* the stsc reader was advanced past version/flags and the entry
+       * count, so the entries start after those 8 bytes */
+      gst_byte_reader_init (&stsc_scan, stream->stsc.data + 8,
+          stream->stsc.size - 8);
+
+      for (entry = 0; entry < stream->n_samples_per_chunk && consistent;
+          entry++) {
+        guint32 first_chunk, samples_per_chunk, sample_desc_id;
+        guint32 frames_in_chunk, span;
+        guint64 frames;
+
+        if (!gst_byte_reader_get_uint32_be (&stsc_scan, &first_chunk) ||
+            !gst_byte_reader_get_uint32_be (&stsc_scan, &samples_per_chunk) ||
+            !gst_byte_reader_get_uint32_be (&stsc_scan, &sample_desc_id)) {
+          consistent = FALSE;
+          break;
+        }
+
+        if (first_chunk == 0) {
+          consistent = FALSE;
+          break;
+        }
+
+        frames_in_chunk = qtdemux_frames_in_chunk (stream, samples_per_chunk);
+        if (!frames_in_chunk) {
+          consistent = FALSE;
+          break;
+        }
+
+        /* chunk numbers are 1-based; an entry covers the chunks up to the
+         * first chunk of the next entry, the last one up to num_chunks */
+        if (entry + 1 < stream->n_samples_per_chunk) {
+          guint32 next_first;
+
+          next_first = gst_byte_reader_peek_uint32_be_unchecked (&stsc_scan);
+          if (G_UNLIKELY (next_first <= first_chunk ||
+                  next_first > num_chunks + 1)) {
+            consistent = FALSE;
+            break;
+          }
+          span = next_first - first_chunk;
+          frames = (guint64) span *frames_in_chunk;
+        } else {
+          GstByteReader co_scan;
+          guint64 last_chunk_offset = 0;
+
+          if (G_UNLIKELY (first_chunk > num_chunks)) {
+            consistent = FALSE;
+            break;
+          }
+          span = num_chunks - first_chunk + 1;
+          frames = (guint64) span *frames_in_chunk;
+
+          /* The file may be truncated: the last chunk can hold fewer
+           * frames than the stsc entry declares.  When the size of the
+           * upstream stream is known, limit the frames of the last entry
+           * to the data that is actually available for its last chunk.
+           * Earlier chunks of the entry are considered complete; if the
+           * file is truncated before that, pushing samples will fail at
+           * the end of the data anyway. */
+          if (qtdemux->upstream_size > 0) {
+            guint64 available;
+
+            gst_byte_reader_init (&co_scan, stream->stco.data,
+                stream->stco.size);
+            if (!gst_byte_reader_skip (&co_scan,
+                    8 + (gsize) (num_chunks - 1) * stream->co_size) ||
+                !qt_atom_parser_get_offset (&co_scan, stream->co_size,
+                    &last_chunk_offset)) {
+              consistent = FALSE;
+              break;
+            }
+
+            available = 0;
+            if (last_chunk_offset < (guint64) qtdemux->upstream_size) {
+              available = ((guint64) qtdemux->upstream_size -
+                  last_chunk_offset) / CUR_STREAM (stream)->bytes_per_frame;
+            }
+
+            frames = ((guint64) span - 1) * frames_in_chunk +
+                MIN ((guint64) frames_in_chunk, available);
+          }
+        }
+
+        if (G_UNLIKELY (!g_uint64_checked_add (&total_frames, total_frames,
+                    frames) || total_frames > G_MAXUINT32)) {
+          consistent = FALSE;
+          break;
+        }
+      }
+
+      if (consistent && total_frames) {
+        stream->split_chunks_into_frames = TRUE;
+        stream->n_samples = total_frames;
+        GST_LOG_OBJECT (qtdemux,
+            "track-id %u: splitting %u chunks into %" G_GUINT64_FORMAT
+            " samples of %u bytes",
+            stream->track_id, num_chunks, total_frames,
+            CUR_STREAM (stream)->bytes_per_frame);
+      } else {
+        stream->n_samples = num_chunks;
+      }
+    }
   } else {
     guint32 num_entries;
 
@@ -11554,45 +11716,105 @@ qtdemux_parse_samples (GstQTDemux * qtdemux, QtDemuxStream * stream, guint32 n)
     last_chunk = stream->last_chunk;
 
     if (stream->chunks_are_samples) {
-      cur = &samples[stream->stsc_chunk_index];
+      if (stream->split_chunks_into_frames) {
+        /* one sample per frame instead of one sample per chunk */
+        guint samples_per_frame = CUR_STREAM (stream)->samples_per_frame;
+        guint bytes_per_frame = CUR_STREAM (stream)->bytes_per_frame;
+        guint frame_duration =
+            samples_per_frame / (guint) CUR_STREAM (stream)->n_channels;
 
-      for (j = stream->stsc_chunk_index; j < last_chunk; j++) {
-        if (j > n) {
-          /* save state */
-          stream->stsc_chunk_index = j;
-          goto done;
+        for (j = stream->stsc_chunk_index; j < last_chunk; j++) {
+          guint frames_in_chunk, base_index, f;
+
+          /* the last stsc entry covers "up to the end of the file", so we
+           * must stop here once we have written all samples up to n;
+           * otherwise we would try to read offsets of chunks that do not
+           * exist */
+          if (stream->n_frames_written > n) {
+            stream->stsc_chunk_index = j;
+            goto done;
+          }
+
+          if (!stream->n_frames_in_chunk && !stream->chunk_offset_loaded) {
+            /* entering a new chunk: remember where its data starts */
+            if (!qt_atom_parser_get_offset (&stream->co_chunk,
+                    stream->co_size, &stream->chunk_offset))
+              goto corrupt_file;
+            stream->chunk_offset_loaded = TRUE;
+          }
+
+          frames_in_chunk =
+              qtdemux_frames_in_chunk (stream, stream->samples_per_chunk);
+          base_index = stream->n_frames_written - stream->n_frames_in_chunk;
+
+          for (f = stream->n_frames_in_chunk; f < frames_in_chunk; f++) {
+            if (base_index + f > n) {
+              /* save state */
+              stream->stsc_chunk_index = j;
+              stream->n_frames_in_chunk = f;
+              goto done;
+            }
+
+            cur = &samples[base_index + f];
+            cur->offset = stream->chunk_offset + (guint64) f *bytes_per_frame;
+            cur->size = bytes_per_frame;
+            cur->timestamp = (guint64) stream->stco_sample_index +
+                (guint64) f *frame_duration;
+            cur->duration = frame_duration;
+            cur->keyframe = TRUE;
+            stream->n_frames_written = base_index + f + 1;
+
+            GST_DEBUG_OBJECT (qtdemux,
+                "sample %u: offset %" G_GUINT64_FORMAT ", size %u, duration %u",
+                base_index + f, cur->offset, cur->size, frame_duration);
+          }
+
+          stream->n_frames_in_chunk = 0;
+          stream->chunk_offset_loaded = FALSE;
+          stream->stco_sample_index += stream->samples_per_chunk;
         }
+        stream->stsc_chunk_index = j;
+      } else {
+        cur = &samples[stream->stsc_chunk_index];
 
-        if (!qt_atom_parser_get_offset (&stream->co_chunk,
-                stream->co_size, &cur->offset))
-          goto corrupt_file;
+        for (j = stream->stsc_chunk_index; j < last_chunk; j++) {
+          if (j > n) {
+            /* save state */
+            stream->stsc_chunk_index = j;
+            goto done;
+          }
 
-        GST_LOG_OBJECT (qtdemux, "Created entry %d with offset "
-            "%" G_GUINT64_FORMAT, j, cur->offset);
+          if (!qt_atom_parser_get_offset (&stream->co_chunk,
+                  stream->co_size, &cur->offset))
+            goto corrupt_file;
 
-        if (CUR_STREAM (stream)->samples_per_frame > 0 &&
-            CUR_STREAM (stream)->bytes_per_frame > 0) {
-          cur->size =
-              (stream->samples_per_chunk * CUR_STREAM (stream)->n_channels) /
-              CUR_STREAM (stream)->samples_per_frame *
-              CUR_STREAM (stream)->bytes_per_frame;
-        } else {
-          cur->size = stream->samples_per_chunk;
+          GST_LOG_OBJECT (qtdemux, "Created entry %d with offset "
+              "%" G_GUINT64_FORMAT, j, cur->offset);
+
+          if (CUR_STREAM (stream)->samples_per_frame > 0 &&
+              CUR_STREAM (stream)->bytes_per_frame > 0) {
+            cur->size =
+                (stream->samples_per_chunk * CUR_STREAM (stream)->n_channels) /
+                CUR_STREAM (stream)->samples_per_frame *
+                CUR_STREAM (stream)->bytes_per_frame;
+          } else {
+            cur->size = stream->samples_per_chunk;
+          }
+
+          GST_DEBUG_OBJECT (qtdemux,
+              "keyframe sample %d: timestamp %" GST_TIME_FORMAT ", size %u",
+              j, GST_TIME_ARGS (QTSTREAMTIME_TO_GSTTIME (stream,
+                      stream->stco_sample_index)), cur->size);
+
+          cur->timestamp = stream->stco_sample_index;
+          cur->duration = stream->samples_per_chunk;
+          cur->keyframe = TRUE;
+          cur++;
+
+          stream->stco_sample_index += stream->samples_per_chunk;
         }
-
-        GST_DEBUG_OBJECT (qtdemux,
-            "keyframe sample %d: timestamp %" GST_TIME_FORMAT ", size %u",
-            j, GST_TIME_ARGS (QTSTREAMTIME_TO_GSTTIME (stream,
-                    stream->stco_sample_index)), cur->size);
-
-        cur->timestamp = stream->stco_sample_index;
-        cur->duration = stream->samples_per_chunk;
-        cur->keyframe = TRUE;
-        cur++;
-
-        stream->stco_sample_index += stream->samples_per_chunk;
+        stream->stsc_chunk_index = j;
       }
-      stream->stsc_chunk_index = j;
     } else {
       for (j = stream->stsc_chunk_index; j < last_chunk; j++) {
         guint32 samples_per_chunk;

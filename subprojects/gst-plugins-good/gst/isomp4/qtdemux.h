@@ -522,6 +522,12 @@ struct _QtDemuxStream
   guint32 stsc_chunk_index;
   guint32 stsc_sample_index;
   guint64 chunk_offset;
+  /* chunks_are_samples: split chunks into individual frames when the
+   * sample entry knows the frame size (see qtdemux_frames_in_chunk) */
+  gboolean split_chunks_into_frames;
+  gboolean chunk_offset_loaded; /* chunk_offset already read for this chunk */
+  guint32 n_frames_in_chunk;   /* next frame to write within the current chunk */
+  guint32 n_frames_written;    /* number of samples written so far */
   /* stts */
   guint32 stts_index;
   guint32 stts_samples;
