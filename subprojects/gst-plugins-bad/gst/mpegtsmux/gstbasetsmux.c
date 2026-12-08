@@ -2488,7 +2488,7 @@ gst_base_ts_mux_sink_event (GstAggregator * agg, GstAggregatorPad * agg_pad,
       }
 
       if (gst_tag_list_get_uint (list, GST_TAG_MAXIMUM_BITRATE, &max_bitrate)) {
-        ts_pad->max_bitrate = bitrate;
+        ts_pad->max_bitrate = max_bitrate;
       }
 
       /* handled this, don't want collectpads to forward it downstream */
