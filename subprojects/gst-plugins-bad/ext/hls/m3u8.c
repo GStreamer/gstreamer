@@ -674,6 +674,7 @@ gst_m3u8_update (GstM3U8 * self, gchar * data)
         current_key = NULL;
         while (data && parse_attributes (&data, &a, &v)) {
           if (g_str_equal (a, "URI")) {
+            g_free (current_key);
             current_key =
                 uri_join (self->base_uri ? self->base_uri : self->uri, v);
           } else if (g_str_equal (a, "IV")) {
@@ -730,6 +731,7 @@ gst_m3u8_update (GstM3U8 * self, gchar * data)
 
         while (data != NULL && parse_attributes (&data, &a, &v)) {
           if (strcmp (a, "URI") == 0) {
+            g_free (header_uri);
             header_uri =
                 uri_join (self->base_uri ? self->base_uri : self->uri, v);
           } else if (strcmp (a, "BYTERANGE") == 0) {
@@ -1661,12 +1663,15 @@ gst_hls_master_playlist_new_from_data (gchar * data, const gchar * base_uri)
               GST_WARNING ("Error while reading RESOLUTION height");
           }
         } else if (stream->iframe && g_str_equal (a, "URI")) {
+          g_free (stream->uri);
+          g_clear_pointer (&stream->name, g_free);
           stream->uri = uri_join (base_uri, v);
           if (stream->uri != NULL) {
             stream->name = g_strdup (stream->uri);
             gst_m3u8_set_uri (stream->m3u8, stream->uri, NULL, stream->name);
           } else {
             gst_hls_variant_stream_unref (stream);
+            goto next_line;
           }
         } else if (g_str_equal (a, "AUDIO")) {
           g_free (stream->media_groups[GST_HLS_MEDIA_TYPE_AUDIO]);
