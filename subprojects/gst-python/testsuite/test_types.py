@@ -254,12 +254,31 @@ class TestFraction(TestCase):
         self.assertEqual(sys.getrefcount(Gst._overrides_module), mod_before)
         self.assertEqual(sys.getrefcount(Gst.Fraction), frac_before)
 
+        orig_fraction = Gst._overrides_module.Fraction
+        calls = 0
+
+        def boom_on_second(*args):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise RuntimeError("boom")
+            return orig_fraction(*args)
+
+        Gst._overrides_module.Fraction = boom_on_second
+        try:
+            calls = 0
+            with self.assertRaisesRegex(RuntimeError, "boom"):
+                _ = st["fr"]
+        finally:
+            Gst._overrides_module.Fraction = orig_fraction
+
         gst_dict = Gst.__dict__
         orig_overrides = gst_dict["_overrides_module"]
         try:
             del gst_dict["_overrides_module"]
-            with self.assertRaises(KeyError):
-                _ = st["f"]
+            for key in ("f", "fr"):
+                with self.assertRaises(KeyError):
+                    _ = st[key]
         finally:
             gst_dict["_overrides_module"] = orig_overrides
 
@@ -292,6 +311,40 @@ class TestFractionRange(TestCase):
         self.assertEqual(value.start, Gst.Fraction(1, 30))
         self.assertEqual(value.stop, Gst.Fraction(1, 2))
 
+    def testSetValueValidationAndRefcounts(self):
+        Gst.init(None)
+
+        st = Gst.Structure.new_empty("test")
+        fr = Gst.FractionRange(Gst.Fraction(1, 30), Gst.Fraction(1, 2))
+        st["range"] = fr
+        gc.collect()
+        rcs = (sys.getrefcount(fr.start), sys.getrefcount(fr.stop))
+        for _ in range(20):
+            st["range"] = fr
+        gc.collect()
+        self.assertEqual((sys.getrefcount(fr.start), sys.getrefcount(fr.stop)), rcs)
+
+        bad = Gst.FractionRange(Gst.Fraction(1, 30), Gst.Fraction(1, 2))
+        bad.start.denom = 0
+        rcs = (sys.getrefcount(bad.start), sys.getrefcount(bad.stop))
+        with self.assertRaises(ValueError):
+            st["range"] = bad
+        self.assertEqual((sys.getrefcount(bad.start), sys.getrefcount(bad.stop)), rcs)
+
+        bad.start = Gst.Fraction(1, 2)
+        with self.assertRaises(ValueError):
+            st["range"] = bad
+
+        bad.stop.num = 1.5
+        with self.assertRaises(TypeError):
+            st["range"] = bad
+
+        del bad.stop
+        start_rc = sys.getrefcount(bad.start)
+        with self.assertRaises(AttributeError):
+            st["range"] = bad
+        self.assertEqual(sys.getrefcount(bad.start), start_rc)
+
 
 class TestDoubleRange(TestCase):
     def testConstructor(self):
@@ -319,6 +372,43 @@ class TestDoubleRange(TestCase):
 
         self.assertEqual(value.start, 1.0)
         self.assertEqual(value.stop, 2.0)
+
+    def testSetValueValidationAndRefcounts(self):
+        Gst.init(None)
+
+        st = Gst.Structure.new_empty("test")
+        for start, stop in ((-1.0, 2.0), (-2.0, -1.0), (float("-inf"), float("inf"))):
+            st["range"] = Gst.DoubleRange(start, stop)
+            self.assertEqual((st["range"].start, st["range"].stop), (start, stop))
+
+        dr = Gst.DoubleRange(1.25, 2.75)
+        st["range"] = dr
+        gc.collect()
+        rcs = (sys.getrefcount(dr.start), sys.getrefcount(dr.stop))
+        for _ in range(20):
+            st["range"] = dr
+        gc.collect()
+        self.assertEqual((sys.getrefcount(dr.start), sys.getrefcount(dr.stop)), rcs)
+
+        bad = Gst.DoubleRange(1.25, 2.75)
+        bad.stop = "bad"
+        start_rc = sys.getrefcount(bad.start)
+        with self.assertRaises(TypeError):
+            st["range"] = bad
+        self.assertEqual(sys.getrefcount(bad.start), start_rc)
+
+        bad.start, bad.stop = 10 ** 400, 2.0
+        with self.assertRaises(OverflowError):
+            st["range"] = bad
+
+        for start, stop in ((2.0, 1.0), (1.0, 1.0), (float("nan"), 1.0), (1.0, float("nan"))):
+            bad.start, bad.stop = start, stop
+            with self.assertRaises(ValueError):
+                st["range"] = bad
+
+        del bad.stop
+        with self.assertRaises(AttributeError):
+            st["range"] = bad
 
 
 class TestInt64Range(TestCase):

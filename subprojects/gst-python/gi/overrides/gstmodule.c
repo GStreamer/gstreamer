@@ -400,8 +400,10 @@ gi_gst_double_range_from_value (const GValue * value)
   max = gst_value_get_double_range_max (value);
 
   double_range_type = gi_gst_get_type ("DoubleRange");
-  double_range = PyObject_CallFunction (double_range_type, "dd", min, max);
+  if (double_range_type == NULL)
+    return NULL;
 
+  double_range = PyObject_CallFunction (double_range_type, "dd", min, max);
   Py_DECREF (double_range_type);
 
   return double_range;
@@ -410,43 +412,67 @@ gi_gst_double_range_from_value (const GValue * value)
 static int
 gi_gst_double_range_to_value (GValue * value, PyObject * object)
 {
-  PyObject *min, *max;
+  PyObject *min = NULL, *max = NULL;
+  gdouble dmin, dmax;
+  int ret = -1;
 
   min = PyObject_GetAttrString (object, "start");
   if (min == NULL)
-    goto fail;
+    goto done;
 
   max = PyObject_GetAttrString (object, "stop");
   if (max == NULL)
-    goto fail;
+    goto done;
 
-  gst_value_set_double_range (value, PyFloat_AsDouble (min),
-      PyFloat_AsDouble (max));
+  dmin = PyFloat_AsDouble (min);
+  if (dmin == -1.0 && PyErr_Occurred ())
+    goto done;
 
-  return 0;
+  dmax = PyFloat_AsDouble (max);
+  if (dmax == -1.0 && PyErr_Occurred ())
+    goto done;
 
-fail:
-  PyErr_SetString (PyExc_KeyError,
-      "Object is not compatible with Gst.DoubleRange");
-  return -1;
+  if (!(dmin < dmax)) {
+    PyErr_SetString (PyExc_ValueError, "Range start must be smaller than stop");
+    goto done;
+  }
+
+  gst_value_set_double_range (value, dmin, dmax);
+  ret = 0;
+
+done:
+  Py_XDECREF (max);
+  Py_XDECREF (min);
+  return ret;
 }
 
 static PyObject *
 gi_gst_fraction_range_from_value (const GValue * value)
 {
-  PyObject *min, *max, *fraction_range_type, *fraction_range;
+  PyObject *min = NULL, *max = NULL, *fraction_range_type = NULL;
+  PyObject *fraction_range = NULL;
   const GValue *fraction;
+
+  fraction_range_type = gi_gst_get_type ("FractionRange");
+  if (fraction_range_type == NULL)
+    goto done;
 
   fraction = gst_value_get_fraction_range_min (value);
   min = gi_gst_fraction_from_value (fraction);
+  if (min == NULL)
+    goto done;
 
   fraction = gst_value_get_fraction_range_max (value);
   max = gi_gst_fraction_from_value (fraction);
+  if (max == NULL)
+    goto done;
 
-  fraction_range_type = gi_gst_get_type ("FractionRange");
-  fraction_range = PyObject_CallFunction (fraction_range_type, "NN", min, max);
+  fraction_range = PyObject_CallFunction (fraction_range_type, "OO", min, max);
 
-  Py_DECREF (fraction_range_type);
+done:
+  Py_XDECREF (max);
+  Py_XDECREF (min);
+  Py_XDECREF (fraction_range_type);
 
   return fraction_range;
 }
@@ -454,37 +480,45 @@ gi_gst_fraction_range_from_value (const GValue * value)
 static int
 gi_gst_fraction_range_to_value (GValue * value, PyObject * object)
 {
-  PyObject *min, *max;
+  PyObject *min = NULL, *max = NULL;
   GValue vmin = G_VALUE_INIT, vmax = G_VALUE_INIT;
+  int ret = -1;
 
   min = PyObject_GetAttrString (object, "start");
   if (min == NULL)
-    goto fail;
+    goto done;
 
   max = PyObject_GetAttrString (object, "stop");
   if (max == NULL)
-    goto fail;
+    goto done;
 
   g_value_init (&vmin, GST_TYPE_FRACTION);
   if (gi_gst_fraction_to_value (&vmin, min) < 0)
-    goto fail;
+    goto done;
 
   g_value_init (&vmax, GST_TYPE_FRACTION);
-  if (gi_gst_fraction_to_value (&vmax, max) < 0) {
-    g_value_unset (&vmin);
-    goto fail;
+  if (gi_gst_fraction_to_value (&vmax, max) < 0)
+    goto done;
+
+  if (gst_util_fraction_compare (gst_value_get_fraction_numerator (&vmin),
+          gst_value_get_fraction_denominator (&vmin),
+          gst_value_get_fraction_numerator (&vmax),
+          gst_value_get_fraction_denominator (&vmax)) >= 0) {
+    PyErr_SetString (PyExc_ValueError, "Range start must be smaller than stop");
+    goto done;
   }
 
   gst_value_set_fraction_range (value, &vmin, &vmax);
-  g_value_unset (&vmin);
-  g_value_unset (&vmax);
+  ret = 0;
 
-  return 0;
-
-fail:
-  PyErr_SetString (PyExc_KeyError,
-      "Object is not compatible with Gst.FractionRange");
-  return -1;
+done:
+  if (G_IS_VALUE (&vmin))
+    g_value_unset (&vmin);
+  if (G_IS_VALUE (&vmax))
+    g_value_unset (&vmax);
+  Py_XDECREF (max);
+  Py_XDECREF (min);
+  return ret;
 }
 
 static PyObject *
