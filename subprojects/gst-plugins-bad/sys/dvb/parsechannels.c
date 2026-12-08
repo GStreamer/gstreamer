@@ -444,6 +444,7 @@ property_error:
     g_set_error (error, GST_RESOURCE_ERROR, GST_RESOURCE_ERROR_FAILED,
         _("Failed to set properties for channel '%s'"), channel_name);
     g_key_file_unref (keyfile);
+    g_strfreev (keys);
     g_clear_error (&err);
     return FALSE;
   }
