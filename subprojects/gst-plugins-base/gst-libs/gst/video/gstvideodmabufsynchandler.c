@@ -144,8 +144,6 @@ dma_buf_source_dispatch (GSource * base,
   GST_DEBUG_OBJECT (self, "Releasing buffer %p from source, sync_handler %p",
       source->buffer, self);
   self->release_buffer (self->user_data, source->buffer);
-  g_source_unref (base);
-
   return G_SOURCE_REMOVE;
 }
 
@@ -322,6 +320,7 @@ gst_video_dmabuf_sync_handler_release_buffer (GstVideoDmabufSyncHandler *
   if (source) {
     g_assert (sync_handler->context);
     g_source_attach ((GSource *) source, sync_handler->context);
+    g_source_unref ((GSource *) source);
     return;
   }
 #endif /* DMA_BUF_IOCTL_EXPORT_SYNC_FILE */
