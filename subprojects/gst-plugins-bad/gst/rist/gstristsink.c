@@ -1176,6 +1176,7 @@ gst_rist_sink_set_bonds (GstRistSink * sink, const gchar * bonds)
         addrs[i].port, addrs[i].multicast_iface);
   }
 
+  g_free (addrs);
   g_strfreev (tokens);
   return;
 
