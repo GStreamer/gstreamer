@@ -297,6 +297,7 @@ media_type_codecs (const gchar ** input, gchar *** codecs)
     }
     g_clear_pointer (&codecs_value, g_free);
   }
+  g_clear_pointer (&param_name, g_free);
   if (codecs_value == NULL) {
     return TRUE;
   }
