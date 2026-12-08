@@ -589,15 +589,19 @@ liq_image_create_internal (liq_attr * attr, rgba_pixel * rows[],
     img->temp_row =
         attr->malloc (sizeof (img->temp_row[0]) * width *
         omp_get_max_threads ());
-    if (!img->temp_row)
+    if (!img->temp_row) {
+      liq_image_destroy (img);
       return NULL;
+    }
   }
   // if image is huge or converted pixels are not likely to be reused then don't cache converted pixels
   if (liq_image_should_use_low_memory (img, !img->temp_row
           && !attr->use_contrast_maps && !attr->use_dither_map)) {
     verbose_print (attr, "  conserving memory");
-    if (!liq_image_use_low_memory (img))
+    if (!liq_image_use_low_memory (img)) {
+      liq_image_destroy (img);
       return NULL;
+    }
   }
 
   if (img->min_opaque_val < 1.f) {
@@ -1932,8 +1936,10 @@ pngquant_quantize (histogram * hist, const liq_attr * options,
   sort_palette (acolormap, options);
 
   result = options->malloc (sizeof (liq_result));
-  if (!result)
+  if (!result) {
+    pam_freecolormap (acolormap);
     return NULL;
+  }
   *result = (liq_result) {
   .magic_header = liq_result_magic,.malloc = options->malloc,.free =
         options->free,.palette = acolormap,.palette_error =
