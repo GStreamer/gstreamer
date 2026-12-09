@@ -662,6 +662,15 @@ build vs2022 arm64:
 
 build msys2:
   extends: '.build windows'
+  rules:
+    - changes:
+        paths:
+          *toplevel_and_ci_changes
+    - changes:
+        paths:
+          - "subprojects/gst*/meson.build"
+          - "subprojects/gst*/*/meson.build"
+          - "subprojects/gst*/*/*/meson.build"
   script:
     - !reference [".build windows", "script"]
     # Replace backslashes with forward so bash doesn't complain
