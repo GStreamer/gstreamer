@@ -5720,7 +5720,7 @@ mxf_metadata_rgba_picture_essence_descriptor_handle_tag (MXFMetadataBase *
         goto error;
 
       i = 0;
-      while (tag_data[i] != 0 && tag_data[i + 1] != 0 && i + 2 <= tag_size)
+      while (i + 2 <= tag_size && tag_data[i] != 0 && tag_data[i + 1] != 0)
         i += 2;
       len = i / 2;
 
