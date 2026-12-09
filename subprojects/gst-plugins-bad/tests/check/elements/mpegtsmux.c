@@ -858,6 +858,90 @@ GST_START_TEST (test_no_endless_padding_before_first_pts)
 
 GST_END_TEST;
 
+GST_START_TEST (test_bitrate_late_start_pts)
+{
+  /* Scenario:
+   * - A muxer is added to a running pipeline and has to start from a non-zero PTS.
+   * - Bitrate is set to non-zero value.
+   * tsmux calculates data packets PTS from its byte count, and basetsmux
+   * derives output_ts_offset from such a packet.
+   * When a PCR-only packets arrives, it has no PTS. So basetsmux used to take
+   * the input time and add output_ts_offset once again, leading to PTS doubling
+   * just for one buffer, and a synchronized sink blocking.
+   * The fix is to let it follow segment current position.
+   * The test makes sure PTS does not jump */
+  gchar *padname;
+  GstElement *mux;
+  GstCaps *caps;
+  GstSegment segment;
+  GstClockTime ts, start = 100 * GST_SECOND, end;
+  GstQuery *drain;
+  guint i;
+  GList *l;
+
+  mux = setup_tsmux (&video_src_template, "sink_%d", &padname);
+  /* 1 Mbit/s, so there is plenty of padding and PCR-only packets */
+  g_object_set (mux, "bitrate", (guint64) 1000000, NULL);
+  /* start the output at the running time of the first buffer, not at 0 */
+  gst_util_set_object_arg (G_OBJECT (mux), "start-time-selection", "first");
+
+  fail_unless (gst_element_set_state (mux,
+          GST_STATE_PLAYING) == GST_STATE_CHANGE_SUCCESS,
+      "could not set to playing");
+
+  fail_unless (gst_pad_push_event (mysrcpad,
+          gst_event_new_stream_start ("test")));
+  caps = gst_caps_from_string (VIDEO_CAPS_STRING);
+  fail_unless (gst_pad_set_caps (mysrcpad, caps));
+  gst_caps_unref (caps);
+  gst_segment_init (&segment, GST_FORMAT_TIME);
+  /* the muxer sees running time: it starts late, at 100s, not at 0 */
+  segment.base = start;
+  fail_unless (gst_pad_push_event (mysrcpad, gst_event_new_segment (&segment)));
+
+  ts = 0;
+  for (i = 0; i < 50; ++i) {
+    GstBuffer *inbuffer = gst_buffer_new_and_alloc (400);
+    GstFlowReturn flow;
+
+    GST_BUFFER_PTS (inbuffer) = GST_BUFFER_DTS (inbuffer) = ts;
+    if (i % KEYFRAME_DISTANCE == 0)
+      GST_BUFFER_FLAG_UNSET (inbuffer, GST_BUFFER_FLAG_DELTA_UNIT);
+    else
+      GST_BUFFER_FLAG_SET (inbuffer, GST_BUFFER_FLAG_DELTA_UNIT);
+
+    flow = gst_pad_push (mysrcpad, inbuffer);
+    fail_unless_equals_int (flow, GST_FLOW_OK);
+    ts += 40 * GST_MSECOND;
+  }
+  end = start + ts;
+
+  drain = gst_query_new_drain ();
+  gst_pad_peer_query (mysrcpad, drain);
+  gst_query_unref (drain);
+
+  fail_unless (buffers != NULL);
+  for (l = buffers; l; l = l->next) {
+    GstBuffer *out = GST_BUFFER (l->data);
+
+    GST_LOG ("output PTS %" GST_TIME_FORMAT,
+        GST_TIME_ARGS (GST_BUFFER_PTS (out)));
+    fail_unless (GST_BUFFER_PTS_IS_VALID (out));
+    /* allow one second of slack for the muxer's own latency/PCR offset */
+    fail_unless (GST_BUFFER_PTS (out) + GST_SECOND >= start
+        && GST_BUFFER_PTS (out) <= end + GST_SECOND,
+        "output PTS %" GST_TIME_FORMAT " outside of the input range %"
+        GST_TIME_FORMAT " - %" GST_TIME_FORMAT,
+        GST_TIME_ARGS (GST_BUFFER_PTS (out)), GST_TIME_ARGS (start),
+        GST_TIME_ARGS (end));
+  }
+
+  cleanup_tsmux (mux, padname);
+  g_free (padname);
+}
+
+GST_END_TEST;
+
 static Suite *
 mpegtsmux_suite (void)
 {
@@ -877,6 +961,7 @@ mpegtsmux_suite (void)
   tcase_add_test (tc_chain, test_caps_noop_change);
   tcase_add_test (tc_chain, test_constant_bitrate_does_not_drift);
   tcase_add_test (tc_chain, test_no_endless_padding_before_first_pts);
+  tcase_add_test (tc_chain, test_bitrate_late_start_pts);
 
   return s;
 }

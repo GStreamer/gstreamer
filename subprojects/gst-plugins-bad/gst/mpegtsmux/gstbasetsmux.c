@@ -1465,7 +1465,12 @@ new_packet_cb (GstBuffer * buf, void *user_data, gint64 new_pcr)
 
   gst_buffer_map (buf, &map, GST_MAP_READWRITE);
 
-  if (!GST_CLOCK_TIME_IS_VALID (GST_BUFFER_PTS (buf))) {
+  /* Without a bitrate: take the output PTS from input.
+   * With a bitrate: normally tsmux calculates PTS from its byte count.
+   * If it has not (for a PCR-only packet), let it follow the
+   * agg_segment->position. Avoid using input in this case,
+   * otherwise the offset would be added a second time and PTS would jump. */
+  if (mux->bitrate == 0 && !GST_CLOCK_TIME_IS_VALID (GST_BUFFER_PTS (buf))) {
     /* tsmux isn't generating timestamps. Use the input times */
     GST_BUFFER_PTS (buf) = mux->last_ts;
   }
