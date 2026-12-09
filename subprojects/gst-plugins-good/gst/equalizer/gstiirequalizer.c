@@ -617,14 +617,29 @@ update_coefficients (GstIirEqualizer * equ)
 }
 
 /* Must be called with transform lock! */
-static void
+static gboolean
 alloc_history (GstIirEqualizer * equ, const GstAudioInfo * info)
 {
+  guint64 size;
+
   /* free + alloc = no memcpy */
   g_free (equ->history);
-  equ->history =
-      g_malloc0 (equ->history_size * GST_AUDIO_INFO_CHANNELS (info) *
-      equ->freq_band_count);
+  equ->history = NULL;
+
+  size = (guint64) equ->history_size * GST_AUDIO_INFO_CHANNELS (info) *
+      equ->freq_band_count;
+  if (size == 0)
+    return TRUE;
+
+  equ->history = size < G_MAXSIZE ? g_try_malloc0 (size) : NULL;
+  if (G_UNLIKELY (equ->history == NULL)) {
+    GST_ERROR_OBJECT (equ, "Failed to allocate %" G_GUINT64_FORMAT
+        " bytes of filter history for %u channels", size,
+        GST_AUDIO_INFO_CHANNELS (info));
+    return FALSE;
+  }
+
+  return TRUE;
 }
 
 void
@@ -830,7 +845,7 @@ gst_iir_equalizer_transform_ip (GstBaseTransform * btrans, GstBuffer * buf)
   gint channels = GST_AUDIO_FILTER_CHANNELS (filter);
   gboolean need_new_coefficients;
 
-  if (G_UNLIKELY (channels < 1 || equ->process == NULL))
+  if (G_UNLIKELY (channels < 1 || equ->process == NULL || equ->history == NULL))
     return GST_FLOW_NOT_NEGOTIATED;
 
   BANDS_LOCK (equ);
@@ -889,8 +904,7 @@ gst_iir_equalizer_setup (GstAudioFilter * audio, const GstAudioInfo * info)
       return FALSE;
   }
 
-  alloc_history (equ, info);
-  return TRUE;
+  return alloc_history (equ, info);
 }
 
 void
