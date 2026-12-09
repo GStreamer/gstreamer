@@ -605,7 +605,12 @@ _drm_rgba_fourcc_from_format (GstVideoFormat format, int plane,
       return DRM_FORMAT_R16;
 
     case GST_VIDEO_FORMAT_AV12:
-      *out_format = plane == 1 ? GST_GL_RED : GST_GL_RG;
+      /*
+       * - Plane 0 is Luma (R8/RED)
+       * - Plane 1 is CbCr (RG)
+       * - Plane 2 is Alpha (R8/RED)
+       */
+      *out_format = plane == 1 ? GST_GL_RG : GST_GL_RED;
       return plane == 1 ? rg_fourcc : DRM_FORMAT_R8;
 
     case GST_VIDEO_FORMAT_Y210:
