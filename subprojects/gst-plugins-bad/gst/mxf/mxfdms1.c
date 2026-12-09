@@ -3099,6 +3099,9 @@ mxf_dms1_shot_handle_tag (MXFMetadataBase * metadata, MXFPrimerPack * primer,
   } else if (memcmp (tag_ul, &shot_track_ids_ul, 16) == 0) {
     guint32 len, i;
 
+    if (tag_size < 8)
+      goto error;
+
     len = GST_READ_UINT32_BE (tag_data);
     GST_DEBUG ("  number of shot track ids = %u", len);
     if (len == 0)
