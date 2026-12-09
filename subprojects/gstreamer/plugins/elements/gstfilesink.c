@@ -204,6 +204,11 @@ gst_fopen (const gchar * filename, const gchar * mode, gboolean o_sync)
   if (o_sync)
     flags |= O_SYNC;
 
+#ifdef O_CLOEXEC
+  /* Never hand the file to a child process. */
+  flags |= O_CLOEXEC;
+#endif
+
   fd = open (filename, flags, 0666);
 
   if (fd < 0)
