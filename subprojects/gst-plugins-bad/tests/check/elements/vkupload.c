@@ -291,6 +291,10 @@ vkupload_suite (void)
   gboolean have_instance;
 
   suite_add_tcase (s, tc_basic);
+  /* FIXME: each format/resolution creates its own Vulkan instance and device,
+   * which exceeds the default timeout when the GPU is shared with other tests,
+   * reproduced with the NVIDIA driver */
+  tcase_set_timeout (tc_basic, 60);
 
   instance = gst_vulkan_instance_new ();
   have_instance = gst_vulkan_instance_open (instance, NULL);

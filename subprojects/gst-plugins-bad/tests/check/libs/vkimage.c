@@ -934,6 +934,9 @@ vkimage_suite (void)
 
   suite_add_tcase (s, tc_basic);
   tcase_add_checked_fixture (tc_basic, setup, teardown);
+  /* FIXME: the stress tests exceed the default timeout when the GPU is shared
+   * with other tests running in parallel, reproduced with the NVIDIA driver */
+  tcase_set_timeout (tc_basic, 60);
 
   instance = gst_vulkan_instance_new ();
   have_instance = gst_vulkan_instance_open (instance, NULL);
