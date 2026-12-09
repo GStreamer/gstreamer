@@ -3701,14 +3701,11 @@ mxf_metadata_dm_segment_handle_tag (MXFMetadataBase * metadata,
       tag_data += 8;
       tag_size -= 8;
 
-      if (len < tag_size / 4)
+      if (tag_size / 4 < len)
         goto error;
 
       self->n_track_ids = len;
       self->track_ids = g_new0 (guint32, len);
-
-      tag_data += 8;
-      tag_size -= 8;
 
       for (i = 0; i < len; i++) {
         self->track_ids[i] = GST_READ_UINT32_BE (tag_data);
