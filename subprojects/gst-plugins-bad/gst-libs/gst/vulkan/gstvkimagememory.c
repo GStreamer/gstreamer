@@ -251,8 +251,10 @@ _vk_image_mem_new_alloc_with_image_info (GstAllocator * allocator,
     info.pQueueFamilyIndices = (uint32_t *) qfi->data;
     info.queueFamilyIndexCount = qfi->len;
 
+    /* Not an error: sharing across several queue families without ownership
+     * transfers requires the concurrent sharing mode. */
     if (info.sharingMode == VK_SHARING_MODE_EXCLUSIVE && qfi->len > 1)
-      GST_CAT_WARNING (GST_CAT_VULKAN_IMAGE_MEMORY,
+      GST_CAT_INFO (GST_CAT_VULKAN_IMAGE_MEMORY,
           "%d queue families, overriding to VK_SHARING_MODE_CONCURRENT",
           qfi->len);
     info.sharingMode =
