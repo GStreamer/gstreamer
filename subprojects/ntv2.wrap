@@ -5,6 +5,7 @@ source_filename = libajantv2-ntv2_18_0_0.tar.gz
 source_fallback_url = https://gstreamer.freedesktop.org/data/src/mirror/libajantv2/ntv2_18_0_0.tar.gz
 source_hash = 46ea35f131ac795107d953d86de63fe3a490594b8abb109ad2d1efcb2eeaf1fa
 patch_directory = ntv2
+diff_files = ntv2/0001-Issue-sw-ntv2-top-1618-fixes-for-GitHub-issues-81-82.patch
 
 [provide]
 libajantv2 = libajantv2_dep

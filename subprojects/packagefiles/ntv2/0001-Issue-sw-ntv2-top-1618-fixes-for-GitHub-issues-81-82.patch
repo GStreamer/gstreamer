@@ -1,0 +1,119 @@
+From 6f4d7de099ca370ae53ff02e08e592811058ada6 Mon Sep 17 00:00:00 2001
+From: MrBill <bills@aja.com>
+Date: Fri, 16 Oct 2026 21:28:47 -0400
+Subject: [PATCH] =?UTF-8?q?Issue=20sw/ntv2/top#1618:=20fixes=20for=20GitHu?=
+ =?UTF-8?q?b=20issues=2081=20&=2082=20=E2=80=A2=20AutoCirculateTransfer=20?=
+ =?UTF-8?q?now=20checks=20AC=20debug=20logging=20before=20logging=20msg=20?=
+ =?UTF-8?q?=E2=80=A2=20added=20speedy=20NTV2GetHostName=20utility=20?=
+ =?UTF-8?q?=E2=80=A2=20CNTV2Card::GetDescription=20now=20uses=20NTV2GetHos?=
+ =?UTF-8?q?tName=20instead=20of=20AJASystemInfo=20=E2=80=A2=20Thanks=20to?=
+ =?UTF-8?q?=20github.com/jirimatela=20&=20github.com/MatXP=20https://githu?=
+ =?UTF-8?q?b.com/aja-video/libajantv2/issues/81=20https://github.com/aja-v?=
+ =?UTF-8?q?ideo/libajantv2/issues/82?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ ajantv2/includes/ntv2utils.h      |  1 +
+ ajantv2/src/ntv2autocirculate.cpp |  5 ++++-
+ ajantv2/src/ntv2card.cpp          |  4 +---
+ ajantv2/src/ntv2utils.cpp         | 30 ++++++++++++++++++++++++++----
+ 4 files changed, 32 insertions(+), 8 deletions(-)
+
+diff --git a/ajantv2/includes/ntv2utils.h b/ajantv2/includes/ntv2utils.h
+index 96b3c47..f7ea224 100644
+--- a/ajantv2/includes/ntv2utils.h
++++ b/ajantv2/includes/ntv2utils.h
+@@ -1102,6 +1102,7 @@ AJAExport NTV2DeviceID NTV2GetDeviceIDFromBitfileName	(const std::string & inBit
+ AJAExport std::string NTV2GetFirmwareFolderPath			(const bool inAddTrailingPathDelim = false);
+ AJAExport std::string NTV2GetPluginsFolderPath			(const bool inAddTrailingPathDelim = false);	//	New in SDK 18.0
+ AJAExport std::string NTV2GetVDevFolderPath				(const bool inAddTrailingPathDelim = false);	//	New in SDK 18.0
++AJAExport std::string NTV2GetHostName					(void);											//	New in SDK 18.1
+ AJAExport std::ostream & operator << (std::ostream & inOutStream, const RP188_STRUCT & inObj);
+ AJAExport std::string NTV2GetVersionString				(const bool inDetailed = false);
+ AJAExport std::string NTV2RegisterNumberToString		(const NTV2RegisterNumber		inValue);	//	New in SDK 12.0
+diff --git a/ajantv2/src/ntv2autocirculate.cpp b/ajantv2/src/ntv2autocirculate.cpp
+index 0277208..d632e91 100644
+--- a/ajantv2/src/ntv2autocirculate.cpp
++++ b/ajantv2/src/ntv2autocirculate.cpp
+@@ -944,7 +944,10 @@ bool CNTV2Card::AutoCirculateTransfer (const NTV2Channel inChannel, AUTOCIRCULAT
+ 	#endif	//	AJA_NTV2_CLEAR_HOST_ANC_BUFFER_TAIL_AFTER_CAPTURE_XFER
+ 
+ 	if (result)
+-		ACDBG(GetDescription() << ": Transfer successful for Ch" << DEC(inChannel+1));
++	{	//	This runs for every frame:  don't build the message unless actively monitoring AC debug output
++		if (AJADebug::IsActive(AJA_DebugUnit_AutoCirculate))
++			ACDBG(GetDescription() << ": Transfer successful for Ch" << DEC(inChannel+1));
++	}
+ 	else
+ 		ACFAIL(GetDescription() << ": Transfer failed on Ch" << DEC(inChannel+1));
+ 	return result;
+diff --git a/ajantv2/src/ntv2card.cpp b/ajantv2/src/ntv2card.cpp
+index 1808f90..a747f9e 100644
+--- a/ajantv2/src/ntv2card.cpp
++++ b/ajantv2/src/ntv2card.cpp
+@@ -143,11 +143,9 @@ string CNTV2Card::GetDescription (void) const
+ 	if (IsRemote())
+ 		return CNTV2DriverInterface::GetDescription();
+ 
++	string hostName(::NTV2GetHostName()), snStr;
+ 	CNTV2Card * pCard = (CNTV2Card*)(this);	//	Ugly: *sigh* If only most CNTV2Card member functions were 'const'
+ 	ostringstream oss;
+-	string hostName("localhost"), snStr;
+-	AJASystemInfo sysInfo (AJA_SystemInfoMemoryUnit_Megabytes, AJA_SystemInfoSection_System);
+-	sysInfo.GetValue(AJA_SystemInfoTag_System_Name, hostName);
+ 	oss << pCard->GetModelName();
+ 	if (!pCard->GetSerialNumberString(snStr))
+ 		snStr.clear();
+diff --git a/ajantv2/src/ntv2utils.cpp b/ajantv2/src/ntv2utils.cpp
+index 501b251..16454ca 100644
+--- a/ajantv2/src/ntv2utils.cpp
++++ b/ajantv2/src/ntv2utils.cpp
+@@ -18,10 +18,10 @@
+ #include "ajabase/system/lock.h"
+ #include "ajabase/system/info.h"
+ #include "ajabase/common/common.h"
+-#if defined(AJALinux)
+-	#include <string.h>	 // For memset
+-	#include <stdint.h>
+-
++#if defined(AJAMac)
++	#include <sys/sysctl.h>
++#elif defined(AJALinux)
++	#include <unistd.h>
+ #endif
+ #include <algorithm>
+ #include <sstream>
+@@ -7726,6 +7726,28 @@ string NTV2GetVDevFolderPath (const bool inAddTrailingPathDelim)
+ 	return fwPath;
+ }
+ 
++string NTV2GetHostName (void)
++{	//	This function can be called every frame, so avoid using AJASystemInfo (very slow on Linux)
++	string hostName("localhost");
++	#if defined(AJALinux)
++		char tmpBuf[256] = {0};
++		if (::gethostname(tmpBuf, sizeof(tmpBuf) - 1) == 0)
++			hostName = tmpBuf;
++	#elif defined(AJAMac)
++		char tmpBuf[256];
++		size_t sz = sizeof(tmpBuf);
++		if (::sysctlbyname("kern.hostname", tmpBuf, &sz, nullptr, 0) == 0)
++			hostName = tmpBuf;
++	#elif defined(MSWindows)
++		TCHAR tmpBuf[256] = TEXT("");
++		DWORD sz = MAX_COMPUTERNAME_LENGTH*2;
++		if (GetComputerNameEx(ComputerNameDnsHostname, tmpBuf, &sz))
++			hostName = tmpBuf;
++	#else
++	#endif
++	return hostName;
++}
++
+ 
+ NTV2DeviceIDSet NTV2GetSupportedDevices (const NTV2DeviceKinds inKinds)
+ {										//////////	!!! PLEASE MAINTAIN ALPHABETIC ORDER !!!	//////////
+-- 
+2.56.1
+
