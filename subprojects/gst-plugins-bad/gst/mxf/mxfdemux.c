@@ -2101,8 +2101,8 @@ get_partition_for_stream_offset (GstMXFDemux * demux,
     next_partition = NULL;
   }
 
-  if (offset_partition
-      && stream_offset < offset_partition->partition.body_offset)
+  if (!offset_partition
+      || stream_offset < offset_partition->partition.body_offset)
     return NULL;
 
   GST_DEBUG_OBJECT (demux,
@@ -3086,7 +3086,8 @@ gst_mxf_demux_handle_generic_container_essence_element (GstMXFDemux * demux,
       /* FIXME we probably need something similar in reverse playback too */
       GstMXFDemuxPad *earliest = gst_mxf_demux_get_earliest_pad (demux);
       GstClockTime earliest_time =
-          gst_mxf_demux_pad_get_current_time (demux, earliest);
+          earliest ? gst_mxf_demux_pad_get_current_time (demux,
+          earliest) : GST_CLOCK_TIME_NONE;
 
       if (earliest && earliest != pad && earliest_time < time &&
           time - earliest_time > demux->max_drift) {
