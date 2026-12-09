@@ -10380,6 +10380,11 @@ sctp_chunk_retransmission(struct sctp_inpcb *inp,
 					/* Nope, not the net in question */
 					continue;
 				}
+				if (fwd->data == NULL) {
+					SCTP_PRINTF("TSN:%x fwd->snd_count:%d fwd->sent:%d can't retran - no data\n",
+					            fwd->rec.data.tsn, fwd->snd_count, fwd->sent);
+					continue;
+				}
 				if (data_auth_reqd && (auth == NULL)) {
 					dmtu = sctp_get_auth_chunk_len(stcb->asoc.peer_hmac_id);
 				} else
