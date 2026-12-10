@@ -42,6 +42,7 @@
 
 #ifdef HAVE_UNISTD_H
 #include <unistd.h>
+#include <fcntl.h>
 #endif
 
 #include <errno.h>
@@ -179,7 +180,12 @@ gst_registry_binary_cache_init (GstRegistry * registry, const char *location)
 
   cache->location = location;
   cache->tmp_location = g_strconcat (location, ".tmpXXXXXX", NULL);
+#ifdef O_CLOEXEC
+  fd = g_mkstemp_full (cache->tmp_location, O_RDWR | O_CLOEXEC,
+      S_IRUSR | S_IWUSR);
+#else
   fd = g_mkstemp (cache->tmp_location);
+#endif
   if (fd == -1) {
     int ret;
     GStatBuf statbuf;
@@ -199,7 +205,12 @@ gst_registry_binary_cache_init (GstRegistry * registry, const char *location)
     /* the previous g_mkstemp call overwrote the XXXXXX placeholder ... */
     g_free (cache->tmp_location);
     cache->tmp_location = g_strconcat (location, ".tmpXXXXXX", NULL);
+#ifdef O_CLOEXEC
+    fd = g_mkstemp_full (cache->tmp_location, O_RDWR | O_CLOEXEC,
+        S_IRUSR | S_IWUSR);
+#else
     fd = g_mkstemp (cache->tmp_location);
+#endif
 
     if (fd == -1) {
       GST_DEBUG ("g_mkstemp() failed: %s", g_strerror (errno));

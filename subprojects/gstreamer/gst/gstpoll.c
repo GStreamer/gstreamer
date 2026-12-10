@@ -689,8 +689,22 @@ gst_poll_new (gboolean controllable)
   {
     gint control_sock[2];
 
+#ifdef SOCK_CLOEXEC
+    if (socketpair (PF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, control_sock) < 0) {
+      if (errno != EINVAL)
+        goto no_socket_pair;
+      /* kernel without SOCK_CLOEXEC support */
+      if (socketpair (PF_UNIX, SOCK_STREAM, 0, control_sock) < 0)
+        goto no_socket_pair;
+      fcntl (control_sock[0], F_SETFD, FD_CLOEXEC);
+      fcntl (control_sock[1], F_SETFD, FD_CLOEXEC);
+    }
+#else
     if (socketpair (PF_UNIX, SOCK_STREAM, 0, control_sock) < 0)
       goto no_socket_pair;
+    fcntl (control_sock[0], F_SETFD, FD_CLOEXEC);
+    fcntl (control_sock[1], F_SETFD, FD_CLOEXEC);
+#endif
 
     nset->control_read_fd.fd = control_sock[0];
     nset->control_write_fd.fd = control_sock[1];

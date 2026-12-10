@@ -79,9 +79,6 @@
 #define off_t guint64
 #else
 #include <unistd.h>
-#endif
-
-#ifdef __BIONIC__               /* Android */
 #include <fcntl.h>
 #endif
 
@@ -1810,7 +1807,10 @@ gst_queue2_open_temp_location_file (GstQueue2 * queue)
   name = g_strdup (queue->temp_template);
 
 #ifdef __BIONIC__
-  fd = g_mkstemp_full (name, O_RDWR | O_LARGEFILE, S_IRUSR | S_IWUSR);
+  fd = g_mkstemp_full (name, O_RDWR | O_LARGEFILE | O_CLOEXEC,
+      S_IRUSR | S_IWUSR);
+#elif defined (O_CLOEXEC)
+  fd = g_mkstemp_full (name, O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR);
 #else
   fd = g_mkstemp (name);
 #endif
@@ -1901,6 +1901,11 @@ gst_queue2_flush_temp_file (GstQueue2 * queue)
   GST_DEBUG_OBJECT (queue, "flushing temp file");
 
   queue->temp_file = g_freopen (queue->temp_location, "wb+", queue->temp_file);
+
+#ifndef G_OS_WIN32
+  if (queue->temp_file)
+    fcntl (fileno (queue->temp_file), F_SETFD, FD_CLOEXEC);
+#endif
 }
 
 static void

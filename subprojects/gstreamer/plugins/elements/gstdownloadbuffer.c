@@ -68,9 +68,6 @@
 #define lseek _lseeki64
 #else
 #include <unistd.h>
-#endif
-
-#ifdef __BIONIC__
 #include <fcntl.h>
 #endif
 
@@ -898,7 +895,10 @@ gst_download_buffer_open_temp_location_file (GstDownloadBuffer * dlbuf)
   /* make copy of the template, we don't want to change this */
   name = g_strdup (dlbuf->temp_template);
 #ifdef __BIONIC__
-  fd = g_mkstemp_full (name, O_RDWR | O_LARGEFILE, S_IRUSR | S_IWUSR);
+  fd = g_mkstemp_full (name, O_RDWR | O_LARGEFILE | O_CLOEXEC,
+      S_IRUSR | S_IWUSR);
+#elif defined (O_CLOEXEC)
+  fd = g_mkstemp_full (name, O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR);
 #else
   fd = g_mkstemp (name);
 #endif

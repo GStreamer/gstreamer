@@ -492,6 +492,9 @@ gst_file_src_start (GstBaseSrc * basesrc)
 #if defined (__BIONIC__)
   flags |= O_LARGEFILE;
 #endif
+#ifdef O_CLOEXEC
+  flags |= O_CLOEXEC;
+#endif
 
   if (src->filename == NULL || src->filename[0] == '\0')
     goto no_filename;
