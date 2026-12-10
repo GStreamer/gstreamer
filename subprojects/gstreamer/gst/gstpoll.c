@@ -1389,9 +1389,16 @@ gst_poll_fd_has_pri (const GstPoll * set, GstPollFD * fd)
  * Wait for activity on the file descriptors in @set. This function waits up to
  * the specified @timeout.  A timeout of #GST_CLOCK_TIME_NONE waits forever.
  *
+ * This function can be interrupted by a signal, in which case -1 will be
+ * returned with errno set to EINTR.
+ *
  * For #GstPoll objects created with gst_poll_new(), this function can only be
  * called from a single thread at a time.  If called from multiple threads,
  * -1 will be returned with errno set to EPERM.
+ *
+ * When the #GstPoll is in flushing state, as set with
+ * gst_poll_set_flushing(), this function will return -1 with errno set to
+ * EBUSY.
  *
  * This is not true for timer #GstPoll objects created with
  * gst_poll_new_timer(), where it is allowed to have multiple threads waiting
