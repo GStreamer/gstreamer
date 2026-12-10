@@ -195,7 +195,7 @@ gst_kms_allocator_set_property (GObject * object, guint prop_id,
     case PROP_DRM_FD:{
       int fd = g_value_get_int (value);
       if (fd > -1)
-        alloc->priv->fd = dup (fd);
+        alloc->priv->fd = fcntl (fd, F_DUPFD_CLOEXEC, 0);
       break;
     }
     default:

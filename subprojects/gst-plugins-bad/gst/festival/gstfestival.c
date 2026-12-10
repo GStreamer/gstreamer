@@ -99,6 +99,7 @@
 #include <io.h>
 #else
 #include <sys/socket.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -314,7 +315,11 @@ gst_festival_chain (GstPad * pad, GstObject * parent, GstBuffer * buf)
   GST_LOG_OBJECT (festival, "Got text buffer, %" G_GSIZE_FORMAT " bytes",
       gst_buffer_get_size (buf));
 
+#ifdef F_DUPFD_CLOEXEC
+  f = fcntl (festival->info->server_fd, F_DUPFD_CLOEXEC, 0);
+#else
   f = dup (festival->info->server_fd);
+#endif
   if (f < 0)
     goto fail_open;
   fd = fdopen (f, "wb");
@@ -396,12 +401,20 @@ festival_socket_open (const char *host, int port)
   struct hostent *serverhost;
   int fd;
 
+#ifdef SOCK_CLOEXEC
+  fd = socket (AF_INET, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_TCP);
+#else
   fd = socket (AF_INET, SOCK_STREAM, IPPROTO_TCP);
+#endif
 
   if (fd < 0) {
     fprintf (stderr, "festival_client: can't get socket\n");
     return -1;
   }
+#if !defined(G_OS_WIN32) && !defined(SOCK_CLOEXEC)
+  fcntl (fd, F_SETFD, FD_CLOEXEC);
+#endif
+
   memset (&serv_addr, 0, sizeof (serv_addr));
   if ((serv_addr.sin_addr.s_addr = inet_addr (host)) == -1) {
     /* its a name rather than an ipnum */

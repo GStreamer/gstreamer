@@ -196,7 +196,7 @@ setup_socket (GstAvtpCrfBase * avtpcrfbase)
   guint8 addr[ETH_ALEN];
   int fd, res, ifindex;
 
-  fd = socket (AF_PACKET, SOCK_DGRAM, htons (ETH_P_ALL));
+  fd = socket (AF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC, htons (ETH_P_ALL));
   if (fd < 0) {
     GST_ERROR_OBJECT (avtpcrfbase, "Failed to open socket: %s",
         g_strerror (errno));

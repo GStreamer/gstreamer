@@ -192,14 +192,14 @@ gst_v4l2_decoder_open (GstV4l2Decoder * self)
     return TRUE;
   }
 
-  self->media_fd = open (self->media_device, 0);
+  self->media_fd = open (self->media_device, O_CLOEXEC);
   if (self->media_fd < 0) {
     GST_ERROR_OBJECT (self, "Failed to open '%s': %s",
         self->media_device, g_strerror (errno));
     return FALSE;
   }
 
-  self->video_fd = open (self->video_device, O_NONBLOCK);
+  self->video_fd = open (self->video_device, O_NONBLOCK | O_CLOEXEC);
   if (self->video_fd < 0) {
     GST_ERROR_OBJECT (self, "Failed to open '%s': %s",
         self->video_device, g_strerror (errno));

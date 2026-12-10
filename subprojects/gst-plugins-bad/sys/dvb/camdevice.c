@@ -112,7 +112,7 @@ cam_device_open (CamDevice * device, const char *filename)
 
   GST_INFO ("opening CA device %s", filename);
 
-  ret = open (filename, O_RDWR);
+  ret = open (filename, O_RDWR | O_CLOEXEC);
   if (ret == -1) {
     GST_ERROR ("can't open CA device: %s", g_strerror (errno));
     return FALSE;

@@ -1636,7 +1636,7 @@ gst_dvbsrc_open_frontend (GstDvbSrc * object, gboolean writable)
 
   /* open frontend */
   LOOP_WHILE_EINTR (object->fd_frontend,
-      open (frontend_dev, writable ? O_RDWR : O_RDONLY));
+      open (frontend_dev, (writable ? O_RDWR : O_RDONLY) | O_CLOEXEC));
   if (object->fd_frontend < 0) {
     switch (errno) {
       case ENOENT:
@@ -1851,7 +1851,7 @@ gst_dvbsrc_open_dvr (GstDvbSrc * object)
   GST_INFO_OBJECT (object, "Using DVR device: %s", dvr_dev);
 
   /* open DVR */
-  if ((object->fd_dvr = open (dvr_dev, O_RDONLY | O_NONBLOCK)) < 0) {
+  if ((object->fd_dvr = open (dvr_dev, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) {
     switch (errno) {
       case ENOENT:
         GST_ELEMENT_ERROR (object, RESOURCE, NOT_FOUND,
@@ -2843,7 +2843,7 @@ gst_dvbsrc_set_pes_filters (GstDvbSrc * object)
 
     if (*fd >= 0)
       close (*fd);
-    if ((*fd = open (demux_dev, O_RDWR)) < 0) {
+    if ((*fd = open (demux_dev, O_RDWR | O_CLOEXEC)) < 0) {
       GST_ERROR_OBJECT (object, "Error opening demuxer: %s (%s)",
           g_strerror (errno), demux_dev);
       continue;

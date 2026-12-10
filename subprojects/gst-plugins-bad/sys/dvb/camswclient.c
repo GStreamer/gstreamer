@@ -87,7 +87,7 @@ cam_sw_client_open (CamSwClient * client, const char *sock_path)
   memcpy (addr.sun_path, sock_path, strlen (sock_path) + 1);
 
   GST_INFO ("connecting to softcam socket: %s", sock_path);
-  if ((client->sock = socket (PF_UNIX, SOCK_STREAM, 0)) < 0) {
+  if ((client->sock = socket (PF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0)) < 0) {
     GST_ERROR ("Failed to create a socket, error: %s", g_strerror (errno));
     return FALSE;
   }

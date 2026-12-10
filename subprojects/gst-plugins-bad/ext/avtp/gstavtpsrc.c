@@ -217,7 +217,7 @@ gst_avtp_src_start (GstBaseSrc * basesrc)
     return FALSE;
   }
 
-  fd = socket (AF_PACKET, SOCK_DGRAM, htons (ETH_P_TSN));
+  fd = socket (AF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC, htons (ETH_P_TSN));
   if (fd < 0) {
     GST_ELEMENT_ERROR (avtpsrc, RESOURCE, OPEN_READ, (NULL),
         ("Failed to open socket: %s", g_strerror (errno)));

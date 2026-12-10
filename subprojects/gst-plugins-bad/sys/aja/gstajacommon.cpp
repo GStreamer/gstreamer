@@ -820,7 +820,11 @@ GstAjaNtv2Device* gst_aja_ntv2_device_obtain(const gchar* device_identifier) {
   {
     unique_string_ptr path(
         g_strdup_printf("/dev/ajantv2%d", device->GetIndexNumber()), &g_free);
+#ifdef O_CLOEXEC
+    fd = open(path.get(), O_RDONLY | O_CLOEXEC);
+#else
     fd = open(path.get(), O_RDONLY);
+#endif
     if (fd < 0) {
       GST_ERROR("Failed to open device node %s: %s", path.get(),
                 g_strerror(errno));
@@ -837,7 +841,11 @@ GstAjaNtv2Device* gst_aja_ntv2_device_obtain(const gchar* device_identifier) {
       unique_string_ptr path(
           g_strdup_printf("%s/gst-aja-%s.lock", tmpdir, serial.c_str()),
           &g_free);
+#ifdef O_CLOEXEC
+      fd = open(path.get(), O_RDONLY | O_CLOEXEC);
+#else
       fd = open(path.get(), O_RDONLY);
+#endif
       if (fd < 0) {
         GST_ERROR("Failed to open lockfile %s: %s", path.get(),
                   g_strerror(errno));

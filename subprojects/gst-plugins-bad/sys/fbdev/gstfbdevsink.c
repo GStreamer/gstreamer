@@ -298,7 +298,7 @@ gst_fbdevsink_start (GstBaseSink * bsink)
     fbdevsink->device = g_strdup ("/dev/fb0");
   }
 
-  fbdevsink->fd = open (fbdevsink->device, O_RDWR);
+  fbdevsink->fd = open (fbdevsink->device, O_RDWR | O_CLOEXEC);
 
   if (fbdevsink->fd == -1)
     return FALSE;

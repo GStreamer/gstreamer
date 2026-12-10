@@ -230,7 +230,7 @@ gst_avtp_sink_init_socket (GstAvtpSink * avtpsink)
     return FALSE;
   }
 
-  fd = socket (AF_PACKET, SOCK_DGRAM, htons (ETH_P_TSN));
+  fd = socket (AF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC, htons (ETH_P_TSN));
   if (fd < 0) {
     GST_ERROR_OBJECT (avtpsink, "Failed to open socket: %s",
         g_strerror (errno));

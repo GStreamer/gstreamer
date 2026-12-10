@@ -137,7 +137,7 @@ attribute_read (const char *path, const char *file, void *buf, unsigned int len)
   if (!f)
     return -ENOMEM;
 
-  fd = open (f, O_RDONLY);
+  fd = open (f, O_RDONLY | O_CLOEXEC);
   free (f);
   if (fd == -1) {
     printf ("Failed to open attribute %s: %s\n", file, strerror (errno));

@@ -335,7 +335,7 @@ gst_v4l2_codec_find_devices (void)
     GList *codec_entities, *c;
     gboolean ret;
 
-    fd = open (path, 0);
+    fd = open (path, O_CLOEXEC);
     if (fd < 0)
       continue;
 

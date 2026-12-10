@@ -17,6 +17,7 @@
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/types.h>
 #include "gstwpeextension.h"
@@ -101,7 +102,11 @@ render (GstBaseSink * sink, GstBuffer * buf)
       snprintf (filename, 1024, "%s/%s-%d-%s", g_get_user_runtime_dir (),
           "gstwpe-shm", init++, "XXXXXX");
 
+#ifdef O_CLOEXEC
+      fds[0] = g_mkstemp_full (filename, O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR);
+#else
       fds[0] = g_mkstemp (filename);
+#endif
       if (fds[0] < 0) {
         gst_buffer_unmap (buf, &info);
         GST_ELEMENT_ERROR (self, RESOURCE, READ,

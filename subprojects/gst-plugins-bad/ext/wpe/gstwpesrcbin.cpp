@@ -100,6 +100,7 @@
 
 #include <sys/mman.h>
 #include <unistd.h>
+#include <fcntl.h>
 
 G_DEFINE_TYPE (GstWpeAudioPad, gst_wpe_audio_pad, GST_TYPE_GHOST_PAD);
 
@@ -268,7 +269,7 @@ gst_wpe_src_set_audio_shm (GstWpeSrc* src, GUnixFDList *fds, guint32 id)
   if (audio_pad->fd > 0)
     close(audio_pad->fd);
 
-  audio_pad->fd = dup(fd);
+  audio_pad->fd = fcntl (fd, F_DUPFD_CLOEXEC, 0);
 }
 
 void
