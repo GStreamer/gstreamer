@@ -522,8 +522,15 @@ gst_hdv1394src_start (GstBaseSrc * bsrc)
 
   src->connected = FALSE;
 
+#ifdef SOCK_CLOEXEC
+  if (socketpair (PF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, control_sock) < 0)
+    goto socket_pair;
+#else
   if (socketpair (PF_UNIX, SOCK_STREAM, 0, control_sock) < 0)
     goto socket_pair;
+  fcntl (control_sock[0], F_SETFD, FD_CLOEXEC);
+  fcntl (control_sock[1], F_SETFD, FD_CLOEXEC);
+#endif
 
   READ_SOCKET (src) = control_sock[0];
   WRITE_SOCKET (src) = control_sock[1];

@@ -193,7 +193,7 @@ gst_ossdmabuffer_acquire (GstRingBuffer * buf, GstRingBufferSpec * spec)
   mode = O_RDWR;
   mode |= O_NONBLOCK;
 
-  obuf->fd = open ("/dev/dsp", mode, 0);
+  obuf->fd = open ("/dev/dsp", mode | O_CLOEXEC, 0);
   if (obuf->fd == -1) {
     perror ("OPEN");
     return FALSE;

@@ -430,7 +430,7 @@ gst_oss4_sink_open (GstAudioSink * asink, gboolean silent_errors)
    * non-blocking because we can't be sure that this is really a genuine
    * OSS4 device with well-behaved drivers etc. We really don't want to
    * hang forever under any circumstances. */
-  oss->fd = open (device, O_WRONLY | O_NONBLOCK, 0);
+  oss->fd = open (device, O_WRONLY | O_NONBLOCK | O_CLOEXEC, 0);
   if (oss->fd == -1) {
     switch (errno) {
       case EBUSY:
@@ -457,7 +457,7 @@ gst_oss4_sink_open (GstAudioSink * asink, gboolean silent_errors)
     GST_WARNING_OBJECT (oss, "failed to unset O_NONBLOCK (buggy driver?), "
         "will try to re-open device now");
     gst_oss4_sink_close (asink);
-    if ((oss->fd = open (device, O_WRONLY, 0)) == -1)
+    if ((oss->fd = open (device, O_WRONLY | O_CLOEXEC, 0)) == -1)
       goto non_block;
   }
 

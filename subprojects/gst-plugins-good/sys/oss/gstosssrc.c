@@ -358,7 +358,7 @@ gst_oss_src_open (GstAudioSrc * asrc)
   mode = O_RDONLY;
   mode |= O_NONBLOCK;
 
-  oss->fd = open (oss->device, mode, 0);
+  oss->fd = open (oss->device, mode | O_CLOEXEC, 0);
   if (oss->fd == -1) {
     switch (errno) {
       case EACCES:

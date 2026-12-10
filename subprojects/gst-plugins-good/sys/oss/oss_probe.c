@@ -56,7 +56,7 @@ main (int argc, char *argv[])
   int i;
   Probe *probe;
 
-  fd = open ("/dev/dsp", O_RDWR);
+  fd = open ("/dev/dsp", O_RDWR | O_CLOEXEC);
   if (fd < 0) {
     perror ("/dev/dsp");
     exit (1);

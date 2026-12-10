@@ -167,7 +167,7 @@ gst_oss4_property_probe_find_device_name_nofd (GstObject * obj,
   gboolean res;
   int fd;
 
-  fd = open ("/dev/mixer", O_RDONLY);
+  fd = open ("/dev/mixer", O_RDONLY | O_CLOEXEC);
   if (fd < 0)
     return FALSE;
 
@@ -251,11 +251,11 @@ gst_oss4_property_probe_get_values (GstObject * probe, const gchar * pname)
 
   /* copy fd if it's open, so we can just unconditionally close() later */
   if (fd != -1)
-    fd = dup (fd);
+    fd = fcntl (fd, F_DUPFD_CLOEXEC, 0);
 
   /* this will also catch the unlikely case where the above dup() failed */
   if (fd == -1) {
-    fd = open ("/dev/mixer", O_RDONLY | O_NONBLOCK, 0);
+    fd = open ("/dev/mixer", O_RDONLY | O_NONBLOCK | O_CLOEXEC, 0);
     if (fd < 0)
       goto open_failed;
     else if (!gst_oss4_audio_check_version (GST_OBJECT (probe), fd))

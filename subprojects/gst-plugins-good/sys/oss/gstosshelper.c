@@ -387,7 +387,7 @@ gst_oss_helper_get_card_name (const gchar * mixer_name)
   gchar *name = NULL;
 
   GST_INFO ("Opening mixer for device %s", mixer_name);
-  fd = open (mixer_name, O_RDWR);
+  fd = open (mixer_name, O_RDWR | O_CLOEXEC);
   if (fd == -1)
     goto open_failed;
 

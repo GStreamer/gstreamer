@@ -584,6 +584,12 @@ v4l2_ioctl_wrapper (gint fd, ioctl_req_t request, ...)
 
 #endif /* HAVE_LIBV4L2 */
 
+static int
+gst_v4l2_dup_cloexec (int fd)
+{
+  return fcntl (fd, F_DUPFD_CLOEXEC, 0);
+}
+
 GstV4l2Object *
 gst_v4l2_object_new (GstElement * element,
     GstObject * debug_object,
@@ -645,7 +651,7 @@ gst_v4l2_object_new (GstElement * element,
   {
     v4l2object->fd_open = NULL;
     v4l2object->close = close;
-    v4l2object->dup = dup;
+    v4l2object->dup = gst_v4l2_dup_cloexec;
     v4l2object->ioctl = ioctl;
     v4l2object->read = read;
     v4l2object->mmap = mmap;

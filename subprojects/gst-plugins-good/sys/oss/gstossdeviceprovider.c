@@ -55,10 +55,10 @@ add_device (GstDeviceProvider * provider, GstOssDeviceType type, gint devno)
 
   switch (type) {
     case GST_OSS_DEVICE_TYPE_SOURCE:
-      fd = open (devpath, O_RDONLY);
+      fd = open (devpath, O_RDONLY | O_CLOEXEC);
       break;
     case GST_OSS_DEVICE_TYPE_SINK:
-      fd = open (devpath, O_WRONLY);
+      fd = open (devpath, O_WRONLY | O_CLOEXEC);
       break;
     default:
       g_assert_not_reached ();

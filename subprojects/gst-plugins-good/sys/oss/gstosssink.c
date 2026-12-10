@@ -366,7 +366,7 @@ gst_oss_sink_open (GstAudioSink * asink)
   mode = O_WRONLY;
   mode |= O_NONBLOCK;
 
-  oss->fd = open (oss->device, mode, 0);
+  oss->fd = open (oss->device, mode | O_CLOEXEC, 0);
   if (oss->fd == -1) {
     switch (errno) {
       case EBUSY:
@@ -431,7 +431,7 @@ gst_oss_sink_prepare (GstAudioSink * asink, GstAudioRingBufferSpec * spec)
     /* some drivers do no support unsetting the non-blocking flag, try to
      * close/open the device then. This is racy but we error out properly. */
     gst_oss_sink_close (asink);
-    if ((oss->fd = open (oss->device, O_WRONLY, 0)) == -1)
+    if ((oss->fd = open (oss->device, O_WRONLY | O_CLOEXEC, 0)) == -1)
       goto non_block;
   }
 
