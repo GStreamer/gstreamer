@@ -260695,7 +260695,8 @@
                     "GObject"
                 ],
                 "interfaces": [
-                    "GstVideoOverlay"
+                    "GstVideoOverlay",
+                    "GstNavigation"
                 ],
                 "klass": "Sink/Video",
                 "long-name": "wayland video sink",

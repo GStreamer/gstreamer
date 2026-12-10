@@ -107,10 +107,17 @@ static void gst_wayland_sink_set_render_rectangle (GstVideoOverlay * overlay,
     gint x, gint y, gint w, gint h);
 static void gst_wayland_sink_expose (GstVideoOverlay * overlay);
 
+/* Navigation interface */
+static void gst_wayland_sink_navigation_init (GstNavigationInterface * iface);
+static void gst_wayland_sink_navigation_send_event (GstNavigation * navigation,
+    GstEvent * event);
+
 #define gst_wayland_sink_parent_class parent_class
 G_DEFINE_TYPE_WITH_CODE (GstWaylandSink, gst_wayland_sink, GST_TYPE_VIDEO_SINK,
     G_IMPLEMENT_INTERFACE (GST_TYPE_VIDEO_OVERLAY,
-        gst_wayland_sink_videooverlay_init));
+        gst_wayland_sink_videooverlay_init)
+    G_IMPLEMENT_INTERFACE (GST_TYPE_NAVIGATION,
+        gst_wayland_sink_navigation_init));
 GST_ELEMENT_REGISTER_DEFINE (waylandsink, "waylandsink", GST_RANK_MARGINAL,
     GST_TYPE_WAYLAND_SINK);
 
@@ -533,6 +540,8 @@ gst_wayland_sink_change_state (GstElement * element, GstStateChange transition)
     case GST_STATE_CHANGE_NULL_TO_READY:
       if (!gst_wayland_sink_find_display (self))
         return GST_STATE_CHANGE_FAILURE;
+
+      gst_wl_display_set_navigation (self->display, GST_NAVIGATION (self));
       break;
     default:
       break;
@@ -559,6 +568,7 @@ gst_wayland_sink_change_state (GstElement * element, GstStateChange transition)
       break;
     case GST_STATE_CHANGE_READY_TO_NULL:
       g_mutex_lock (&self->display_lock);
+      gst_wl_display_set_navigation (self->display, NULL);
       /* If we had a toplevel window, we most likely have our own connection
        * to the display too, and it is a good idea to disconnect and allow
        * potentially the application to embed us with GstVideoOverlay
@@ -1012,6 +1022,29 @@ gst_wayland_sink_expose (GstVideoOverlay * overlay)
     gst_wl_window_render (self->window, self->last_buffer);
   }
   g_mutex_unlock (&self->render_lock);
+}
+
+static void
+gst_wayland_sink_navigation_send_event (GstNavigation * navigation,
+    GstEvent * event)
+{
+  GstWaylandSink *sink = GST_WAYLAND_SINK (navigation);
+  gboolean handled = FALSE;
+
+  gst_event_ref (event);
+  handled = gst_pad_push_event (GST_VIDEO_SINK_PAD (sink), event);
+
+  if (!handled)
+    gst_element_post_message (GST_ELEMENT_CAST (sink),
+        gst_navigation_message_new_event (GST_OBJECT_CAST (sink), event));
+
+  gst_event_unref (event);
+}
+
+static void
+gst_wayland_sink_navigation_init (GstNavigationInterface * iface)
+{
+  iface->send_event_simple = gst_wayland_sink_navigation_send_event;
 }
 
 static gboolean
