@@ -5,10 +5,12 @@ aliases:
   - /releases/1.28/release-notes-1.28.html
 status: stable
 weight: 972
-date: 2026-11-06
+date: 2026-12-10
 first_release: 2026-01-27
-last_release: 2026-11-06
+last_release: 2026-12-10
 versions:
+  - version: "1.28.10"
+    date: 2026-12-10
   - version: "1.28.9"
     date: 2026-11-06
   - version: "1.28.8"
@@ -33,11 +35,11 @@ versions:
 
 GStreamer 1.28.0 was originally released on 27 January 2026.
 
-The latest bug-fix release in the stable 1.28 series is [1.28.9](#1.28.9) and was released on 06 November 2026.
+The latest bug-fix release in the stable 1.28 series is [1.28.10](#1.28.10) and was released on 10 December 2026.
 
 See [https://gstreamer.freedesktop.org/releases/1.28/][latest] for the latest version of this document.
 
-*Last updated: Friday 06 November 2026, 10:00 UTC [(log)][gitlog]*
+*Last updated: Thursday 10 December 2026, 18:00 UTC [(log)][gitlog]*
 
 [latest]: https://gstreamer.freedesktop.org/releases/1.28/
 [gitlog]: https://gitlab.freedesktop.org/gstreamer/www/commits/main/content/releases/1.28/_index.md
@@ -3076,6 +3078,11 @@ earliest convenience.
 
 [security]: https://gstreamer.freedesktop.org/security/
 
+This release also contains follow-up fixes for two security issues addressed
+in earlier releases: an incomplete fix for an out-of-bounds read in the MPEG-4
+video parser (GST-SA-2026-0049), and a use-after-free and race condition in
+the RTP session DoS protection (GST-SA-2026-0074).
+
 #### Highlighted bugfixes in 1.28.9
 
  - Various [security fixes][security] and playback fixes
@@ -3316,6 +3323,259 @@ suggestions or helped testing. Thank you all!
 - [List of Merge Requests applied in 1.28.9](https://gitlab.freedesktop.org/groups/gstreamer/-/merge_requests?scope=all&utf8=%E2%9C%93&state=merged&milestone_title=1.28.9)
 - [List of Issues fixed in 1.28.9](https://gitlab.freedesktop.org/groups/gstreamer/-/work_items?scope=all&utf8=%E2%9C%93&state=closed&milestone_title=1.28.9)
 
+### 1.28.10 {#1.28.10}
+
+The tenth 1.28 bug-fix release (1.28.10) was released on 10 December 2026.
+
+This release only contains bugfixes and important [security fixes][security].
+It *should* be safe to update from 1.28.x and we recommend you do so at your
+earliest convenience.
+
+[security]: https://gstreamer.freedesktop.org/security/
+
+#### Highlighted bugfixes in 1.28.10
+
+ - Various [security fixes][security] and playback fixes
+ - Fix gapless loop with matroskademux and other QoS enabled demuxers
+ - audioconvert: Fix positioned to unpositioned conversion with matching channel count
+ - glcolorconvert: fix incorrect alpha with 10-bit WebM/VP9 files
+ - matroskademux: Repair empty FLAC metadata blocks at the end of CodecPrivate (fixing regression)
+ - qt6/qml6 crash fix and other stability improvements
+ - videoflip: Fix passthrough not working by default
+ - applemedia fixes for macOS 27.3+
+ - av1enc: respect libaom 64 threads limit
+ - cuda: fix race conditions in cuda memory handling, plus various cudaconvert fixes and improvements
+ - dtlsenc regression fix
+ - faac: support build against faac >= 3.0
+ - spandsp: support build against spandsp 3
+ - Fragmented MP4 muxer fixes
+ - rtp: Add H.263+ RTP payloader/depayloader in Rust
+ - rtpsmpte291depay: Preserve PTS on all ANC packets from the same RTP packet
+ - speechmatics: expose replacements property and fix disconnection issues in transcriber
+ - webrtcsink: fix race when a new session is created while shutting down
+ - webrtcsink: add support for x265enc and improve H.265 level/tier negotiation
+ - Python bindings improvements and a regression fix
+ - Various bug fixes, build fixes, memory leak fixes, and other stability and reliability improvements
+
+#### gstreamer
+
+ - [basesink: Fix late buffers being dropped forever with ::prepare()](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13147)
+ - [input-selector: Clear pad tags under the pad's object lock on reset](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13126)
+ - [pad: clean up internal iterator on error](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13353)
+ - [task: lock before checking the shared pool](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13381)
+ - [typefindhelper: fix peeks at the cache end and caps after EOS](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13134)
+ - [netclock: clean up failed thread creation](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13383)
+ - [gst-launch: Fix hang when an error is posted before the main loop runs](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13076)
+ - [cmake: Add Android shared stdlib to the ignored system libraries](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13062)
+ - [Use GLib refcounting instead of manual refcounting logic](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13016)
+
+#### gst-plugins-base
+
+ - [audioconvert: Fix crash when setting mix-matrix property](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13296)
+ - [audioconvert: Fix positioned->unpositioned conversion with matching channel count](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13303)
+ - [decodebin3, streamsynchronizer: Fix gapless loop with matroskademux and other QoS enabled demuxers](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13420)
+ - [glcolorconvert: multiply alpha by in_bitdepth_factor for planar YUVA to planar YUVA](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13046)
+ - [gldownload: Allow modifiers for direct RGBA import](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13142)
+ - [gldownload: Fix regression causing modifier mismatch](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13339)
+ - [riff: prevent chunk-size overflow when skipping junk](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13186)
+ - [rtsp: bound default Content-Length allocation](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13072)
+ - [subparse: Avoid quadratic rescans when stripping escaped tags](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13377)
+ - [urisourcebin: Hold parsebin's state lock while unlocking and syncing it](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13267)
+ - [urisourcebin: state change deadlock between parsebin and typefind](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/work_items/4472)
+ - [uvcsink: Honour the filter of CAPS queries](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13144)
+ - [video-converter: Fix high bitdepth YUV format border color](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13050)
+ - [video-convert: videoconvertscale produces magenta borders with I422_10LE](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/work_items/5419)
+ - [video: convert: Check cropped size to enable resampling](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13073)
+ - [Use GLib refcounting instead of manual refcounting logic](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13016)
+
+#### gst-plugins-good
+
+ - [adaptivedemux2: Fix leak of the origin URI for http-headers events](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13220)
+ - [adaptivedemux2: fix use-after-free in transfer error handling](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13386)
+ - [imagefreeze: race condition when FLUSH_START or FLUSH_STOP is received](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13240)
+ - [imagesequencesrc: fix resource leak on type detection failure](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13404)
+ - [isomp4, rtpjitterbuffer: fix potential integer overflow](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13385)
+ - [isomp4: fix resource leak for qtmux and qtdemux](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13396)
+ - [matroska: fix resource leak in parse_header on error paths](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13398)
+ - [matroskademux: Repair empty FLAC metadata blocks at the end of CodecPrivate (fixing regression)](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13234)
+ - [mpdparser: states: test: Fix mpdparser null string strdup crash, and repair macOS-specific -good test failures](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13225)
+ - [mpg123audiodec: Fix initialization race condition resulting in a crash on ARM](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13241)
+ - [pngdec: Fix out-of-bounds write when decoding 16-bit colour images](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13323)
+ - [pngenc: fix resource leak on memory allocation failure](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13402)
+ - [qml6: fix crash on the GL thread when a monitor is removed](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13237)
+ - [qt6glrenderer: iterate the thread local event loop just before stop](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13286)
+ - [rtp: depayloaders: Put limits to frame reconstruction](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13253)
+ - [rtp: Unbounded memory growth (DoS) in vp8, vp9, mp4g, jpeg, h263p, j2k, theora, vorbis depayloaders](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/work_items/5359)
+ - [rtpceltpay: error out if anyone tries to use this element](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13195)
+ - [rtph265pay: fix uninitialized variable and incorrect bit operation in AP header](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13384)
+ - [rtpjitterbuffer: Wake both timer waiters on flush](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13382)
+ - [rtpjitterbuffer: fix uninitialized ssrc and double unmap in RTCP handling](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13387)
+ - [rtpvorbisdepay, rtptheoradepay: drop fragments too short for the length field](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13193)
+ - [rtspsrc, hls: fix memory leaks](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13405)
+ - [rtspsrc, rtphdrext-colorspace: fix uninitialized variables](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13390)
+ - [splitmuxsink: Drain all pending GOPs at EOS, fix wrong state after reuse](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13222)
+ - [splitmuxsink: Provide a reference duration](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13135)
+ - [v4l2videoenc: make output state caps writable before modification](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13140)
+ - [videoflip: Fix passthrough not working by default](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13028)
+ - [wavparse: apply null-buffer guards to](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13300)
+ - [xingmux: Fix seek truncation because of integer overflow with > 8MiB files](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13075)
+ - [Use GLib refcounting instead of manual refcounting logic](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13016)
+
+#### gst-plugins-bad
+
+ - [applemedia: Fix error -6661 when creating a CVPixelBuffer on macOS 27.3+](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13108)
+ - [av1enc: respect libaom 64 threads limit](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13077)
+ - [av1enc: fails when there's more than 64 cores](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/work_items/5428)
+ - [codecparsers: h26x: Cap the number of parsed SEI messages](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13362)
+ - [codecparsers: nalutils: Bound SEI payload size without rescanning the RBSP](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13374)
+ - [codecs: h264decoder: Bump without reordering even if the DPB is full](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13273)
+ - [cuda: Fix some races when copying/uploading memories](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13324)
+ - [cudaconverter: Pop CUDA context in dispose](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13207)
+ - [cudaconverter: Release g_kernel_table_lock before CuModuleLoadData](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13181)
+ - [cudaconvertscale: Lazily create converter on passthrough](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13201)
+ - [cudaconverter: Various small fixes](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13284)
+ - [d3d12h264dec: "Couldn't allocate output buffer" after a seek, when downstream wants system-memory NV12](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/work_items/5459)
+ - [dtlsconnection: clear BIO retry flags before writing](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13170)
+ - [dtlsenc: endless "Wrote 0 B" loop and unbounded memory growth when a webrtcbin is shut down while SCTP sends (regression from the BIO read retry change)](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/work_items/5442)
+ - [faac: support faac >= 3.0](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13317)
+ - [GstPlay: solve crash during dispose](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13024)
+ - [h264decoder: Handle incomplete field picture and gap field support](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13182)
+ - [h264parser: bound PPS pic_size_in_map_units_minus1](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13191)
+ - [h264parse: Derive the end position of a pic_timing SEI ending an AU](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13266)
+ - [libde265dec: Various minor fixes](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13099)
+ - [mpdparser: Fix null string strdup crash](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13226)
+ - [mxfdemux: Fix seeking near or past the end of a file](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13227)
+ - [mxfmpeg: Detect H.264 keyframes](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13117)
+ - [mxfmux: Minor index related bugfixes](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13173)
+ - [nvcodec: Fix SEGV](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13299)
+ - [nvcodecs: fix build on devices without nvenc e.g. tegra](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13044)
+ - [nvcodec: fails to build with CUDA platform having no dGPU](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/work_items/5420)
+ - [nvh264enc: Enable VUI bitstream_restriction_flag](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13256)
+ - [onnx: disable onnxruntime telemetry again](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13123)
+ - [onnx: fix api calls to disable Telemetry](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13205)
+ - [opencv: motioncells: let each element own its MotionCells object](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13203)
+ - [play: Correct callback behavior to prevent duplicates](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13375)
+ - [qroverlay: fix leaks of the QR code and the overlay pixels buffer](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13082)
+ - [spandsp: Build with spandsp 3](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13091)
+ - [unixfdsrc: Drop buffers with PTS/DTS before pipeline start time](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13175)
+ - [uvcsink: Honour the filter of CAPS queries](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13144)
+ - [v4l2codecs: propagate flushing when acquiring the output buffer](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13029)
+ - [v4l2codecs: vp9: Keep the pool on downstream renegotiation](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13141)
+ - [vc1parser: use checked bit reads in get_unary()](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13189)
+ - [vkqueue: unlock the device on command pool creation failure](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13197)
+ - [vksink: fix queue leak after gst_vulkan_queue_run_context_query](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13329)
+ - [vulkan: encoder: fail picture init when the input has no encode view](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13315)
+ - [vulkan: encoder: use 30/1 for rate control when the frame rate is unknown](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13326)
+ - [vulkan: fix encode feedback query handling](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13188)
+ - [vulkan: h264encoder: describe the colour in the VUI](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13346)
+ - [vulkan: h264encoder: don't truncate the VUI timing and sample aspect ratio](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13338)
+ - [webrtcbin: take ref on webrtcbin while task are queued](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13320)
+ - [webrtcdsp: add c++17, c++20 support with meson](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13251)
+ - [Use GLib refcounting instead of manual refcounting logic](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13016)
+
+#### gst-plugins-ugly
+
+ - No changes
+
+#### GStreamer Rust plugins
+
+ - [awstranscriber2: break out of loop when pausing source pad task](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3397)
+ - [cdgdec: fix pool negotiation](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3485)
+ - [claxondec: fix channel position mapping](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3491)
+ - [closedcaption: line_reader: Various cleanups / fixes](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3477)
+ - [fallbacksrc: Reset should_post_collection when the custom source stops](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3409)
+ - [fmp4mux: Fix splitting fragments at EOS and empty chunk drains](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3456)
+ - [fmp4mux: Keep chunked fragment starts on keyframes](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3489)
+ - [gtk4: Pass the stride of tiled dmabufs in bytes](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3431)
+ - [hlsmultivariantsink: Push more video buffers in tests](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3444)
+ - [rtp: Add H.263+ RTP payloader/depayer](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3423)
+ - [rtp: basepay: Renegotiate on the next opportunity after SSRC collision / rtpbin2: Send SSRC collision events in the correct direction](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3387)
+ - [rtp: minor rtpmpadepay clean-up, and move move chrono to dev-dependencies in Cargo.toml](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3424)
+ - [rtpbin2: Couple of minor fixes](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3367)
+ - [rtpsmpte291depay: Preserve PTS on all ANC packets from the same RTP packet](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3390)
+ - [speechmatics: expose replacements property](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3412)
+ - [speechmaticstranscriber: fix disconnection issues](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3411)
+ - [webrtc: aws: Update BehaviorVersion](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3450)
+ - [webrtcsink: fix race when a new session is created while shutting down](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3481)
+ - [webrtcsink: give each codec discovery its own ID](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3415)
+ - [webrtcsink: handle the bitrate of x265enc](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3401)
+ - [webrtcsink: treat an offer's H.265 level and tier as an upper bound](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3399)
+ - [Miscellaneous fixes for fallbacksrc/switch tests](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3393)
+ - [meson: docs: add missing requirement for gstcheck when docs=enabled](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3396)
+ - [meson: fix the doc option name](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3400)
+ - [rtp-types: bump to 0.2](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3428)
+ - [raptorq: Update to 2.0.2](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3440)
+ - [Fix a couple of new clippy 1.100 warnings](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3454)
+ - [Update Cargo.lock](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3408)
+ - [Update dependencies](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/merge_requests/3405)
+
+#### gst-libav
+
+ - [Use GLib refcounting instead of manual refcounting logic](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13016)
+
+#### gst-rtsp-server
+
+ - No changes
+
+#### gstreamer-sharp
+
+ - No changes
+
+#### gst-python
+
+ - [gst-python: Stop using deprecated Structure.foreach() and GhostPad.construct()](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13295)
+ - [python: Add ParamArray and ParamFraction aliases](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13212)
+ - [python: Don't pass Caps and Structure arguments to Boxed.__init__()](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13304)
+ - [python: Fix Gst.Fraction crash on Python < 3.12 and test_plugin override loading](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13361)
+
+#### gst-editing-services
+
+ - [Use GLib refcounting instead of manual refcounting logic](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13016)
+
+#### gst-devtools, gst-validate + gst-integration-testsuites
+
+ - [Use GLib refcounting instead of manual refcounting logic](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13016)
+ - [dots-viewer: Enable meson cross-compilation with a sysroot](https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/13121)
+
+#### gst-examples
+
+ - No changes
+
+#### gstreamer-docs
+
+ - No changes
+
+#### Development build environment
+
+ - No changes
+
+#### Cerbero build tool and packaging changes in 1.28.10
+
+ - [dragonfire: migrate to crates.io](https://gitlab.freedesktop.org/gstreamer/cerbero/-/merge_requests/2411)
+
+#### Contributors to 1.28.10
+
+Amyspark, Christian Gmeiner, Clément Péron, Daniel Golle, Daniel Morin,
+Darío Clavijo, Dominique Leroux, Edward Hervey, Erik Fröbrant, Filip Boive,
+François Laignel, Gerbert Kaandorp, Guillaume Desmottes, Haihua Hu,
+Jan Alexander Steffens (heftig), Jian Li, Jurijs Satcs, Knard, Leonid Poliakov,
+Mathieu Duponchelle, Matthew Waters, Michael Grzeschik, Michael Krasnow,
+Nicolas Dufresne, Nils Schimmelmann, Nirbheek Chauhan, Pavel Guzenfeld,
+Piotr Brzeziński, Qi Hou, Ray Tiley, Roman Kuzmenko, Roman Miniailov,
+Ruben Gonzalez, Sai Pranav, Saket Kumar Mall, Sanchayan Maity, Sebastian Dröge,
+Seungha Yang, Shigeharu Kamiya, Sourav Paul, Stepan Mikhailiuk,
+Stéphane Cerveau, Suchir Kavi, Sungjoon Moon, Thibault Saunier, Tomas Granath,
+Tim-Philipp Müller, Víctor Manuel Jáquez Leal, Vincent Legrand,
+Xabier Rodriguez Calvar, Xavier Claessens, Yannis Güdel,
+
+... and many others who have contributed bug reports, translations, sent
+suggestions or helped testing. Thank you all!
+
+#### List of merge requests and issues fixed in 1.28.10
+
+- [List of Merge Requests applied in 1.28.10](https://gitlab.freedesktop.org/groups/gstreamer/-/merge_requests?scope=all&utf8=%E2%9C%93&state=merged&milestone_title=1.28.10)
+- [List of Issues fixed in 1.28.10](https://gitlab.freedesktop.org/groups/gstreamer/-/work_items?scope=all&utf8=%E2%9C%93&state=closed&milestone_title=1.28.10)
+
 ## Schedule for 1.30
 
 Our next major feature release will be 1.30, and 1.29 will be the unstable
@@ -3323,10 +3583,8 @@ development version leading up to the stable 1.30 release. The development
 of 1.29/1.30 will happen in the git `main` branch of the GStreamer mono
 repository.
 
-The schedule for 1.30 is still to be determined, but it will likely be
-in Q4/2026.
-
-Feature freeze for 1.30 is planned around 1 December 2026.
+The schedule for 1.30 is still to be determined, but we are now entering the
+API freeze period for 1.30, so it will likely be released in early 2027.
 
 1.30 will be backwards-compatible to the stable 1.28, 1.26, 1.24, 1.22, 1.20,
 1.18, 1.16, 1.14, 1.12, 1.10, 1.8, 1.6, 1.4, 1.2 and 1.0 release series.

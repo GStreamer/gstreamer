@@ -1,4 +1,4 @@
-project('gstreamer-sharp', ['cs', 'c'], version: '1.28.9.1',
+project('gstreamer-sharp', ['cs', 'c'], version: '1.28.10',
     meson_version : '>= 1.4', license: 'LGPL')
 
 fs = import ('fs')
