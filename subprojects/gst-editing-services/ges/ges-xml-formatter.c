@@ -34,6 +34,10 @@
 #include "ges-internal.h"
 #include "glib-compat-private.h"
 
+#ifndef G_OS_WIN32
+#include <fcntl.h>
+#endif
+
 #define parent_class ges_xml_formatter_parent_class
 #define API_VERSION 0
 #define MINOR_VERSION 9
@@ -356,6 +360,9 @@ _parse_asset (GMarkupParseContext * context, const gchar * element_name,
         GST_ERROR_OBJECT (self, "Could not create subproject file for %s", id);
         return;
       }
+#ifndef G_OS_WIN32
+      fcntl (subproj_data->fd, F_SETFD, FD_CLOEXEC);
+#endif
       g_markup_parse_context_get_position (context, &subproj_data->start_line,
           &subproj_data->start_char);
       id = g_filename_to_uri (subproj_data->filename, NULL, NULL);
