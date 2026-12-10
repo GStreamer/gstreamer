@@ -16,6 +16,7 @@ gst_vulkan_shader_sources = [
   'rgb_to_av12.frag',
   'rgbx_to_av12.frag',
   'view_convert.frag',
+  'solid_color.frag',
 ]
 
 bin2array = find_program('bin2array.py')

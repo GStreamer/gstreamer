@@ -28,6 +28,7 @@
 
 #include "identity.vert.h"
 #include "identity.frag.h"
+#include "solid_color.frag.h"
 
 #define WIDTH 16
 #define HEIGHT 16
@@ -72,7 +73,7 @@ new_image_buffer (VkImageUsageFlags usage)
 }
 
 static GstVulkanFullScreenQuad *
-new_identity_quad (void)
+new_quad (const gchar * frag_code, gsize frag_size)
 {
   GstVulkanFullScreenQuad *quad;
   GstVulkanHandle *vert, *frag;
@@ -87,8 +88,7 @@ new_identity_quad (void)
   vert = gst_vulkan_create_shader (device, identity_vert, identity_vert_size,
       &error);
   fail_unless (vert != NULL, "%s", error ? error->message : "");
-  frag = gst_vulkan_create_shader (device, identity_frag, identity_frag_size,
-      &error);
+  frag = gst_vulkan_create_shader (device, frag_code, frag_size, &error);
   fail_unless (frag != NULL, "%s", error ? error->message : "");
   fail_unless (gst_vulkan_full_screen_quad_set_shaders (quad, vert, frag));
   gst_vulkan_handle_unref (vert);
@@ -105,7 +105,7 @@ GST_START_TEST (test_draw_releases_command_buffer)
   GError *error = NULL;
   guint i;
 
-  quad = new_identity_quad ();
+  quad = new_quad (identity_frag, identity_frag_size);
 
   inbuf = new_image_buffer (VK_IMAGE_USAGE_SAMPLED_BIT);
   outbuf = new_image_buffer (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
@@ -132,6 +132,28 @@ GST_START_TEST (test_draw_releases_command_buffer)
 
 GST_END_TEST;
 
+GST_START_TEST (test_draw_without_input)
+{
+  GstVulkanFullScreenQuad *quad;
+  GstBuffer *outbuf;
+  GError *error = NULL;
+
+  quad = new_quad (solid_color_frag, solid_color_frag_size);
+  outbuf = new_image_buffer (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+  fail_unless (gst_vulkan_full_screen_quad_set_output_buffer (quad, outbuf,
+          &error));
+
+  fail_unless (gst_vulkan_full_screen_quad_draw (quad, &error), "%s",
+      error ? error->message : "");
+  fail_unless (gst_vulkan_operation_wait
+      (gst_vulkan_full_screen_quad_get_operation (quad)));
+
+  gst_buffer_unref (outbuf);
+  gst_object_unref (quad);
+}
+
+GST_END_TEST;
+
 static Suite *
 vkfullscreenquad_suite (void)
 {
@@ -147,6 +169,7 @@ vkfullscreenquad_suite (void)
   gst_object_unref (instance);
   if (have_instance) {
     tcase_add_test (tc_basic, test_draw_releases_command_buffer);
+    tcase_add_test (tc_basic, test_draw_without_input);
   }
 
   return s;
