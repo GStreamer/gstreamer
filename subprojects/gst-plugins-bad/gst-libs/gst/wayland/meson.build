@@ -7,6 +7,8 @@ wl_scanner = find_program('wayland-scanner', required: get_option('wayland'))
 # Also used in ext/wayland
 use_wayland = wl_protocol_dep.found() and wl_client_dep.found() and wl_scanner.found() and libdrm_dep.found()
 
+xkbcommon_dep = dependency('xkbcommon', required: use_wayland)
+
 if use_wayland
   wl_sources = files([
       'gstwlbuffer.c',
@@ -18,6 +20,7 @@ if use_wayland
       'gstwlvideobufferpool.c',
       'gstwlvideoformat.c',
       'gstwlwindow.c',
+      'gstwlseat.c',
   ])
 
   wl_headers = files([
@@ -109,7 +112,7 @@ if use_wayland
     darwin_versions : osxversion,
     install : true,
     dependencies : [gst_dep, gstallocators_dep, gstvideo_dep, libdrm_dep,
-                    wl_client_dep]
+                    wl_client_dep, xkbcommon_dep]
   )
 
   pkg_name = 'gstreamer-wayland-1.0'

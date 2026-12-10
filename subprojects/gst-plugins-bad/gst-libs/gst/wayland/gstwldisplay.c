@@ -24,6 +24,7 @@
 
 #include "gstwldisplay.h"
 #include "gstwloutput-private.h"
+#include "gstwlseat.h"
 
 #include "color-management-v1-client-protocol.h"
 #include "color-representation-v1-client-protocol.h"
@@ -58,6 +59,7 @@ typedef struct _GstWlDisplayPrivate
   struct zwp_linux_dmabuf_v1 *dmabuf;
   struct wp_color_manager_v1 *color;
   struct wp_color_representation_manager_v1 *color_representation;
+  GstWlSeat *seat;
 
   GArray *shm_formats;
   GArray *dmabuf_formats;
@@ -160,6 +162,11 @@ gst_wl_display_finalize (GObject * gobject)
 
   if (priv->color_representation)
     wp_color_representation_manager_v1_destroy (priv->color_representation);
+
+  if (priv->seat) {
+    g_object_unref (priv->seat);
+    priv->seat = NULL;
+  }
 
   if (priv->viewporter)
     wp_viewporter_destroy (priv->viewporter);
@@ -559,6 +566,13 @@ registry_handle_global (void *data, struct wl_registry *registry,
         &wp_color_representation_manager_v1_interface, 1);
     wp_color_representation_manager_v1_add_listener (priv->color_representation,
         &color_representation_listener, self);
+  } else if (g_strcmp0 (interface, "wl_seat") == 0) {
+    struct wl_seat *seat;
+    if (!priv->seat) {
+      seat = wl_registry_bind (registry, id, &wl_seat_interface,
+          MIN (version, 7));
+      priv->seat = gst_wl_seat_new (seat);
+    }
   } else if (g_strcmp0 (interface, "wl_output") == 0) {
     struct wl_output *wl_output =
         wl_registry_bind (registry, id, &wl_output_interface, MIN (version, 4));
@@ -748,6 +762,11 @@ gst_wl_display_new_existing (struct wl_display *display,
         "video display may not work properly.");
   }
 
+  if (!priv->seat) {
+    GST_INFO_OBJECT (self, "Could not bind to wl_seat, input events "
+        "may not work properly");
+  }
+
   priv->thread = g_thread_try_new ("GstWlDisplay", gst_wl_display_thread_run,
       self, &err);
   if (err) {
@@ -758,6 +777,28 @@ gst_wl_display_new_existing (struct wl_display *display,
   }
 
   return self;
+}
+
+/**
+ * gst_wl_display_set_navigation:
+ * @self: a #GstWlDisplay
+ * @navigation: (nullable): a #GstNavigation implementation that will
+ * receive input events, or %NULL to stop delivering input events
+ *
+ * Sets the #GstNavigation implementation that will receive input events
+ * from the wl_seat associated with @self. The implementation is
+ * referenced for the duration of the connection; passing %NULL stops
+ * delivering input events.
+ *
+ * Since: 1.30
+ */
+void
+gst_wl_display_set_navigation (GstWlDisplay * self, GstNavigation * navigation)
+{
+  GstWlDisplayPrivate *priv = gst_wl_display_get_instance_private (self);
+
+  if (priv->seat)
+    gst_wl_seat_set_interface (priv->seat, navigation);
 }
 
 /* gst_wl_display_sync

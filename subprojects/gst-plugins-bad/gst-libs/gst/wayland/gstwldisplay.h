@@ -24,6 +24,7 @@
 
 #include <gst/video/video.h>
 #include <gst/video/video-info.h>
+#include <gst/video/navigation.h>
 
 G_BEGIN_DECLS
 
@@ -36,6 +37,10 @@ struct _GstWlDisplay
 {
   GstObject parent_instance;
 };
+
+GST_WL_API
+void gst_wl_display_set_navigation (GstWlDisplay * self,
+    GstNavigation * navigation);
 
 GST_WL_API
 GstWlDisplay *gst_wl_display_new (const gchar * name, GError ** error);
