@@ -657,6 +657,9 @@ validate_flow_setup_files (ValidateFlowOverride * flow, gint default_generate)
   if (!flow->output_file)
     gst_validate_abort ("Could not open for writing: %s",
         flow->output_file_path);
+#ifndef G_OS_WIN32
+  fcntl (fileno (flow->output_file), F_SETFD, FD_CLOEXEC);
+#endif
 
 }
 
