@@ -45,6 +45,9 @@
 #include "gstglutils.h"
 
 #include <stdio.h>
+#ifndef G_OS_WIN32
+#include <fcntl.h>
+#endif
 #include <stdlib.h>
 #if defined(_MSC_VER) || (defined (__MINGW64_VERSION_MAJOR) && __MINGW64_VERSION_MAJOR >= 6)
 #define HAVE_BOOLEAN
@@ -603,6 +606,10 @@ load_file (GstGLOverlay * overlay)
         ("File: %s", overlay->location));
     return FALSE;
   }
+#ifndef G_OS_WIN32
+  /* cannot be atomic, fopen() has no portable CLOEXEC mode */
+  fcntl (fileno (fp), F_SETFD, FD_CLOEXEC);
+#endif
 
   n_read = fread (buff, 1, sizeof (buff), fp);
   if (n_read != sizeof (buff)) {

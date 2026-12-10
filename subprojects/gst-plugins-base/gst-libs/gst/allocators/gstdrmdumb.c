@@ -307,7 +307,7 @@ gst_drm_dumb_allocator_set_fd (GstDRMDumbAllocator * alloc, gint fd)
     GST_DEBUG_OBJECT (alloc, "Using external FD for %s",
         alloc->drm_device_path);
 
-    alloc->drm_fd = dup (fd);
+    alloc->drm_fd = fcntl (fd, F_DUPFD_CLOEXEC, 0);
   }
 #endif
 }

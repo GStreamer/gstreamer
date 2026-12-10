@@ -43,6 +43,10 @@
 #include "gstglelements.h"
 #include "gstglbumper.h"
 
+#ifndef G_OS_WIN32
+#include <fcntl.h>
+#endif
+
 #if PNG_LIBPNG_VER >= 10400
 #define int_p_NULL         NULL
 #define png_infopp_NULL    NULL
@@ -183,6 +187,11 @@ gst_gl_bumper_init_resources (GstGLFilter * filter)
 
   if ((fp = fopen (bumper->location, "rb")) == NULL)
     LOAD_ERROR (context, "file not found");
+
+#ifndef G_OS_WIN32
+  /* cannot be atomic, fopen() has no portable CLOEXEC mode */
+  fcntl (fileno (fp), F_SETFD, FD_CLOEXEC);
+#endif
 
   /* Read magic number */
   n_read = fread (magic, 1, sizeof (magic), fp);

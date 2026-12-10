@@ -45,6 +45,10 @@
 #include "gstgldifferencematte.h"
 #include "effects/gstgleffectssources.h"
 
+#ifndef G_OS_WIN32
+#include <fcntl.h>
+#endif
+
 #if PNG_LIBPNG_VER >= 10400
 #define int_p_NULL         NULL
 #define png_infopp_NULL    NULL
@@ -537,6 +541,11 @@ gst_gl_differencematte_loader (GstGLFilter * filter)
 
   if ((fp = fopen (differencematte->location, "rb")) == NULL)
     LOAD_ERROR ("file not found");
+
+#ifndef G_OS_WIN32
+  /* cannot be atomic, fopen() has no portable CLOEXEC mode */
+  fcntl (fileno (fp), F_SETFD, FD_CLOEXEC);
+#endif
 
   png_ptr = png_create_read_struct (PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
 
