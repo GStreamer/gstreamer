@@ -676,6 +676,9 @@ build vs2022 arm64:
 build msys2:
   extends: '.build windows'
   rules:
+    # Don't run Windows jobs for gstreamer-security repo
+    - if: '$CI_PROJECT_NAME == "gstreamer-security"'
+      when: never
     - changes:
         paths:
           *toplevel_and_ci_changes
