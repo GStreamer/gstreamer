@@ -634,6 +634,7 @@ gst_gtk_wayland_sink_start_on_main (GstGtkWaylandSink * self)
   }
   wl_display = gdk_wayland_display_get_wl_display (gdk_display);
   priv->display = gst_wl_display_new_existing (wl_display, FALSE, NULL);
+  gst_wl_display_set_navigation (priv->display, GST_NAVIGATION (self));
 
   toplevel = gtk_widget_get_toplevel (GTK_WIDGET (priv->gtk_widget));
   if (!gtk_widget_is_toplevel (toplevel)) {
@@ -666,6 +667,9 @@ gst_gtk_wayland_sink_stop_on_main (GstGtkWaylandSink * self)
 {
   GstGtkWaylandSinkPrivate *priv =
       gst_gtk_wayland_sink_get_instance_private (self);
+
+  if (priv->display)
+    gst_wl_display_set_navigation (priv->display, NULL);
 
   if (priv->gtk_window) {
     if (priv->gtk_window_destroy_id)
