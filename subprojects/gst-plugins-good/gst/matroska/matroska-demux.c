@@ -6994,6 +6994,7 @@ gst_matroska_demux_handle_sink_event (GstPad * pad, GstObject * parent,
 
       if (segment->format == GST_FORMAT_TIME) {
         demux->upstream_format_is_time = TRUE;
+        demux->need_segment = TRUE;
         demux->segment_seqnum = gst_event_get_seqnum (event);
         gst_segment_copy_into (segment, &demux->common.segment);
         GST_DEBUG_OBJECT (demux,
