@@ -1605,6 +1605,9 @@ gst_matroska_parse_parse_blockgroup_or_simpleblock (GstMatroskaParse * parse,
         guint64 num;
         guint8 *data;
 
+        if (readblock)
+          goto data_error;
+
         if (buf) {
           gst_buffer_unref (buf);
           buf = NULL;

@@ -5057,6 +5057,9 @@ gst_matroska_demux_parse_blockgroup_or_simpleblock (GstMatroskaDemux *
         guint64 num;
         guint8 *data;
 
+        if (readblock)
+          goto data_error;
+
         if (buf) {
           gst_buffer_unmap (buf, &map);
           gst_buffer_unref (buf);
