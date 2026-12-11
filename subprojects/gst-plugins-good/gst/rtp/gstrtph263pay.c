@@ -955,9 +955,9 @@ gst_rtp_h263_pay_B_mbfinder (GstRtpH263Pay * rtph263pay,
     GstRtpH263PayContext * context, GstRtpH263PayGob * gob,
     GstRtpH263PayMB * macroblock, guint mba)
 {
-  guint mb_type_index;
-  guint cbpy_type_index;
-  guint tcoef_type_index;
+  gint mb_type_index;
+  gint cbpy_type_index;
+  gint tcoef_type_index;
   GstRtpH263PayMB *mac;
   GstRtpH263PayBoundry boundry;
 
@@ -1152,7 +1152,7 @@ gst_rtp_h263_pay_B_mbfinder (GstRtpH263Pay * rtph263pay,
         nmvd = 8;
 
       for (j = 0; j < nmvd; j++) {
-        guint mvd_type;
+        gint mvd_type;
 
         mvd_type = gst_rtp_h263_pay_decode_mvd (rtph263pay, context->window);
 
