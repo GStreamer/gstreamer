@@ -2757,18 +2757,18 @@ gst_matroska_parse_parse_id (GstMatroskaParse * parse, guint32 id,
         case GST_MATROSKA_ID_CUES:
           GST_READ_CHECK (gst_matroska_parse_take (parse, read, &ebml));
           if (!parse->common.index_parsed) {
+            GstEvent *event = NULL;
+
             ret = gst_matroska_read_common_parse_index (&parse->common, &ebml);
             /* only push based; delayed index building */
+            GST_OBJECT_LOCK (parse);
             if (ret == GST_FLOW_OK
                 && parse->common.state == GST_MATROSKA_READ_STATE_SEEK) {
-              GstEvent *event;
-
-              GST_OBJECT_LOCK (parse);
               event = parse->seek_event;
               parse->seek_event = NULL;
-              GST_OBJECT_UNLOCK (parse);
-
-              g_assert (event);
+            }
+            GST_OBJECT_UNLOCK (parse);
+            if (event) {
               /* unlikely to fail, since we managed to seek to this point */
               if (!gst_matroska_parse_handle_seek_event (parse, NULL, event))
                 goto seek_failed;
