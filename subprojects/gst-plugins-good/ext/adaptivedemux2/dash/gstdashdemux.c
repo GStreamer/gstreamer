@@ -3948,7 +3948,9 @@ handle_poll_clock_download_failure (DownloadRequest * request,
       GST_TIME_AS_USECONDS (gst_adaptive_demux2_get_monotonic_time (ademux));
 
   GST_ERROR_OBJECT (demux, "Failed to receive DateTime from server");
+  g_mutex_lock (&clock_drift->clock_lock);
   clock_drift->next_update = now + FAST_CLOCK_UPDATE_INTERVAL;
+  g_mutex_unlock (&clock_drift->clock_lock);
 }
 
 static void
@@ -4018,12 +4020,16 @@ handle_poll_clock_download_complete (DownloadRequest * request,
   g_date_time_unref (client_now);
   g_date_time_unref (now_utc);
 
+  g_mutex_lock (&clock_drift->clock_lock);
   clock_drift->next_update = now_us + SLOW_CLOCK_UPDATE_INTERVAL;
+  g_mutex_unlock (&clock_drift->clock_lock);
   return;
 
 fail:
   GST_ERROR_OBJECT (demux, "Failed to parse DateTime from server");
+  g_mutex_lock (&clock_drift->clock_lock);
   clock_drift->next_update = now_us + FAST_CLOCK_UPDATE_INTERVAL;
+  g_mutex_unlock (&clock_drift->clock_lock);
 
   g_date_time_unref (now_utc);
 }
@@ -4043,6 +4049,9 @@ gst_dash_demux_poll_clock_drift (GstDashDemux2 * demux)
 
   clock_drift = demux->clock_drift;
   now = GST_TIME_AS_USECONDS (gst_adaptive_demux2_get_monotonic_time (ademux));
+
+  g_mutex_lock (&clock_drift->clock_lock);
+
   if (now < clock_drift->next_update) {
     /*TODO: If a fragment fails to download in adaptivedemux, it waits
        for a manifest reload before another attempt to fetch a fragment.
@@ -4051,15 +4060,16 @@ gst_dash_demux_poll_clock_drift (GstDashDemux2 * demux)
 
        Currently the fact that the manifest refresh follows a download failure
        does not make it into dashdemux. */
+    g_mutex_unlock (&clock_drift->clock_lock);
     return;
   }
 
   urls = gst_mpd_client2_get_utc_timing_sources (demux->client,
       SUPPORTED_CLOCK_FORMATS, &method);
-  if (!urls)
+  if (!urls) {
+    g_mutex_unlock (&clock_drift->clock_lock);
     return;
-
-  g_mutex_lock (&clock_drift->clock_lock);
+  }
 
   /* Update selected_url just in case the number of URLs in the UTCTiming
      element has shrunk since the last poll */
