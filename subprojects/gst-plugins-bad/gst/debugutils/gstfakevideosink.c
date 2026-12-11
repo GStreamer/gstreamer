@@ -180,7 +180,7 @@ gst_fake_video_sink_query (GstPad * pad, GstObject * parent, GstQuery * query)
     return gst_pad_query_default (pad, parent, query);
 
   gst_query_parse_allocation (query, &caps, NULL);
-  if (!gst_video_info_from_caps (&info, caps))
+  if (!caps || !gst_video_info_from_caps (&info, caps))
     return FALSE;
 
   /* Request an extra buffer if we are keeping a ref on the last rendered buffer */
