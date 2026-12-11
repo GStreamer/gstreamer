@@ -155,57 +155,57 @@ gst_iir_equalizer_band_set_property (GObject * object, guint prop_id,
       gdouble gain;
 
       gain = g_value_get_double (value);
-      GST_DEBUG_OBJECT (band, "gain = %lf -> %lf", band->gain, gain);
+      BANDS_LOCK (equ);
       if (gain != band->gain) {
-        BANDS_LOCK (equ);
+        GST_DEBUG_OBJECT (band, "gain = %lf -> %lf", band->gain, gain);
         equ->need_new_coefficients = TRUE;
         band->gain = gain;
         set_passthrough (equ);
-        BANDS_UNLOCK (equ);
         GST_DEBUG_OBJECT (band, "changed gain = %lf ", band->gain);
       }
+      BANDS_UNLOCK (equ);
       break;
     }
     case PROP_FREQ:{
       gdouble freq;
 
       freq = g_value_get_double (value);
-      GST_DEBUG_OBJECT (band, "freq = %lf -> %lf", band->freq, freq);
+      BANDS_LOCK (equ);
       if (freq != band->freq) {
-        BANDS_LOCK (equ);
+        GST_DEBUG_OBJECT (band, "freq = %lf -> %lf", band->freq, freq);
         equ->need_new_coefficients = TRUE;
         band->freq = freq;
-        BANDS_UNLOCK (equ);
         GST_DEBUG_OBJECT (band, "changed freq = %lf ", band->freq);
       }
+      BANDS_UNLOCK (equ);
       break;
     }
     case PROP_BANDWIDTH:{
       gdouble width;
 
       width = g_value_get_double (value);
-      GST_DEBUG_OBJECT (band, "width = %lf -> %lf", band->width, width);
+      BANDS_LOCK (equ);
       if (width != band->width) {
-        BANDS_LOCK (equ);
+        GST_DEBUG_OBJECT (band, "width = %lf -> %lf", band->width, width);
         equ->need_new_coefficients = TRUE;
         band->width = width;
-        BANDS_UNLOCK (equ);
         GST_DEBUG_OBJECT (band, "changed width = %lf ", band->width);
       }
+      BANDS_UNLOCK (equ);
       break;
     }
     case PROP_TYPE:{
       GstIirEqualizerBandType type;
 
       type = g_value_get_enum (value);
-      GST_DEBUG_OBJECT (band, "type = %d -> %d", band->type, type);
+      BANDS_LOCK (equ);
       if (type != band->type) {
-        BANDS_LOCK (equ);
+        GST_DEBUG_OBJECT (band, "type = %d -> %d", band->type, type);
         equ->need_new_coefficients = TRUE;
         band->type = type;
-        BANDS_UNLOCK (equ);
         GST_DEBUG_OBJECT (band, "changed type = %d ", band->type);
       }
+      BANDS_UNLOCK (equ);
       break;
     }
     default:
@@ -648,9 +648,6 @@ gst_iir_equalizer_compute_frequencies (GstIirEqualizer * equ, guint new_count)
   guint old_count, i;
   gdouble freq0, freq1, step;
   gchar name[20];
-
-  if (equ->freq_band_count == new_count)
-    return;
 
   BANDS_LOCK (equ);
 
