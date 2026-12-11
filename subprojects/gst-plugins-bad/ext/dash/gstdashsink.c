@@ -761,6 +761,16 @@ gst_dash_sink_reset (GstDashSink * sink)
   }
 
   sink->index = 0;
+
+  GST_DASHSINK_MPD_LOCK (sink);
+  if (sink->mpd_client) {
+    gst_mpd_client_free (sink->mpd_client);
+    sink->mpd_client = NULL;
+  }
+  /* Owned by the period node of the MPD client */
+  sink->current_period_id = NULL;
+  sink->running_time = 0;
+  GST_DASHSINK_MPD_UNLOCK (sink);
 }
 
 static void
