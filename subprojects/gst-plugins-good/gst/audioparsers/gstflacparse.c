@@ -1165,10 +1165,13 @@ gst_flac_parse_handle_cuesheet (GstFlacParse * flacparse, GstBuffer * buffer)
       }
     } else {
       /* set stop time in last track */
-      stop =
-          gst_util_uint64_scale_round (offset, GST_SECOND,
-          flacparse->samplerate);
-      gst_toc_entry_set_start_stop_times (cur_entry, start, stop);
+      if (cur_entry != NULL &&
+          gst_toc_entry_get_start_stop_times (cur_entry, &start, NULL)) {
+        stop =
+            gst_util_uint64_scale_round (offset, GST_SECOND,
+            flacparse->samplerate);
+        gst_toc_entry_set_start_stop_times (cur_entry, start, stop);
+      }
     }
   }
 
