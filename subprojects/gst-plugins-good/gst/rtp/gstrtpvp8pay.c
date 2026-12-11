@@ -295,6 +295,9 @@ gst_rtp_vp8_pay_parse_frame (GstRtpVP8Pay * self, GstBuffer * buffer,
   data = map.data;
   size = map.size;
 
+  if (G_UNLIKELY (size < 3))
+    goto error;
+
   gst_bit_reader_init (&reader, data, size);
 
   self->is_keyframe = keyframe = ((data[0] & 0x1) == 0);
@@ -332,6 +335,8 @@ gst_rtp_vp8_pay_parse_frame (GstRtpVP8Pay * self, GstBuffer * buffer,
   }
 
   offset = keyframe ? 10 : 3;
+  if (G_UNLIKELY (size < offset))
+    goto error;
   vp8dx_start_decode (&bc, data + offset, size - offset);
 
   if (keyframe) {
