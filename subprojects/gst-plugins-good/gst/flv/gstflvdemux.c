@@ -3082,6 +3082,7 @@ gst_flv_demux_chain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
 {
   GstFlowReturn ret = GST_FLOW_OK;
   GstFlvDemux *demux = NULL;
+  gboolean seeking;
 
   demux = GST_FLV_DEMUX (parent);
 
@@ -3108,11 +3109,13 @@ gst_flv_demux_chain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
 
   gst_adapter_push (demux->adapter, buffer);
 
-  if (demux->seeking) {
+  GST_OBJECT_LOCK (demux);
+  seeking = demux->seeking;
+  demux->seeking = FALSE;
+  GST_OBJECT_UNLOCK (demux);
+
+  if (seeking) {
     demux->state = FLV_STATE_SEEK;
-    GST_OBJECT_LOCK (demux);
-    demux->seeking = FALSE;
-    GST_OBJECT_UNLOCK (demux);
   }
 
 parse:
