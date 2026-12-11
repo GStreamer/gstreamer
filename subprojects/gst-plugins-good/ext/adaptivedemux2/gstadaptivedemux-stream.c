@@ -1829,13 +1829,14 @@ gst_adaptive_demux2_stream_mark_prepared (GstAdaptiveDemux2Stream * stream)
     gst_adaptive_demux2_stream_on_manifest_update (stream);
   }
 
+  g_mutex_lock (&stream->prepare_lock);
   if (stream->state != GST_ADAPTIVE_DEMUX2_STREAM_STATE_WAITING_PREPARE) {
+    g_mutex_unlock (&stream->prepare_lock);
     return;
   }
 
   GST_LOG_OBJECT (stream,
       "Subclass finished prepare. Scheduling load_a_fragment() call");
-  g_mutex_lock (&stream->prepare_lock);
   stream->state = GST_ADAPTIVE_DEMUX2_STREAM_STATE_START_FRAGMENT;
   g_cond_broadcast (&stream->prepare_cond);
   g_mutex_unlock (&stream->prepare_lock);
