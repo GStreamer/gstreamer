@@ -558,7 +558,7 @@ gst_splitmux_part_measured_cb (GstSplitMuxPartReader * part,
     const gchar * filename, GstClockTime offset, GstClockTime duration,
     GstSplitMuxSrc * splitmux)
 {
-  guint idx = splitmux->num_measured_parts;
+  guint idx;
   gboolean need_no_more_pads;
 
   /* signal no-more-pads as we have all pads at this point now */
@@ -572,9 +572,13 @@ gst_splitmux_part_measured_cb (GstSplitMuxPartReader * part,
     gst_element_no_more_pads (GST_ELEMENT_CAST (splitmux));
   }
 
+  SPLITMUX_SRC_LOCK (splitmux);
+  idx = splitmux->num_measured_parts;
   if (idx >= splitmux->num_parts) {
+    SPLITMUX_SRC_UNLOCK (splitmux);
     return;
   }
+  SPLITMUX_SRC_UNLOCK (splitmux);
 
   GST_DEBUG_OBJECT (splitmux, "Measured file part %s (%u)",
       splitmux->parts[idx]->path, idx);
@@ -1179,9 +1183,10 @@ gst_splitmux_src_measure_next_part (GstSplitMuxSrc * splitmux)
     /* Get the end offset (start offset of the next piece) */
     end_offset = gst_splitmux_part_reader_get_end_offset (reader);
     splitmux->total_duration += gst_splitmux_part_reader_get_duration (reader);
-    splitmux->num_measured_parts++;
 
     GST_OBJECT_UNLOCK (splitmux);
+
+    splitmux->num_measured_parts++;
   }
 
   return TRUE;
