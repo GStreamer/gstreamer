@@ -395,7 +395,7 @@ gst_avi_demux_src_convert (GstPad * pad,
     res = FALSE;
     goto done;
   }
-  if (G_UNLIKELY (stream->strh->type == GST_RIFF_FCC_vids &&
+  if (G_UNLIKELY (stream->strh->type != GST_RIFF_FCC_auds &&
           (src_format == GST_FORMAT_BYTES
               || *dest_format == GST_FORMAT_BYTES))) {
     res = FALSE;
@@ -2668,6 +2668,7 @@ gst_avi_demux_index_for_time (GstAviDemux * avi,
 {
   guint index = -1;
   guint64 total;
+  gboolean search_by_total = FALSE;
 
   GST_LOG_OBJECT (avi, "search time:%" GST_TIME_FORMAT, GST_TIME_ARGS (time));
 
@@ -2683,6 +2684,7 @@ gst_avi_demux_index_for_time (GstAviDemux * avi,
     /* VBR stream next timestamp */
     if (stream->strh->type == GST_RIFF_FCC_auds) {
       total = avi_stream_convert_time_to_frames_unchecked (stream, time);
+      search_by_total = TRUE;
     } else {
       index = avi_stream_convert_time_to_frames_unchecked (stream, time);
       /* this entry typically undershoots the target time,
@@ -2697,10 +2699,11 @@ gst_avi_demux_index_for_time (GstAviDemux * avi,
   } else if (stream->strh->type == GST_RIFF_FCC_auds) {
     /* constant rate stream */
     total = avi_stream_convert_time_to_bytes_unchecked (stream, time);
+    search_by_total = TRUE;
   } else
     return -1;
 
-  if (index == -1) {
+  if (search_by_total) {
     GstAviIndexEntry *entry;
 
     /* no index, find index with binary search on total */
