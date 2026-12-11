@@ -6602,7 +6602,9 @@ gst_matroska_demux_parse_id (GstMatroskaDemux * demux, guint32 id,
           GST_READ_CHECK (gst_matroska_demux_take (demux, read, &ebml));
           ret = gst_matroska_demux_parse_contents (demux, &ebml);
           break;
-        case GST_MATROSKA_ID_CUES:
+        case GST_MATROSKA_ID_CUES:{
+          GstEvent *event = NULL;
+
           if (demux->common.index_parsed) {
             GST_READ_CHECK (gst_matroska_demux_flush (demux, read));
             break;
@@ -6610,16 +6612,14 @@ gst_matroska_demux_parse_id (GstMatroskaDemux * demux, guint32 id,
           GST_READ_CHECK (gst_matroska_demux_take (demux, read, &ebml));
           ret = gst_matroska_read_common_parse_index (&demux->common, &ebml);
           /* only push based; delayed index building */
+          GST_OBJECT_LOCK (demux);
           if (ret == GST_FLOW_OK
               && demux->common.state == GST_MATROSKA_READ_STATE_SEEK) {
-            GstEvent *event;
-
-            GST_OBJECT_LOCK (demux);
             event = demux->seek_event;
             demux->seek_event = NULL;
-            GST_OBJECT_UNLOCK (demux);
-
-            g_assert (event);
+          }
+          GST_OBJECT_UNLOCK (demux);
+          if (event) {
             /* unlikely to fail, since we managed to seek to this point */
             if (!gst_matroska_demux_handle_seek_event (demux, NULL, event)) {
               gst_event_unref (event);
@@ -6632,6 +6632,7 @@ gst_matroska_demux_parse_id (GstMatroskaDemux * demux, guint32 id,
             GST_OBJECT_UNLOCK (demux);
           }
           break;
+        }
         case GST_MATROSKA_ID_PREVSIZE:{
           guint64 num;
 
