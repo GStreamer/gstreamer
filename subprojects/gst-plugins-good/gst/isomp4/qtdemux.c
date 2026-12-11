@@ -13262,6 +13262,9 @@ qtdemux_parse_chnl (GstQTDemux * qtdemux, GstByteReader * br,
   GstAudioChannelPosition positions[64];
   guint n_channels = 0;
 
+  for (guint i = 0; i < G_N_ELEMENTS (positions); i++)
+    positions[i] = GST_AUDIO_CHANNEL_POSITION_INVALID;
+
   guint8 version = gst_byte_reader_get_uint8_unchecked (br);
   guint32 flags = gst_byte_reader_get_uint24_be_unchecked (br);
 
@@ -13358,7 +13361,7 @@ qtdemux_parse_chnl (GstQTDemux * qtdemux, GstByteReader * br,
             if (((omitted_channels_map >> i) & 1) == 0) {
               // The channel we're looking for
               if (l_c == c) {
-                positions[c] = layout[l_c];
+                positions[c] = layout[i];
                 break;
               }
               l_c += 1;
@@ -13539,7 +13542,7 @@ qtdemux_parse_chnl (GstQTDemux * qtdemux, GstByteReader * br,
             if (((omitted_channels_map >> i) & 1) == 0) {
               // The channel we're looking for
               if (l_c == c) {
-                positions[c] = layout[l_c];
+                positions[c] = layout[i];
                 break;
               }
               l_c += 1;
