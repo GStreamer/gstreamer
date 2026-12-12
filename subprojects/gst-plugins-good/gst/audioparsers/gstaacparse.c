@@ -2033,7 +2033,14 @@ gst_aac_parse_handle_frame (GstBaseParse * parse,
   if (G_UNLIKELY (!ret))
     goto exit;
 
-  ret = framesize <= map.size;
+  if (framesize > map.size) {
+    // Valid header, but the frame is not complete yet.
+    GST_LOG_OBJECT (aacparse, "Need %u bytes, have %" G_GSIZE_FORMAT,
+        framesize, map.size);
+    *skipsize = 0;
+    ret = FALSE;
+    goto exit;
+  }
 
   if (aacparse->header_type == DSPAAC_HEADER_ADTS) {
     /* see above */

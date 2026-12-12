@@ -31,6 +31,7 @@
 #define SRC_CAPS_CDATA_6CH "audio/mpeg, mpegversion=(int)4, framed=(boolean)false, codec_data=(buffer)118004c841000108800d4c61766336312e31392e31303156e500,"
 #define SRC_CAPS_TMPL  "audio/mpeg, framed=(boolean)false, mpegversion=(int){2,4}"
 #define SRC_CAPS_RAW   "audio/mpeg, mpegversion=(int)4, framed=(boolean)true, stream-format=(string)raw, rate=(int)48000, channels=(int)2, codec_data=(buffer)1190"
+#define SRC_CAPS_ADTS  "audio/mpeg, mpegversion=(int)4, stream-format=(string)adts"
 
 #define SINK_CAPS \
     "audio/mpeg, framed=(boolean)true"
@@ -224,6 +225,63 @@ GST_START_TEST (test_parse_adts_reuse)
 
 GST_END_TEST;
 
+static void
+write_adts_frame (guint8 * data, guint len)
+{
+  memset (data, 0, len);
+  memcpy (data, adts_frame_mpeg4, 7);
+  data[3] = (data[3] & 0xfc) | ((len >> 11) & 0x03);
+  data[4] = (len >> 3) & 0xff;
+  data[5] = (data[5] & 0x1f) | ((len & 0x07) << 5);
+}
+
+/*
+ * Test if the parser waits for more data, and does not resync, when a frame
+ * larger than the minimum frame size is split across input buffers, like
+ * at the PES boundaries of an MPEG-TS stream with VBR AAC.
+ */
+GST_START_TEST (test_parse_adts_split_frame)
+{
+  /* Detection on the first frame sets the minimum frame size from the
+   * second frame (200 + 10). The 400 byte frame is then split after 300
+   * bytes, which is more than the minimum frame size but not a full frame. */
+  const guint sizes[] = { 200, 200, 400, 200 };
+  const guint split = sizes[0] + sizes[1] + 300;
+  guint8 data[200 + 200 + 400 + 200];
+  GstHarness *h;
+  GstBuffer *buf;
+  guint offset, i;
+
+  for (i = 0, offset = 0; i < G_N_ELEMENTS (sizes); i++) {
+    write_adts_frame (data + offset, sizes[i]);
+    offset += sizes[i];
+  }
+
+  h = gst_harness_new ("aacparse");
+  gst_harness_set_src_caps_str (h, SRC_CAPS_ADTS);
+
+  fail_unless_equals_int (gst_harness_push (h,
+          gst_buffer_new_memdup (data, split)), GST_FLOW_OK);
+  fail_unless_equals_int (gst_harness_push (h,
+          gst_buffer_new_memdup (data + split, sizeof (data) - split)),
+      GST_FLOW_OK);
+  fail_unless (gst_harness_push_event (h, gst_event_new_eos ()));
+
+  fail_unless_equals_int (gst_harness_buffers_received (h),
+      G_N_ELEMENTS (sizes));
+  for (i = 0; i < G_N_ELEMENTS (sizes); i++) {
+    buf = gst_harness_pull (h);
+    fail_unless_equals_int (gst_buffer_get_size (buf), sizes[i]);
+    /* A resync would mark the next frame as DISCONT */
+    fail_if (i > 0 && GST_BUFFER_IS_DISCONT (buf));
+    gst_buffer_unref (buf);
+  }
+
+  gst_harness_teardown (h);
+}
+
+GST_END_TEST;
+
 /*
  * Test if the parser correctly handles short raw frames and doesn't
  * concatenate them.
@@ -393,6 +451,7 @@ aacparse_suite (void)
   tcase_add_test (tc_chain, test_parse_adts_skip_garbage);
   tcase_add_test (tc_chain, test_parse_adts_detect_mpeg_version);
   tcase_add_test (tc_chain, test_parse_adts_reuse);
+  tcase_add_test (tc_chain, test_parse_adts_split_frame);
 
   /* Raw tests */
   tcase_add_test (tc_chain, test_parse_raw_short);
