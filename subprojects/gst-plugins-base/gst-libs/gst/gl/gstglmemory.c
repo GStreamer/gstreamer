@@ -163,6 +163,18 @@ _get_mem_stride (GstGLMemory * gl_mem)
       GST_VIDEO_FORMAT_INFO_TILE_STRIDE (finfo, gl_mem->plane);
 }
 
+static guint
+_get_mem_stride_alignment (GstGLMemory * gl_mem)
+{
+  guint stride = GL_MEM_STRIDE (gl_mem);
+  guint j = 8;
+
+  while (j > 1 && stride % j)
+    j >>= 1;
+
+  return j;
+}
+
 static inline void
 _calculate_unpack_length (GstGLMemory * gl_mem, GstGLContext * context)
 {
@@ -604,6 +616,7 @@ gst_gl_memory_texsubimage (GstGLMemory * gl_mem, gpointer read_pointer)
   if (USING_OPENGL (context) || USING_GLES3 (context)
       || USING_OPENGL3 (context)) {
     gl->PixelStorei (GL_UNPACK_ROW_LENGTH, gl_mem->unpack_length);
+    gl->PixelStorei (GL_UNPACK_ALIGNMENT, _get_mem_stride_alignment (gl_mem));
   } else if (USING_GLES2 (context)) {
     gl->PixelStorei (GL_UNPACK_ALIGNMENT, gl_mem->unpack_length);
   }
@@ -628,6 +641,7 @@ gst_gl_memory_texsubimage (GstGLMemory * gl_mem, gpointer read_pointer)
   if (USING_OPENGL (context) || USING_GLES3 (context)
       || USING_OPENGL3 (context)) {
     gl->PixelStorei (GL_UNPACK_ROW_LENGTH, 0);
+    gl->PixelStorei (GL_UNPACK_ALIGNMENT, 4);
   } else if (USING_GLES2 (context)) {
     gl->PixelStorei (GL_UNPACK_ALIGNMENT, 4);
   }
