@@ -128,7 +128,7 @@ guint64         gst_vulkan_timeline_semaphore_peek_unlocked   (GstVulkanTimeline
 
 GST_VULKAN_API
 gboolean        gst_vulkan_timeline_semaphore_compare_exchange_unlocked (GstVulkanTimelineSemaphore * timeline,
-                                                                  guint64 value,
+                                                                  guint64 old_value,
                                                                   guint64 new_value);
 
 G_END_DECLS

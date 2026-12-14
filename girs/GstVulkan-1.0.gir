@@ -6947,7 +6947,8 @@ with the export capability given by @ext_flags.</doc>
             <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvktimelinesemaphore.c">a #GstVulkanTimelineSemaphore to retrieve the value of.</doc>
             <type name="VulkanTimelineSemaphore" c:type="GstVulkanTimelineSemaphore*"/>
           </instance-parameter>
-          <parameter name="value" transfer-ownership="none">
+          <parameter name="old_value" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/vulkan/gstvktimelinesemaphore.c">the expected value of the timeline semaphore.</doc>
             <type name="guint64" c:type="guint64"/>
           </parameter>
           <parameter name="new_value" transfer-ownership="none">
