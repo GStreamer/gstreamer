@@ -98,15 +98,6 @@ GST_WL_API
 struct wl_shm *gst_wl_display_get_shm (GstWlDisplay * self);
 
 GST_WL_API
-GArray *gst_wl_display_get_shm_formats (GstWlDisplay * self);
-
-GST_WL_API
-GArray *gst_wl_display_get_dmabuf_formats (GstWlDisplay * self);
-
-GST_WL_API
-GArray *gst_wl_display_get_dmabuf_modifiers (GstWlDisplay * self);
-
-GST_WL_API
 void gst_wl_display_fill_shm_format_list (GstWlDisplay *self, GValue *format_list);
 
 GST_WL_API

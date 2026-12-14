@@ -968,36 +968,12 @@ gst_wl_display_get_shm (GstWlDisplay * self)
   return priv->shm;
 }
 
-GArray *
-gst_wl_display_get_shm_formats (GstWlDisplay * self)
-{
-  GstWlDisplayPrivate *priv = gst_wl_display_get_instance_private (self);
-
-  return priv->shm_formats;
-}
-
 struct zwp_linux_dmabuf_v1 *
 gst_wl_display_get_dmabuf_v1 (GstWlDisplay * self)
 {
   GstWlDisplayPrivate *priv = gst_wl_display_get_instance_private (self);
 
   return priv->dmabuf;
-}
-
-GArray *
-gst_wl_display_get_dmabuf_modifiers (GstWlDisplay * self)
-{
-  GstWlDisplayPrivate *priv = gst_wl_display_get_instance_private (self);
-
-  return priv->dmabuf_modifiers;
-}
-
-GArray *
-gst_wl_display_get_dmabuf_formats (GstWlDisplay * self)
-{
-  GstWlDisplayPrivate *priv = gst_wl_display_get_instance_private (self);
-
-  return priv->dmabuf_formats;
 }
 
 /**
