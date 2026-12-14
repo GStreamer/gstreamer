@@ -2740,6 +2740,8 @@ static void capture_thread_func(AJAThread* thread, void* data) {
   GstClock* real_time_clock;
   AUTOCIRCULATE_TRANSFER transfer;
 
+  gst_aja_raise_thread_priority(GST_ELEMENT_CAST(self));
+
 #if defined(__APPLE__)
   pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 #else

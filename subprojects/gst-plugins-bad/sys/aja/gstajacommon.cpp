@@ -28,6 +28,13 @@
 
 #include <memory>
 
+#ifdef __linux__
+#include <errno.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
+
 #include "gstajacommon.h"
 
 GST_DEBUG_CATEGORY_STATIC(gst_aja_debug);
@@ -1376,6 +1383,40 @@ GType gst_aja_closed_caption_capture_mode_get_type(void) {
   }
 
   return (GType)id;
+}
+
+// Sets the priority of the calling thread. Called at the start of the capture
+// thread of ajasrc and the output thread of ajasink.
+//
+// AJAThread::SetPriority() before AJAThread::Start() only stores the priority,
+// and on Linux the SDK never applies it to the new thread: the call in
+// AJAThreadImpl::Start() is compiled out. Both threads otherwise run with the
+// priority inherited from the process. They mostly wait for the device, but
+// must run as soon as it is ready. All channels of a card share one DMA
+// engine, which stays idle until the next waiting thread gets CPU time.
+//
+// This does not use AJAThread::SetPriority() from the thread itself because it
+// takes the lock that AJAThread::Stop() holds while waiting for the thread to
+// end.
+void gst_aja_raise_thread_priority(GstElement* element) {
+#ifdef __linux__
+  // The nice level of AJA_ThreadPriority_High in the SDK.
+  const int nice_level = -10;
+  // On Linux this changes the nice level of this thread only.
+  pid_t tid = (pid_t)syscall(SYS_gettid);
+
+  if (setpriority(PRIO_PROCESS, tid, nice_level) != 0) {
+    GST_WARNING_OBJECT(element,
+                       "Failed to set nice level %d for device thread %d, it "
+                       "runs with the default priority: %s (needs "
+                       "CAP_SYS_NICE or a nice limit of at least %d)",
+                       nice_level, (int)tid, g_strerror(errno),
+                       20 - nice_level);
+  } else {
+    GST_INFO_OBJECT(element, "Set nice level %d for device thread %d",
+                    nice_level, (int)tid);
+  }
+#endif
 }
 
 void gst_aja_common_init(void) {

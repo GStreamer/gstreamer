@@ -353,6 +353,11 @@ GType gst_aja_closed_caption_capture_mode_get_type(void);
 G_GNUC_INTERNAL
 void gst_aja_common_init(void);
 
+// Raises the priority of the calling thread. The capture and output threads
+// call this because AJAThread::SetPriority() has no effect on Linux.
+G_GNUC_INTERNAL
+void gst_aja_raise_thread_priority(GstElement* element);
+
 G_END_DECLS
 
 class GstAjaNtv2DeviceLocker {
