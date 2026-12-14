@@ -389,7 +389,7 @@ gst_wl_window_new_internal (GstWlDisplay * display)
  *
  * Ensure the window fullscreen state matches the desired state. If a
  * output_name is provided, and this output exists, the window will be set to
- * fullscreen on that screen. Otherwise the compisitor will decide.
+ * fullscreen on that screen. Otherwise the compositor will decide.
  *
  * Since: 1.28
  */
@@ -1188,7 +1188,7 @@ gst_wl_window_clear_buffers (GstWlWindow * self)
  * gst_wl_window_render:
  * @self: a #GstWlWindow
  * @buffer: (nullable): the #GstBuffer to render, or %NULL to clear the surface
-*
+ *
  * Renders @buffer on the Wayland surface managed by @self. If the buffer
  * does not yet have an associated wl_buffer, one is created automatically
  * using the source info previously set with gst_wl_window_set_source_info().
