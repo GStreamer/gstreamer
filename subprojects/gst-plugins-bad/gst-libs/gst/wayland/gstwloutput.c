@@ -288,10 +288,10 @@ gst_wl_output_get_name (GstWlOutput * self)
 *
 * Returns: the output description
 *
-* Since: 1.28
+* Since: 1.30
 */
 const gchar *
-gst_wl_output_get_decscription (GstWlOutput * self)
+gst_wl_output_get_description (GstWlOutput * self)
 {
   return self->description;
 }

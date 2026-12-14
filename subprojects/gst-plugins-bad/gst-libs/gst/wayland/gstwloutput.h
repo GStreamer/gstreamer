@@ -38,7 +38,7 @@ GST_WL_API
 const gchar * gst_wl_output_get_name (GstWlOutput *self);
 
 GST_WL_API
-const gchar * gst_wl_output_get_decscription (GstWlOutput *self);
+const gchar * gst_wl_output_get_description (GstWlOutput *self);
 
 GST_WL_API
 const gchar * gst_wl_output_get_make (GstWlOutput *self);
