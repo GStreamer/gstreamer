@@ -874,8 +874,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
     if (!self->window) {
       /* if we were not provided a window, create one ourselves */
       self->window = gst_wl_window_new_toplevel_full (self->display,
-          &self->render_info, self->fullscreen, self->fullscreen_output,
-          &self->render_lock);
+          &self->render_info, self->fullscreen, self->fullscreen_output);
       g_signal_connect_object (self->window, "closed",
           G_CALLBACK (on_window_closed), self, 0);
       gst_wl_window_set_rotate_method (self->window,
@@ -965,8 +964,7 @@ gst_wayland_sink_set_window_handle (GstVideoOverlay * overlay, guintptr handle)
                 "an externally-supplied display handle. Consider providing a "
                 "display handle from your application with GstContext"));
       } else {
-        self->window = gst_wl_window_new_in_surface (self->display, surface,
-            &self->render_lock);
+        self->window = gst_wl_window_new_in_surface (self->display, surface);
         gst_wl_window_set_rotate_method (self->window,
             self->current_rotate_method);
         gst_wl_window_set_force_aspect_ratio (self->window,

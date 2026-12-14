@@ -47,8 +47,6 @@ typedef struct _GstWlWindowPrivate
 {
   GObject parent_instance;
 
-  GMutex *render_lock;
-
   GstWlDisplay *display;
   struct wl_surface *area_surface;
   struct wl_surface *area_surface_wrapper;
@@ -339,7 +337,7 @@ gst_wl_window_finalize (GObject * gobject)
 }
 
 static GstWlWindow *
-gst_wl_window_new_internal (GstWlDisplay * display, GMutex * render_lock)
+gst_wl_window_new_internal (GstWlDisplay * display)
 {
   GstWlWindow *self;
   GstWlWindowPrivate *priv;
@@ -350,7 +348,6 @@ gst_wl_window_new_internal (GstWlDisplay * display, GMutex * render_lock)
   self = g_object_new (GST_TYPE_WL_WINDOW, NULL);
   priv = gst_wl_window_get_instance_private (self);
   priv->display = g_object_ref (display);
-  priv->render_lock = render_lock;
   g_cond_init (&priv->configure_cond);
   priv->force_aspect_ratio = TRUE;
 
@@ -445,15 +442,14 @@ gst_wl_window_ensure_fullscreen (GstWlWindow * self, gboolean fullscreen)
 
 GstWlWindow *
 gst_wl_window_new_toplevel_full (GstWlDisplay * display,
-    const GstVideoInfo * info, gboolean fullscreen, const gchar * output_name,
-    GMutex * render_lock)
+    const GstVideoInfo * info, gboolean fullscreen, const gchar * output_name)
 {
   GstWlWindow *self;
   GstWlWindowPrivate *priv;
   struct xdg_wm_base *xdg_wm_base;
   struct zwp_fullscreen_shell_v1 *fullscreen_shell;
 
-  self = gst_wl_window_new_internal (display, render_lock);
+  self = gst_wl_window_new_internal (display);
   priv = gst_wl_window_get_instance_private (self);
 
   xdg_wm_base = gst_wl_display_get_xdg_wm_base (display);
@@ -548,21 +544,19 @@ error:
 
 GstWlWindow *
 gst_wl_window_new_toplevel (GstWlDisplay * display, const GstVideoInfo * info,
-    gboolean fullscreen, GMutex * render_lock)
+    gboolean fullscreen)
 {
-  return gst_wl_window_new_toplevel_full (display, info, fullscreen, NULL,
-      render_lock);
+  return gst_wl_window_new_toplevel_full (display, info, fullscreen, NULL);
 }
 
 GstWlWindow *
-gst_wl_window_new_in_surface (GstWlDisplay * display,
-    struct wl_surface *parent, GMutex * render_lock)
+gst_wl_window_new_in_surface (GstWlDisplay * display, struct wl_surface *parent)
 {
   GstWlWindow *self;
   GstWlWindowPrivate *priv;
   struct wl_region *region;
 
-  self = gst_wl_window_new_internal (display, render_lock);
+  self = gst_wl_window_new_internal (display);
   priv = gst_wl_window_get_instance_private (self);
 
   /* do not accept input events on the area surface when embedded */

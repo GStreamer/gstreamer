@@ -498,8 +498,7 @@ setup_wl_window (GstGtkWaylandSink * self)
 
     GST_INFO_OBJECT (self, "setting window handle");
 
-    priv->wl_window = gst_wl_window_new_in_surface (priv->display,
-        wl_surface, &priv->render_lock);
+    priv->wl_window = gst_wl_window_new_in_surface (priv->display, wl_surface);
     gst_wl_window_set_rotate_method (priv->wl_window,
         priv->current_rotate_method);
     if (priv->caps)
