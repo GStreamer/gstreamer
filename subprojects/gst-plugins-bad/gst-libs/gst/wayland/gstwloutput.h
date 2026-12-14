@@ -38,9 +38,6 @@ GST_WL_API
 const gchar * gst_wl_output_get_name (GstWlOutput *self);
 
 GST_WL_API
-void gst_wl_output_info (GstWlOutput *self);
-
-GST_WL_API
 const gchar * gst_wl_output_get_decscription (GstWlOutput *self);
 
 GST_WL_API
