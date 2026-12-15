@@ -13,7 +13,7 @@ else
 endif
 
 gstpython = python.extension_module('_gi_gst',
-    sources: ['gstmodule.c'],
+    sources: ['gstmodule.c', 'gstvaluecompat.c'],
     install: true,
     install_dir : pygi_override_dir,
     install_tag: 'python-runtime',

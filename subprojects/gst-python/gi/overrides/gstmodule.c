@@ -30,6 +30,8 @@
 #include <pygobject.h>
 #include <gst/gst.h>
 
+#include "gstvaluecompat.h"
+
 #include <locale.h>
 
 #define URI_HANDLER_PROTOCOLS_QUARK g_quark_from_static_string("__gst__uri_handler_protocols")
@@ -522,32 +524,58 @@ done:
 }
 
 static PyObject *
-gi_gst_array_from_value (const GValue * value)
+gi_gst_sequence_from_value (const GValue * value, const gchar * type_name,
+    guint (*get_size) (const GValue *),
+    const GValue * (*get_value) (const GValue *, guint))
 {
-  PyObject *list, *array_type, *array;
-  gint i;
+  PyObject *list, *seq_type, *seq;
+  guint i, size;
 
-  list = PyList_New (gst_value_array_get_size (value));
+  seq_type = gi_gst_get_type (type_name);
+  if (seq_type == NULL)
+    return NULL;
 
-  for (i = 0; i < gst_value_array_get_size (value); i++) {
-    const GValue *v = gst_value_array_get_value (value, i);
-    PyList_SET_ITEM (list, i, pyg_value_as_pyobject (v, TRUE));
+  size = get_size (value);
+  list = PyList_New (size);
+  if (list == NULL) {
+    Py_DECREF (seq_type);
+    return NULL;
   }
 
-  array_type = gi_gst_get_type ("ValueArray");
-  array = PyObject_CallFunction (array_type, "N", list);
+  for (i = 0; i < size; i++) {
+    const GValue *v = get_value (value, i);
+    PyObject *item = pyg_value_as_pyobject (v, TRUE);
 
-  Py_DECREF (array_type);
+    if (item == NULL) {
+      Py_DECREF (list);
+      Py_DECREF (seq_type);
+      return NULL;
+    }
+    PyList_SET_ITEM (list, i, item);
+  }
 
-  return array;
+  seq = PyObject_CallFunction (seq_type, "O", list);
+  Py_DECREF (list);
+  Py_DECREF (seq_type);
+
+  return seq;
 }
 
 static int
-gi_gst_array_to_value (GValue * value, PyObject * object)
+gi_gst_sequence_to_value (GValue * value, PyObject * object,
+    GType container_type, void (*append_and_take) (GValue *, GValue *))
 {
-  gint len, i;
+  Py_ssize_t len, i;
+  GValue tmp = G_VALUE_INIT;
+
+  if (Py_EnterRecursiveCall (" while converting Gst sequence value"))
+    return -1;
 
   len = PySequence_Length (object);
+  if (len < 0)
+    goto leave;
+
+  g_value_init (&tmp, container_type);
 
   for (i = 0; i < len; i++) {
     GValue v = G_VALUE_INIT;
@@ -555,34 +583,71 @@ gi_gst_array_to_value (GValue * value, PyObject * object)
     PyObject *item;
 
     item = PySequence_GetItem (object, i);
+    if (item == NULL)
+      goto fail;
 
     if (item == Py_None)
       type = G_TYPE_POINTER;
     else
       type = pyg_type_from_object ((PyObject *) Py_TYPE (item));
 
-    if (type == G_TYPE_NONE) {
+    if (!G_TYPE_IS_VALUE (type)) {
+      if (!PyErr_Occurred ())
+        PyErr_Format (PyExc_TypeError, "Cannot convert '%s' object to a GValue",
+            Py_TYPE (item)->tp_name);
       Py_DECREF (item);
       goto fail;
     }
 
     g_value_init (&v, type);
 
-    if (pyg_value_from_pyobject (&v, item) < 0) {
+    if (pyg_value_from_pyobject_with_error (&v, item) < 0) {
+      if (!PyErr_Occurred ())
+        PyErr_Format (PyExc_TypeError,
+            "Cannot convert '%s' object to GType %s",
+            Py_TYPE (item)->tp_name, g_type_name (type));
+      g_value_unset (&v);
       Py_DECREF (item);
       goto fail;
     }
 
-    gst_value_array_append_and_take_value (value, &v);
+    if (!gi_gst_value_list_or_array_are_compatible (&tmp, &v)) {
+      PyErr_Format (PyExc_TypeError,
+          "Cannot append incompatible GType %s to %s",
+          g_type_name (type), g_type_name (container_type));
+      g_value_unset (&v);
+      Py_DECREF (item);
+      goto fail;
+    }
+
+    append_and_take (&tmp, &v);
     Py_DECREF (item);
   }
 
+  g_value_unset (value);
+  *value = tmp;
+  Py_LeaveRecursiveCall ();
   return 0;
 
 fail:
-  PyErr_SetString (PyExc_KeyError,
-      "Object is not compatible with Gst.ValueArray");
+  g_value_unset (&tmp);
+leave:
+  Py_LeaveRecursiveCall ();
   return -1;
+}
+
+static PyObject *
+gi_gst_array_from_value (const GValue * value)
+{
+  return gi_gst_sequence_from_value (value, "ValueArray",
+      gst_value_array_get_size, gst_value_array_get_value);
+}
+
+static int
+gi_gst_array_to_value (GValue * value, PyObject * object)
+{
+  return gi_gst_sequence_to_value (value, object, GST_TYPE_ARRAY,
+      gst_value_array_append_and_take_value);
 }
 
 static PyObject *
@@ -639,65 +704,15 @@ gi_gst_bitmask_to_value (GValue * value, PyObject * object)
 static PyObject *
 gi_gst_list_from_value (const GValue * value)
 {
-  PyObject *list, *value_list_type, *value_list;
-  gint i;
-
-  list = PyList_New (gst_value_list_get_size (value));
-
-  for (i = 0; i < gst_value_list_get_size (value); i++) {
-    const GValue *v = gst_value_list_get_value (value, i);
-    PyList_SET_ITEM (list, i, pyg_value_as_pyobject (v, TRUE));
-  }
-
-  value_list_type = gi_gst_get_type ("ValueList");
-  value_list = PyObject_CallFunction (value_list_type, "N", list);
-
-  Py_DECREF (value_list_type);
-
-  return value_list;
+  return gi_gst_sequence_from_value (value, "ValueList",
+      gst_value_list_get_size, gst_value_list_get_value);
 }
 
 static int
 gi_gst_list_to_value (GValue * value, PyObject * object)
 {
-  gint len, i;
-
-  len = PySequence_Length (object);
-
-  for (i = 0; i < len; i++) {
-    GValue v = G_VALUE_INIT;
-    GType type;
-    PyObject *item;
-
-    item = PySequence_GetItem (object, i);
-
-    if (item == Py_None)
-      type = G_TYPE_POINTER;
-    else
-      type = pyg_type_from_object ((PyObject *) Py_TYPE (item));
-
-    if (type == G_TYPE_NONE) {
-      Py_DECREF (item);
-      goto fail;
-    }
-
-    g_value_init (&v, type);
-
-    if (pyg_value_from_pyobject (&v, item) < 0) {
-      Py_DECREF (item);
-      goto fail;
-    }
-
-    gst_value_list_append_and_take_value (value, &v);
-    Py_DECREF (item);
-  }
-
-  return 0;
-
-fail:
-  PyErr_SetString (PyExc_KeyError,
-      "Object is not compatible with Gst.ValueList");
-  return -1;
+  return gi_gst_sequence_to_value (value, object, GST_TYPE_LIST,
+      gst_value_list_append_and_take_value);
 }
 
 static void
@@ -2086,7 +2101,10 @@ PYGLIB_MODULE_START (_gi_gst, "_gi_gst")
   GST_DEBUG_CATEGORY_INIT (python_debug, "python", GST_DEBUG_FG_GREEN,
       "python code using gst-python");
 
-  pygobject_init (3, 0, 0);
+  if (!pygobject_init (3, 10, 0)) {
+    Py_XDECREF (module);
+    return NULL;
+  }
 
   d = PyModule_GetDict (module);
   gi_gst_register_types (d);

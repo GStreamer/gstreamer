@@ -96,6 +96,97 @@ def _check_int_range_converter(testcase, range_cls, min_val, max_val):
         st["range"] = mut
 
 
+def _check_sequence_errors(testcase, seq_cls, other_cls):
+    st = Gst.Structure.new_empty("test")
+
+    bad_frac = Gst.Fraction(1, 1)
+    bad_frac.denom = 0
+    with testcase.assertRaises(ValueError):
+        st["seq"] = seq_cls([5, bad_frac])
+
+    with testcase.assertRaises(OverflowError):
+        st["seq"] = seq_cls([Gst.Bitmask(1 << 64)])
+
+    with testcase.assertRaises(OverflowError):
+        st["seq"] = seq_cls([Gst.IntRange(range(0, 2 ** 31, 2))])
+
+    with testcase.assertRaises(OverflowError):
+        st["seq"] = seq_cls([2 ** 100])
+
+    cyclic = seq_cls()
+    cyclic.append(other_cls([cyclic]))
+    with testcase.assertRaises((RecursionError, SystemError)) as cm:
+        st["seq"] = cyclic
+    if isinstance(cm.exception, SystemError):
+        testcase.assertIsInstance(cm.exception.__cause__, RecursionError)
+
+    for bad in ([1, "text"], [seq_cls([1]), seq_cls(["x"])]):
+        with testcase.assertRaises(TypeError):
+            st["seq"] = seq_cls(bad)
+
+    gobj = GObject.Object()
+    with testcase.assertRaises(TypeError):
+        st["seq"] = seq_cls([1, gobj])
+    gc.collect()
+    testcase.assertEqual(gobj.__grefcount__, 1)
+
+    for gtype in ("not-a-gtype", GObject.TYPE_INVALID, GObject.TYPE_NONE, Gst.URIHandler.__gtype__):
+        bad_cls = type("BadGType", (), {"__gtype__": gtype})
+        with testcase.assertRaises(TypeError):
+            st["seq"] = seq_cls([bad_cls()])
+
+    st["seq"] = seq_cls([1, Gst.IntRange(range(2, 10))])
+    testcase.assertEqual(list(st["seq"]), [1, range(2, 10)])
+    st["seq"] = seq_cls([Gst.Fraction(1, 30), Gst.FractionRange(Gst.Fraction(1, 2), Gst.Fraction(1, 1))])
+    testcase.assertEqual(st["seq"][0], Gst.Fraction(1, 30))
+    st["seq"] = seq_cls([None])
+    testcase.assertEqual(list(st["seq"]), [None])
+
+    mod_before = sys.getrefcount(Gst._overrides_module)
+    for _ in range(20):
+        seq = st["seq"]
+        del seq
+    gc.collect()
+    testcase.assertEqual(sys.getrefcount(Gst._overrides_module), mod_before)
+
+
+def _check_sequence_gvalue(testcase, seq_cls):
+    val = _new_custom_gvalue(testcase, seq_cls.__gtype__, seq_cls([1, 2]))
+    val.set_value(seq_cls([3, 4]))
+    testcase.assertEqual(list(val.get_value()), [3, 4])
+
+    for non_seq in (1, {0: 1}):
+        with testcase.assertRaises(TypeError):
+            val.set_value(non_seq)
+
+    class FailingSequence:
+        def __len__(self):
+            return 2
+
+        def __getitem__(self, idx):
+            if idx == 0:
+                return 1
+            raise RuntimeError("getitem failed")
+
+    with testcase.assertRaisesRegex(RuntimeError, "getitem failed"):
+        val.set_value(FailingSequence())
+    testcase.assertEqual(list(val.get_value()), [3, 4])
+
+    bad_frac = Gst.Fraction(1, 1)
+    bad_frac.denom = 0
+    gobj = GObject.Object()
+    for items, exc in (
+        ([5, bad_frac], ValueError),
+        ([1, "text"], TypeError),
+        ([1, gobj], TypeError),
+    ):
+        with testcase.assertRaises(exc):
+            val.set_value(seq_cls(items))
+        testcase.assertEqual(list(val.get_value()), [3, 4])
+    gc.collect()
+    testcase.assertEqual(gobj.__grefcount__, 1)
+
+
 class TestFraction(TestCase):
     def testConstructor(self):
         Gst.init(None)
@@ -253,6 +344,8 @@ class TestFraction(TestCase):
         st = Gst.Structure.new_empty("test")
         st["f"] = Gst.Fraction(1, 2)
         st["fr"] = Gst.FractionRange(Gst.Fraction(1, 30), Gst.Fraction(1, 2))
+        st["va"] = Gst.ValueArray([Gst.Fraction(1, 3), Gst.Fraction(1, 2)])
+        st["vl"] = Gst.ValueList([Gst.Fraction(1, 3), Gst.Fraction(1, 2)])
         st["bm"] = Gst.Bitmask(1)
 
         st["fr"]
@@ -278,9 +371,10 @@ class TestFraction(TestCase):
 
         Gst._overrides_module.Fraction = boom_on_second
         try:
-            calls = 0
-            with self.assertRaisesRegex(RuntimeError, "boom"):
-                _ = st["fr"]
+            for key in ("fr", "va", "vl"):
+                calls = 0
+                with self.assertRaisesRegex(RuntimeError, "boom"):
+                    _ = st[key]
         finally:
             Gst._overrides_module.Fraction = orig_fraction
 
@@ -288,7 +382,7 @@ class TestFraction(TestCase):
         orig_overrides = gst_dict["_overrides_module"]
         try:
             del gst_dict["_overrides_module"]
-            for key in ("f", "fr", "bm"):
+            for key in ("f", "fr", "va", "vl", "bm"):
                 with self.assertRaises(KeyError):
                     _ = st[key]
         finally:
@@ -553,6 +647,14 @@ class TestValueArray(TestCase):
         result = [i for i in array]
         self.assertEqual(result, [1, 2, 3, 4, 5])
 
+    def testErrorHandling(self):
+        Gst.init(None)
+        _check_sequence_errors(self, Gst.ValueArray, Gst.ValueList)
+
+    def testGValueOverwriteAndErrors(self):
+        Gst.init(None)
+        _check_sequence_gvalue(self, Gst.ValueArray)
+
 
 class TestValueList(TestCase):
     def testConstructor(self):
@@ -602,6 +704,14 @@ class TestValueList(TestCase):
         self.assertEqual(Gst.ValueList.get_value(array, 1), 1)
         self.assertEqual(Gst.ValueList.get_value(array, 2), 2)
         self.assertEqual(Gst.ValueList.get_value(array, 3), 3)
+
+    def testErrorHandling(self):
+        Gst.init(None)
+        _check_sequence_errors(self, Gst.ValueList, Gst.ValueArray)
+
+    def testGValueOverwriteAndErrors(self):
+        Gst.init(None)
+        _check_sequence_gvalue(self, Gst.ValueList)
 
 
 class TestIntRange(TestCase):
