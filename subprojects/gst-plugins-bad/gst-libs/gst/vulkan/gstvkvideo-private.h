@@ -104,11 +104,6 @@ gboolean                gst_vulkan_video_session_create         (GstVulkanVideoS
 
 void                    gst_vulkan_video_session_destroy        (GstVulkanVideoSession * session);
 
-GstBuffer *             gst_vulkan_video_codec_buffer_new       (GstVulkanDevice * device,
-                                                                 const GstVulkanVideoProfile *profile,
-                                                                 VkBufferUsageFlags usage,
-                                                                 gsize size);
-
 GstVulkanImageView *    gst_vulkan_video_image_create_view     (GstBuffer * buf,
                                                                 gboolean layered_dpb,
                                                                 gboolean is_out,

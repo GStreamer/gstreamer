@@ -253,38 +253,6 @@ gst_vulkan_video_session_destroy (GstVulkanVideoSession * session)
   g_free (session->video_mems);
 }
 
-GstBuffer *
-gst_vulkan_video_codec_buffer_new (GstVulkanDevice * device,
-    const GstVulkanVideoProfile * profile, VkBufferUsageFlags usage, gsize size)
-{
-  GstMemory *mem;
-  GstBuffer *buf;
-  VkVideoProfileListInfoKHR profile_list = {
-    .sType = VK_STRUCTURE_TYPE_VIDEO_PROFILE_LIST_INFO_KHR,
-    .profileCount = 1,
-    .pProfiles = &profile->profile,
-  };
-  VkBufferCreateInfo buf_info = {
-    .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-    .pNext = &profile_list,
-    .usage = usage,
-    .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-    .size = size,
-  };
-
-  buf_info.size = MAX (buf_info.size, 1024 * 1024);
-
-  mem = gst_vulkan_buffer_memory_alloc_with_buffer_info (device, &buf_info,
-      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
-
-  if (!mem)
-    return NULL;
-
-  buf = gst_buffer_new ();
-  gst_buffer_append_memory (buf, mem);
-  return buf;
-}
-
 /**
  * gst_vulkan_video_image_create_view:
  * @buf: a #GstBuffer
