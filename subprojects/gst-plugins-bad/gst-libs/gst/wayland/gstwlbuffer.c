@@ -77,7 +77,7 @@
 #include <config.h>
 #endif
 
-#include "gstwlbuffer.h"
+#include "gstwlbuffer-private.h"
 #include "gstwlwindow-private.h"
 
 #define GST_CAT_DEFAULT gst_wl_buffer_debug

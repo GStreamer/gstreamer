@@ -25,12 +25,9 @@ if use_wayland
 
   wl_headers = files([
       'gstwl_fwd.h',
-      'gstwlbuffer.h',
       'gstwlcontext.h',
       'gstwldisplay.h',
-      'gstwllinuxdmabuf.h',
       'gstwloutput.h',
-      'gstwlshmallocator.h',
       'gstwlvideobufferpool.h',
       'gstwlvideoformat.h',
       'gstwlwindow.h',

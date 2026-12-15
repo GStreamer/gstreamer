@@ -45,6 +45,7 @@
 #include "gstwaylandsink.h"
 
 #include <drm_fourcc.h>
+#include <gst/allocators/allocators.h>
 #include <gst/video/gstvideodmabufpool.h>
 #include <gst/video/videooverlay.h>
 

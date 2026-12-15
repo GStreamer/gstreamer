@@ -24,11 +24,11 @@
 #include <config.h>
 #endif
 
-#include "gstwlbuffer.h"
+#include "gstwlbuffer-private.h"
 #include "gstwldisplay-private.h"
 #include "gstwlwindow-private.h"
-#include "gstwllinuxdmabuf.h"
-#include "gstwlshmallocator.h"
+#include "gstwllinuxdmabuf-private.h"
+#include "gstwlshmallocator-private.h"
 #include "gstwlvideobufferpool.h"
 
 #include <gst/allocators/allocators.h>

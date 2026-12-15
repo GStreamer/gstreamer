@@ -24,9 +24,12 @@
 #include <config.h>
 #endif
 
-#include "gstwllinuxdmabuf.h"
+#include "gstwllinuxdmabuf-private.h"
+#include "gstwldisplay-private.h"
 
 #include "linux-dmabuf-unstable-v1-client-protocol.h"
+
+#include <gst/allocators/gstdmabuf.h>
 
 GST_DEBUG_CATEGORY (gst_wl_dmabuf_debug);
 #define GST_CAT_DEFAULT gst_wl_dmabuf_debug

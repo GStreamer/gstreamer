@@ -30,6 +30,7 @@
 
 #include <drm_fourcc.h>
 #include <gdk/gdk.h>
+#include <gst/allocators/allocators.h>
 #include <gst/video/gstvideodmabufpool.h>
 #include <gst/wayland/wayland.h>
 

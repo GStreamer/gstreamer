@@ -24,7 +24,8 @@
 #include <config.h>
 #endif
 
-#include "gstwlshmallocator.h"
+#include "gstwlshmallocator-private.h"
+#include "gstwldisplay-private.h"
 
 GST_DEBUG_CATEGORY (gst_wl_shm_debug);
 #define GST_CAT_DEFAULT gst_wl_shm_debug
