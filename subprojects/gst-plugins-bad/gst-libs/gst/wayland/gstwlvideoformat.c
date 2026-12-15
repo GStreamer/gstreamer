@@ -25,7 +25,9 @@
 #include <config.h>
 #endif
 
+#include <wayland-client.h>
 #include "gstwlvideoformat.h"
+#include "gstwlvideoformat-private.h"
 
 #include <drm_fourcc.h>
 

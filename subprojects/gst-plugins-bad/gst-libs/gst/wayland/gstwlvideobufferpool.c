@@ -23,6 +23,7 @@
 #endif
 
 #include "gstwlvideobufferpool.h"
+#include "gstwlvideoformat-private.h"
 
 #include <gst/allocators/allocators.h>
 #include <drm_fourcc.h>

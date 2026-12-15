@@ -23,8 +23,6 @@
 
 #pragma once
 
-#include <gst/wayland/wayland.h>
-
 #include <gst/video/video.h>
 
 G_BEGIN_DECLS
@@ -47,23 +45,5 @@ G_BEGIN_DECLS
     "RGBx, xRGB, BGRx, xBGR, RGB, BGR, Y42B, NV16, NV61, YUY2, YVYU, UYVY, " \
     "I420, YV12, NV12, NV21, Y41B, YUV9, YVU9, BGR16, RGB16 }"
 #endif
-
-GST_WL_API
-void gst_wl_videoformat_init_once (void);
-
-GST_WL_API
-enum wl_shm_format gst_video_format_to_wl_shm_format (GstVideoFormat format);
-
-GST_WL_API
-guint32 gst_video_format_to_wl_dmabuf_format (GstVideoFormat format);
-
-GST_WL_API
-GstVideoFormat gst_wl_shm_format_to_video_format (enum wl_shm_format wl_format);
-
-GST_WL_API
-GstVideoFormat gst_wl_dmabuf_format_to_video_format (guint wl_format);
-
-GST_WL_API
-const gchar *gst_wl_shm_format_to_string (enum wl_shm_format wl_format);
 
 G_END_DECLS
