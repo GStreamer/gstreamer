@@ -1470,6 +1470,8 @@ gst_cuda_allocator_virtual_alloc (GstCudaAllocator * allocator,
     goto error;
   }
 
+  gst_cuda_context_pop (nullptr);
+
   mem = g_new0 (GstCudaMemory, 1);
   mem->context = (GstCudaContext *) gst_object_ref (context);
   mem->info = alloc_info;
