@@ -59,6 +59,8 @@
 #define DPTH10_10_10     10, 3, { 0, 0, 0, 0 }, { 10, 10, 10, 0 }
 #define DPTH10_10_10_10  10, 4, { 0, 0, 0, 0 }, { 10, 10, 10, 10 }
 #define DPTH10_10_10_HI  16, 3, { 6, 6, 6, 0 }, { 10, 10, 10, 0 }
+#define DPTH10_HI        16, 1, { 6, 0, 0, 0 }, { 10, 0, 0, 0 }
+#define DPTH10_10_HI     16, 2, { 6, 6, 0, 0 }, { 10, 10, 0, 0 }
 #define DPTH10_10_10_2   10, 4, { 0, 0, 0, 0 }, { 10, 10, 10, 2}
 #define DPTH12_12_12     12, 3, { 0, 0, 0, 0 }, { 12, 12, 12, 0 }
 #define DPTH12_12_12_12  12, 4, { 0, 0, 0, 0 }, { 12, 12, 12, 12 }
@@ -76,6 +78,7 @@
 #define PSTR1111          { 1, 1, 1, 1 }
 #define PSTR122           { 1, 2, 2, 0 }
 #define PSTR2             { 2, 0, 0, 0 }
+#define PSTR22            { 2, 2, 0, 0 }
 #define PSTR222           { 2, 2, 2, 0 }
 #define PSTR2222          { 2, 2, 2, 2 }
 #define PSTR244           { 2, 4, 4, 0 }
@@ -180,6 +183,8 @@ static GstVulkanFormatInfo formats[] = {
   {FORMAT (G8_B8R8_2PLANE_420, UNORM), FLAG (YUV), DPTH888, PSTR122, PLANE011, OFFS001, SUB420, ASPECT_2PLANE},
   {FORMAT (G8_B8_R8_3PLANE_420, UNORM), FLAG (YUV), DPTH888, PSTR111, PLANE012, OFFS0, SUB420, ASPECT_3PLANE},
   {FORMAT_PACK (G10X6_B10X6R10X6_2PLANE_420, UNORM, 3PACK16), FLAG (YUV), DPTH10_10_10_HI, PSTR244, PLANE011, OFFS001, SUB420, ASPECT_2PLANE},
+  {FORMAT_PACK (R10X6, UNORM, PACK16), FLAG (RGB) | NE, DPTH10_HI, PSTR2, PLANE0, OFFS0, SUB4, VK_IMAGE_ASPECT_COLOR_BIT},
+  {FORMAT_PACK (R10X6G10X6, UNORM, 2PACK16), FLAG (RGB) | NE, DPTH10_10_HI, PSTR22, PLANE0, OFFS01, SUB44, VK_IMAGE_ASPECT_COLOR_BIT},
 #if 0
 FIXME: implement:
   {VK_FORMAT_R4G4_UNORM_PACK8, {0, 1, -1, -1}},
