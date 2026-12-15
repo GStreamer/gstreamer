@@ -28,7 +28,22 @@
 
 G_BEGIN_DECLS
 
+/**
+ * GST_TYPE_WL_DISPLAY:
+ *
+ * The #GstWlDisplay type
+ *
+ * Since: 1.30
+ */
 #define GST_TYPE_WL_DISPLAY (gst_wl_display_get_type ())
+
+/**
+ * GstWlDisplay:
+ *
+ * A Wayland display, wrapping a wl_display event loop.
+ *
+ * Since: 1.30
+ */
 
 GST_WL_API
 G_DECLARE_FINAL_TYPE (GstWlDisplay, gst_wl_display, GST, WL_DISPLAY, GstObject);

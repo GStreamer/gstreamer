@@ -24,11 +24,24 @@
 
 G_BEGIN_DECLS
 
-/* The type of GstContext used to pass the wl_display pointer
- * from the application to the sink */
+/**
+ * GST_WL_DISPLAY_HANDLE_CONTEXT_TYPE:
+ *
+ * The type of #GstContext used to pass the wl_display pointer
+ * from the application to the sink
+ *
+ * Since: 1.30
+ */
 #define GST_WL_DISPLAY_HANDLE_CONTEXT_TYPE "GstWaylandDisplayHandleContextType"
 
-/* Accidental naming, used for implementing backward compatibility */
+/**
+ * GST_WL_DISPLAY_HANDLE_LEGACY_CONTEXT_TYPE:
+ *
+ * Legacy type name of the Wayland display handle #GstContext, used
+ * for implementing backward compatibility
+ *
+ * Since: 1.30
+ */
 #define GST_WL_DISPLAY_HANDLE_LEGACY_CONTEXT_TYPE "GstWlDisplayHandleContextType"
 
 GST_WL_API

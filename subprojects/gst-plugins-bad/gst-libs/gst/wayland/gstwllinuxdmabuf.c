@@ -34,6 +34,14 @@
 GST_DEBUG_CATEGORY (gst_wl_dmabuf_debug);
 #define GST_CAT_DEFAULT gst_wl_dmabuf_debug
 
+/*
+ * gst_wl_linux_dmabuf_init_once:
+ *
+ * Initialize the "wl_dmabuf" debug category. Safe to call more than
+ * once; the category is initialized only on the first call.
+ *
+ * Since: 1.30
+ */
 void
 gst_wl_linux_dmabuf_init_once (void)
 {
@@ -97,6 +105,23 @@ get_drm_stride (const GstVideoFormatInfo * finfo, const gint * strides,
       GST_VIDEO_FORMAT_INFO_TILE_STRIDE (finfo, plane);
 }
 
+/*
+ * gst_wl_linux_dmabuf_construct_wl_buffer:
+ * @buf: A #GstBuffer
+ * @display: A #GstWlDisplay
+ * @drm_info: a #GstVideoInfoDmaDrm describing the buffer layout
+ *
+ * Construct a new #wl_buffer from the DMABuf memory of @buf, using the
+ * zwp_linux_dmabuf_v1 protocol. The format described by @drm_info must
+ * be supported by the compositor, as checked with
+ * gst_wl_display_check_format_for_dmabuf(). This function is synchronous
+ * and blocks until the compositor answers the buffer creation request.
+ *
+ * Returns: (transfer full) (nullable): A new #wl_buffer, or %NULL on
+ *     failure
+ *
+ * Since: 1.30
+ */
 struct wl_buffer *
 gst_wl_linux_dmabuf_construct_wl_buffer (GstBuffer * buf,
     GstWlDisplay * display, const GstVideoInfoDmaDrm * drm_info)

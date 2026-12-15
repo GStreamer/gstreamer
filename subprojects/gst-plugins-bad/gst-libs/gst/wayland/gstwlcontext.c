@@ -24,6 +24,18 @@
 
 #include "gstwlcontext.h"
 
+/**
+ * gst_is_wl_display_handle_need_context_message:
+ * @msg: A #GstMessage
+ *
+ * Check whether @msg is a #GST_MESSAGE_NEED_CONTEXT message asking
+ * for a Wayland display handle context.
+ *
+ * Returns: %TRUE if @msg is a need-context message for the Wayland
+ *     display handle, %FALSE otherwise
+ *
+ * Since: 1.30
+ */
 gboolean
 gst_is_wl_display_handle_need_context_message (GstMessage * msg)
 {
@@ -40,6 +52,16 @@ gst_is_wl_display_handle_need_context_message (GstMessage * msg)
   return FALSE;
 }
 
+/**
+ * gst_wl_display_handle_context_new:
+ * @display: a wl_display
+ *
+ * Create a new #GstContext holding the native Wayland display handle.
+ *
+ * Returns: (transfer full): A new #GstContext carrying @display
+ *
+ * Since: 1.30
+ */
 GstContext *
 gst_wl_display_handle_context_new (struct wl_display *display)
 {
@@ -50,6 +72,19 @@ gst_wl_display_handle_context_new (struct wl_display *display)
   return context;
 }
 
+/**
+ * gst_wl_display_handle_context_get_handle:
+ * @context: A #GstContext
+ *
+ * Get the Wayland display handle stored in a Wayland display handle
+ * #GstContext. For backward compatibility, contexts using the legacy
+ * "handle" field name are also supported.
+ *
+ * Returns: (transfer none) (nullable): The #wl_display carried by
+ *     @context, or %NULL if the context does not carry one
+ *
+ * Since: 1.30
+ */
 struct wl_display *
 gst_wl_display_handle_context_get_handle (GstContext * context)
 {

@@ -464,6 +464,18 @@ static const struct wl_output_listener output_listener = {
   output_description,
 };
 
+/**
+ * gst_wl_display_check_format_for_shm:
+ * @self: a #GstWlDisplay
+ * @video_info: a #GstVideoInfo describing the video format
+ *
+ * Check whether the format described by @video_info is supported as a
+ * wl_shm format by the compositor.
+ *
+ * Returns: %TRUE if the format is supported by the compositor, %FALSE otherwise
+ *
+ * Since: 1.30
+ */
 gboolean
 gst_wl_display_check_format_for_shm (GstWlDisplay * self,
     const GstVideoInfo * video_info)
@@ -487,6 +499,18 @@ gst_wl_display_check_format_for_shm (GstWlDisplay * self,
   return FALSE;
 }
 
+/**
+ * gst_wl_display_check_format_for_dmabuf:
+ * @self: a #GstWlDisplay
+ * @drm_info: a #GstVideoInfoDmaDrm describing the video format
+ *
+ * Check whether the format described by @drm_info is supported as a
+ * linux-dmabuf format by the compositor.
+ *
+ * Returns: %TRUE if the format is supported by the compositor, %FALSE otherwise
+ *
+ * Since: 1.30
+ */
 gboolean
 gst_wl_display_check_format_for_dmabuf (GstWlDisplay * self,
     const GstVideoInfoDmaDrm * drm_info)
@@ -674,6 +698,18 @@ error:
   return NULL;
 }
 
+/**
+ * gst_wl_display_new:
+ * @name: (nullable): The name of the Wayland display to connect to, or
+ *     %NULL for the default display
+ * @error: A #GError or %NULL
+ *
+ * Connect to a new Wayland display and wrap it into a new #GstWlDisplay.
+ *
+ * Returns: (transfer full) (nullable): A new #GstWlDisplay or %NULL on error
+ *
+ * Since: 1.30
+ */
 GstWlDisplay *
 gst_wl_display_new (const gchar * name, GError ** error)
 {
@@ -691,6 +727,22 @@ gst_wl_display_new (const gchar * name, GError ** error)
   }
 }
 
+/**
+ * gst_wl_display_new_existing:
+ * @display: a wl_display to wrap
+ * @take_ownership: %TRUE to take ownership of @display and destroy it
+ *     when the #GstWlDisplay is finalized
+ * @error: A #GError or %NULL
+ *
+ * Wrap an existing wl_display into a new #GstWlDisplay. Two roundtrips
+ * are performed to discover the global objects; the compositor and
+ * wl_shm globals are required. The event thread dispatching the display
+ * events is started.
+ *
+ * Returns: (transfer full) (nullable): A new #GstWlDisplay or %NULL on error
+ *
+ * Since: 1.30
+ */
 GstWlDisplay *
 gst_wl_display_new_existing (struct wl_display *display,
     gboolean take_ownership, GError ** error)
@@ -804,7 +856,7 @@ gst_wl_display_set_navigation (GstWlDisplay * self, GstNavigation * navigation)
     gst_wl_seat_set_interface (priv->seat, navigation);
 }
 
-/**
+/*
  * gst_wl_display_sync_store:
  * @self: the #GstWlDisplay
  * @callback: (out): location to store the resulting #wl_callback pointer
@@ -848,11 +900,17 @@ gst_wl_display_sync_store (GstWlDisplay * self,
   g_rec_mutex_unlock (&priv->sync_mutex);
 }
 
-/* gst_wl_display_object_destroy
+/*
+ * gst_wl_display_object_destroy:
+ * @self: a #GstWlDisplay
+ * @object: location of the object pointer to destroy
+ * @destroy_func: a #GDestroyNotify for the object
  *
- * A syncronized version of `xxx_destroy` that ensures that the
- * once this function returns, the destroy_func will either have already completed,
- * or will never be called.
+ * A synchronized version of a destroy function that ensures that, once
+ * this function returns, @destroy_func has either already completed or
+ * will never be called.
+ *
+ * Since: 1.30
  */
 void
 gst_wl_display_object_destroy (GstWlDisplay * self,
@@ -870,11 +928,16 @@ gst_wl_display_object_destroy (GstWlDisplay * self,
   g_rec_mutex_unlock (&priv->sync_mutex);
 }
 
-/* gst_wl_display_callback_destroy
+/*
+ * gst_wl_display_callback_destroy:
+ * @self: a #GstWlDisplay
+ * @callback: location of the #wl_callback pointer to destroy
  *
- * A syncronized version of `wl_callback_destroy` that ensures that the
- * once this function returns, the callback will either have already completed,
- * or will never be called.
+ * A synchronized version of wl_callback_destroy() that ensures that,
+ * once this function returns, the callback will either have already
+ * been destroyed or will never be dispatched.
+ *
+ * Since: 1.30
  */
 void
 gst_wl_display_callback_destroy (GstWlDisplay * self,
@@ -884,6 +947,14 @@ gst_wl_display_callback_destroy (GstWlDisplay * self,
       (GDestroyNotify) wl_callback_destroy);
 }
 
+/*
+ * gst_wl_display_get_display:
+ * @self: a #GstWlDisplay
+ *
+ * Returns: (transfer none): The #wl_display
+ *
+ * Since: 1.30
+ */
 struct wl_display *
 gst_wl_display_get_display (GstWlDisplay * self)
 {
@@ -892,6 +963,14 @@ gst_wl_display_get_display (GstWlDisplay * self)
   return priv->display;
 }
 
+/*
+ * gst_wl_display_get_event_queue:
+ * @self: a #GstWlDisplay
+ *
+ * Returns: (transfer none): The #wl_event_queue used by the display
+ *
+ * Since: 1.30
+ */
 struct wl_event_queue *
 gst_wl_display_get_event_queue (GstWlDisplay * self)
 {
@@ -900,6 +979,14 @@ gst_wl_display_get_event_queue (GstWlDisplay * self)
   return priv->queue;
 }
 
+/*
+ * gst_wl_display_get_compositor:
+ * @self: a #GstWlDisplay
+ *
+ * Returns: (transfer none): The wl_compositor global
+ *
+ * Since: 1.30
+ */
 struct wl_compositor *
 gst_wl_display_get_compositor (GstWlDisplay * self)
 {
@@ -908,6 +995,15 @@ gst_wl_display_get_compositor (GstWlDisplay * self)
   return priv->compositor;
 }
 
+/*
+ * gst_wl_display_get_subcompositor:
+ * @self: a #GstWlDisplay
+ *
+ * Returns: (transfer none) (nullable): The wl_subcompositor global, or
+ *     %NULL if the compositor does not support it
+ *
+ * Since: 1.30
+ */
 struct wl_subcompositor *
 gst_wl_display_get_subcompositor (GstWlDisplay * self)
 {
@@ -916,6 +1012,15 @@ gst_wl_display_get_subcompositor (GstWlDisplay * self)
   return priv->subcompositor;
 }
 
+/*
+ * gst_wl_display_get_xdg_wm_base:
+ * @self: a #GstWlDisplay
+ *
+ * Returns: (transfer none) (nullable): The xdg_wm_base global, or %NULL
+ *     if the compositor does not support xdg-shell
+ *
+ * Since: 1.30
+ */
 struct xdg_wm_base *
 gst_wl_display_get_xdg_wm_base (GstWlDisplay * self)
 {
@@ -924,6 +1029,15 @@ gst_wl_display_get_xdg_wm_base (GstWlDisplay * self)
   return priv->xdg_wm_base;
 }
 
+/*
+ * gst_wl_display_get_fullscreen_shell_v1:
+ * @self: a #GstWlDisplay
+ *
+ * Returns: (transfer none) (nullable): The zwp_fullscreen_shell_v1
+ *     global, or %NULL if the compositor does not support it
+ *
+ * Since: 1.30
+ */
 struct zwp_fullscreen_shell_v1 *
 gst_wl_display_get_fullscreen_shell_v1 (GstWlDisplay * self)
 {
@@ -932,6 +1046,15 @@ gst_wl_display_get_fullscreen_shell_v1 (GstWlDisplay * self)
   return priv->fullscreen_shell;
 }
 
+/**
+ * gst_wl_display_get_viewporter:
+ * @self: a #GstWlDisplay
+ *
+ * Returns: (transfer none) (nullable): The wp_viewporter global, or %NULL
+ *     if the compositor does not support it
+ *
+ * Since: 1.30
+ */
 struct wp_viewporter *
 gst_wl_display_get_viewporter (GstWlDisplay * self)
 {
@@ -940,6 +1063,14 @@ gst_wl_display_get_viewporter (GstWlDisplay * self)
   return priv->viewporter;
 }
 
+/*
+ * gst_wl_display_get_shm:
+ * @self: a #GstWlDisplay
+ *
+ * Returns: (transfer none): The wl_shm global
+ *
+ * Since: 1.30
+ */
 struct wl_shm *
 gst_wl_display_get_shm (GstWlDisplay * self)
 {
@@ -948,6 +1079,15 @@ gst_wl_display_get_shm (GstWlDisplay * self)
   return priv->shm;
 }
 
+/*
+ * gst_wl_display_get_dmabuf_v1:
+ * @self: a #GstWlDisplay
+ *
+ * Returns: (transfer none) (nullable): The zwp_linux_dmabuf_v1 global,
+ *     or %NULL if the compositor does not support it
+ *
+ * Since: 1.30
+ */
 struct zwp_linux_dmabuf_v1 *
 gst_wl_display_get_dmabuf_v1 (GstWlDisplay * self)
 {
@@ -985,7 +1125,7 @@ gst_wl_display_fill_shm_format_list (GstWlDisplay * self, GValue * format_list)
 }
 
 /**
- * gst_wl_display_fill_drm_format_list:
+ * gst_wl_display_fill_dmabuf_format_list:
  * @self: A #GstWlDisplay
  * @format_list: A #GValue of type #GST_TYPE_LIST
  *
@@ -1011,6 +1151,16 @@ gst_wl_display_fill_dmabuf_format_list (GstWlDisplay * self,
   }
 }
 
+/*
+ * gst_wl_display_get_single_pixel_buffer_manager_v1:
+ * @self: a #GstWlDisplay
+ *
+ * Returns: (transfer none) (nullable): The
+ *     wp_single_pixel_buffer_manager_v1 global, or %NULL if the
+ *     compositor does not support it
+ *
+ * Since: 1.30
+ */
 struct wp_single_pixel_buffer_manager_v1 *
 gst_wl_display_get_single_pixel_buffer_manager_v1 (GstWlDisplay * self)
 {
@@ -1019,6 +1169,15 @@ gst_wl_display_get_single_pixel_buffer_manager_v1 (GstWlDisplay * self)
   return priv->single_pixel_buffer;
 }
 
+/**
+ * gst_wl_display_has_own_display:
+ * @self: a #GstWlDisplay
+ *
+ * Returns: %TRUE if the #GstWlDisplay owns its wl_display and will
+ *     destroy it on finalization
+ *
+ * Since: 1.30
+ */
 gboolean
 gst_wl_display_has_own_display (GstWlDisplay * self)
 {
@@ -1027,7 +1186,7 @@ gst_wl_display_has_own_display (GstWlDisplay * self)
   return priv->own_display;
 }
 
-/**
+/*
  * gst_wl_display_get_color_manager_v1:
  * @self: A #GstWlDisplay
  *
@@ -1043,7 +1202,7 @@ gst_wl_display_get_color_manager_v1 (GstWlDisplay * self)
   return priv->color;
 }
 
-/**
+/*
  * gst_wl_display_get_color_representation_manager_v1:
  * @self: A #GstWlDisplay
  *
@@ -1059,7 +1218,7 @@ gst_wl_display_get_color_representation_manager_v1 (GstWlDisplay * self)
   return priv->color_representation;
 }
 
-/**
+/*
  * gst_wl_display_is_color_parametric_creator_supported:
  * @self: A #GstWlDisplay
  *
@@ -1075,7 +1234,7 @@ gst_wl_display_is_color_parametric_creator_supported (GstWlDisplay * self)
   return priv->color_parametric_creator_supported;
 }
 
-/**
+/*
  * gst_wl_display_is_color_mastering_display_supported:
  * @self: A #GstWlDisplay
  *
@@ -1092,7 +1251,7 @@ gst_wl_display_is_color_mastering_display_supported (GstWlDisplay * self)
   return priv->color_mastering_display_supported;
 }
 
-/**
+/*
  * gst_wl_display_is_color_transfer_function_supported:
  * @self: A #GstWlDisplay
  *
@@ -1122,7 +1281,7 @@ gst_wl_display_is_color_transfer_function_supported (GstWlDisplay * self,
   return FALSE;
 }
 
-/**
+/*
  * gst_wl_display_are_color_primaries_supported:
  * @self: A #GstWlDisplay
  *
@@ -1151,7 +1310,7 @@ gst_wl_display_are_color_primaries_supported (GstWlDisplay * self,
   return FALSE;
 }
 
-/**
+/*
  * gst_wl_display_is_color_alpha_mode_supported:
  * @self: A #GstWlDisplay
  *
@@ -1176,7 +1335,7 @@ gst_wl_display_is_color_alpha_mode_supported (GstWlDisplay * self,
   return FALSE;
 }
 
-/**
+/*
  * gst_wl_display_are_color_coefficients_supported:
  * @self: A #GstWlDisplay
  *
@@ -1207,7 +1366,7 @@ gst_wl_display_are_color_coefficients_supported (GstWlDisplay * self,
   return FALSE;
 }
 
-/**
+/*
 * gst_wl_display_get_output_by_name:
 * @self: A #GstWlDisplay
 * @output_name: Name of the output

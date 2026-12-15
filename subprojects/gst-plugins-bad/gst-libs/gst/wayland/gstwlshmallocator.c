@@ -30,6 +30,14 @@
 GST_DEBUG_CATEGORY (gst_wl_shm_debug);
 #define GST_CAT_DEFAULT gst_wl_shm_debug
 
+/*
+ * gst_wl_shm_init_once:
+ *
+ * Initialize the "wl_shm" debug category. Safe to call more than once;
+ * the category is initialized only on the first call.
+ *
+ * Since: 1.30
+ */
 void
 gst_wl_shm_init_once (void)
 {
@@ -76,6 +84,23 @@ gst_wl_shm_validate_video_info (const GstVideoInfo * vinfo)
   return TRUE;
 }
 
+/*
+ * gst_wl_shm_memory_construct_wl_buffer:
+ * @buf: A #GstBuffer
+ * @display: A #GstWlDisplay
+ * @info: a #GstVideoInfo describing the buffer layout
+ *
+ * Construct a new #wl_buffer from the FD-backed memory of @buf, using
+ * the wl_shm protocol. @buf must contain exactly one memory and its
+ * layout must match @info; a #GstVideoMeta attached to @buf overrides
+ * the layout fields of @info. The format must be supported by the
+ * compositor, as checked with gst_wl_display_check_format_for_shm().
+ *
+ * Returns: (transfer full) (nullable): A new #wl_buffer, or %NULL on
+ *     failure
+ *
+ * Since: 1.30
+ */
 struct wl_buffer *
 gst_wl_shm_memory_construct_wl_buffer (GstBuffer * buf,
     GstWlDisplay * display, const GstVideoInfo * info)

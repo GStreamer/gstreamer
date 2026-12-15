@@ -427,6 +427,24 @@ gst_wl_window_ensure_fullscreen_for_output (GstWlWindow * self,
     g_object_unref (output);
 }
 
+/**
+ * gst_wl_window_new_toplevel_full:
+ * @display: A #GstWlDisplay
+ * @info: a #GstVideoInfo describing the video to render
+ * @fullscreen: %TRUE to create the window fullscreen
+ * @output_name: (nullable): The name of the output to fullscreen
+ *     to, or %NULL to let the compositor decide
+ *
+ * Create a new top-level #GstWlWindow. The xdg-shell protocol is
+ * preferred; when it is not available, the zwp_fullscreen_shell_v1
+ * protocol is used as a fallback. For xdg-shell windows, this function
+ * waits up to 5 seconds for the compositor configure event.
+ *
+ * Returns: (transfer full) (nullable): A new #GstWlWindow, or %NULL on
+ *     error
+ *
+ * Since: 1.30
+ */
 GstWlWindow *
 gst_wl_window_new_toplevel_full (GstWlDisplay * display,
     const GstVideoInfo * info, gboolean fullscreen, const gchar * output_name)
@@ -529,6 +547,19 @@ error:
   return NULL;
 }
 
+/*
+ * gst_wl_window_new_toplevel:
+ * @display: A #GstWlDisplay
+ * @info: a #GstVideoInfo describing the video to render
+ * @fullscreen: %TRUE to create the window fullscreen
+ *
+ * Create a new top-level #GstWlWindow, without forcing a specific output.
+ *
+ * Returns: (transfer full) (nullable): A new #GstWlWindow, or %NULL on
+ *     error
+ *
+ * Since: 1.30
+ */
 GstWlWindow *
 gst_wl_window_new_toplevel (GstWlDisplay * display, const GstVideoInfo * info,
     gboolean fullscreen)
@@ -536,6 +567,18 @@ gst_wl_window_new_toplevel (GstWlDisplay * display, const GstVideoInfo * info,
   return gst_wl_window_new_toplevel_full (display, info, fullscreen, NULL);
 }
 
+/**
+ * gst_wl_window_new_in_surface:
+ * @display: A #GstWlDisplay
+ * @parent: a wl_surface to embed in
+ *
+ * Create a new #GstWlWindow whose area surface is embedded as a subsurface
+ * of @parent. Input events on the embedded surface are disabled.
+ *
+ * Returns: (transfer full): A new #GstWlWindow
+ *
+ * Since: 1.30
+ */
 GstWlWindow *
 gst_wl_window_new_in_surface (GstWlDisplay * display, struct wl_surface *parent)
 {
@@ -563,6 +606,14 @@ gst_wl_window_new_in_surface (GstWlDisplay * display, struct wl_surface *parent)
   return self;
 }
 
+/*
+ * gst_wl_window_get_display:
+ * @self: a #GstWlWindow
+ *
+ * Returns: (transfer full): The #GstWlDisplay the window belongs to
+ *
+ * Since: 1.30
+ */
 GstWlDisplay *
 gst_wl_window_get_display (GstWlWindow * self)
 {
@@ -574,6 +625,14 @@ gst_wl_window_get_display (GstWlWindow * self)
   return g_object_ref (priv->display);
 }
 
+/*
+ * gst_wl_window_get_wl_surface:
+ * @self: a #GstWlWindow
+ *
+ * Returns: (transfer none): The #wl_surface used for video rendering
+ *
+ * Since: 1.30
+ */
 struct wl_surface *
 gst_wl_window_get_wl_surface (GstWlWindow * self)
 {
@@ -585,6 +644,15 @@ gst_wl_window_get_wl_surface (GstWlWindow * self)
   return priv->video_surface_wrapper;
 }
 
+/**
+ * gst_wl_window_get_subsurface:
+ * @self: a #GstWlWindow
+ *
+ * Returns: (transfer none) (nullable): The wl_subsurface of the window
+ *     area surface, or %NULL for top-level windows
+ *
+ * Since: 1.30
+ */
 struct wl_subsurface *
 gst_wl_window_get_subsurface (GstWlWindow * self)
 {
@@ -596,6 +664,14 @@ gst_wl_window_get_subsurface (GstWlWindow * self)
   return priv->area_subsurface;
 }
 
+/**
+ * gst_wl_window_is_toplevel:
+ * @self: a #GstWlWindow
+ *
+ * Returns: %TRUE if the window is a top-level window
+ *
+ * Since: 1.30
+ */
 gboolean
 gst_wl_window_is_toplevel (GstWlWindow * self)
 {
@@ -1410,6 +1486,19 @@ gst_wl_window_update_geometry (GstWlWindow * self)
     wl_subsurface_set_desync (priv->video_subsurface);
 }
 
+/**
+ * gst_wl_window_set_render_rectangle:
+ * @self: a #GstWlWindow
+ * @x: x coordinate of the render rectangle
+ * @y: y coordinate of the render rectangle
+ * @w: width of the render rectangle
+ * @h: height of the render rectangle
+ *
+ * Set the rectangle in which the video is rendered on the window area
+ * surface, and update the window geometry accordingly.
+ *
+ * Since: 1.30
+ */
 void
 gst_wl_window_set_render_rectangle (GstWlWindow * self, gint x, gint y,
     gint w, gint h)
@@ -1428,6 +1517,14 @@ gst_wl_window_set_render_rectangle (GstWlWindow * self, gint x, gint y,
   gst_wl_window_update_geometry (self);
 }
 
+/**
+ * gst_wl_window_get_render_rectangle:
+ * @self: a #GstWlWindow
+ *
+ * Returns: (transfer none): The current render rectangle
+ *
+ * Since: 1.30
+ */
 const GstVideoRectangle *
 gst_wl_window_get_render_rectangle (GstWlWindow * self)
 {
@@ -1461,6 +1558,16 @@ output_transform_from_orientation_method (GstVideoOrientationMethod method)
   }
 }
 
+/**
+ * gst_wl_window_set_rotate_method:
+ * @self: a #GstWlWindow
+ * @method: a #GstVideoOrientationMethod
+ *
+ * Set the buffer transformation to apply to the rendered video, and
+ * update the window geometry accordingly.
+ *
+ * Since: 1.30
+ */
 void
 gst_wl_window_set_rotate_method (GstWlWindow * self,
     GstVideoOrientationMethod method)
@@ -1773,6 +1880,16 @@ gst_wl_window_set_colorimetry (GstWlWindow * self,
   GST_OBJECT_UNLOCK (self);
 }
 
+/**
+ * gst_wl_window_set_force_aspect_ratio:
+ * @self: a #GstWlWindow
+ * @force_aspect_ratio: %TRUE to preserve the video aspect ratio
+ *
+ * Set whether the video aspect ratio must be preserved when updating
+ * the window geometry.
+ *
+ * Since: 1.30
+ */
 void
 gst_wl_window_set_force_aspect_ratio (GstWlWindow * self,
     gboolean force_aspect_ratio)
@@ -1830,6 +1947,16 @@ gst_wl_window_set_source_info (GstWlWindow * self,
   priv->src_info_changed = TRUE;
 }
 
+/*
+ * gst_wl_window_register_buffer:
+ * @self: a #GstWlWindow
+ * @gstmem: the #GstMemory backing the buffer
+ * @wlbuffer: the #GstWlBuffer to register
+ *
+ * Register a #GstWlBuffer in the window buffer cache, keyed on @gstmem.
+ *
+ * Since: 1.30
+ */
 void
 gst_wl_window_register_buffer (GstWlWindow * self, gpointer gstmem,
     gpointer wlbuffer)
@@ -1855,6 +1982,19 @@ gst_wl_window_register_buffer (GstWlWindow * self, gpointer gstmem,
   g_rec_mutex_unlock (&priv->buffers_mutex);
 }
 
+/*
+ * gst_wl_window_lookup_buffer:
+ * @self: a #GstWlWindow
+ * @gstmem: the #GstMemory to look up
+ *
+ * Look up a #GstWlBuffer registered in the window buffer cache for
+ * @gstmem.
+ *
+ * Returns: (transfer full) (nullable): A referenced #GstWlBuffer, or
+ *     %NULL if none is registered for @gstmem
+ *
+ * Since: 1.30
+ */
 gpointer
 gst_wl_window_lookup_buffer (GstWlWindow * self, gpointer gstmem)
 {
@@ -1871,6 +2011,16 @@ gst_wl_window_lookup_buffer (GstWlWindow * self, gpointer gstmem)
   return wlbuffer;
 }
 
+/*
+ * gst_wl_window_unregister_buffer:
+ * @self: a #GstWlWindow
+ * @gstmem: the #GstMemory of the buffer to unregister
+ *
+ * Remove the #GstWlBuffer registered for @gstmem from the window buffer
+ * cache.
+ *
+ * Since: 1.30
+ */
 void
 gst_wl_window_unregister_buffer (GstWlWindow * self, gpointer gstmem)
 {

@@ -33,7 +33,22 @@ G_BEGIN_DECLS
  * hopefully there will be a better Wayland interface in the future. This buffer
  * pool also support GstDRMDumbAllocator. */
 
+/**
+ * GST_TYPE_WL_VIDEO_BUFFER_POOL:
+ *
+ * The #GstWlVideoBufferPool type
+ *
+ * Since: 1.30
+ */
 #define GST_TYPE_WL_VIDEO_BUFFER_POOL (gst_wl_video_buffer_pool_get_type ())
+
+/**
+ * GstWlVideoBufferPool:
+ *
+ * A #GstVideoBufferPool subclass for Wayland buffer pools.
+ *
+ * Since: 1.30
+ */
 
 GST_WL_API
 G_DECLARE_FINAL_TYPE (GstWlVideoBufferPool, gst_wl_video_buffer_pool, GST, WL_VIDEO_BUFFER_POOL, GstVideoBufferPool);

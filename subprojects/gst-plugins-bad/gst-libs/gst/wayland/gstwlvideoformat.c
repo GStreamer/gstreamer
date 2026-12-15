@@ -34,6 +34,14 @@
 #define GST_CAT_DEFAULT gst_wl_videoformat_debug
 GST_DEBUG_CATEGORY_STATIC (GST_CAT_DEFAULT);
 
+/*
+ * gst_wl_videoformat_init_once:
+ *
+ * Initialize the "wl_videoformat" debug category. Safe to call more
+ * than once; the category is initialized only on the first call.
+ *
+ * Since: 1.30
+ */
 void
 gst_wl_videoformat_init_once (void)
 {
@@ -47,6 +55,18 @@ gst_wl_videoformat_init_once (void)
   }
 }
 
+/*
+ * gst_video_format_to_wl_shm_format:
+ * @format: a #GstVideoFormat
+ *
+ * Convert a GStreamer video format to the corresponding #wl_shm_format.
+ * Only linear formats that have a wl_shm equivalent are converted.
+ *
+ * Returns: The corresponding #wl_shm_format, or (enum wl_shm_format) -1
+ *     when @format cannot be represented as a wl_shm format
+ *
+ * Since: 1.30
+ */
 enum wl_shm_format
 gst_video_format_to_wl_shm_format (GstVideoFormat format)
 {
@@ -68,6 +88,19 @@ gst_video_format_to_wl_shm_format (GstVideoFormat format)
   return drm_format;
 }
 
+/*
+ * gst_video_format_to_wl_dmabuf_format:
+ * @format: a #GstVideoFormat
+ *
+ * Convert a GStreamer video format to the corresponding DRM fourcc
+ * format code used with the linux-dmabuf protocol. Only linear formats
+ * are converted.
+ *
+ * Returns: The DRM fourcc format code for @format, or
+ *     %DRM_FORMAT_INVALID when @format has no linear DRM equivalent
+ *
+ * Since: 1.30
+ */
 guint32
 gst_video_format_to_wl_dmabuf_format (GstVideoFormat format)
 {
@@ -84,6 +117,17 @@ gst_video_format_to_wl_dmabuf_format (GstVideoFormat format)
   return drm_format;
 }
 
+/*
+ * gst_wl_shm_format_to_video_format:
+ * @wl_format: a #wl_shm_format
+ *
+ * Convert a #wl_shm_format to the corresponding #GstVideoFormat.
+ *
+ * Returns: The corresponding #GstVideoFormat, or %GST_VIDEO_FORMAT_UNKNOWN
+ *     when @wl_format has no GStreamer equivalent
+ *
+ * Since: 1.30
+ */
 GstVideoFormat
 gst_wl_shm_format_to_video_format (enum wl_shm_format wl_format)
 {
@@ -95,6 +139,18 @@ gst_wl_shm_format_to_video_format (enum wl_shm_format wl_format)
   return gst_wl_dmabuf_format_to_video_format (wl_format);
 }
 
+/*
+ * gst_wl_dmabuf_format_to_video_format:
+ * @wl_format: a DRM fourcc format code
+ *
+ * Convert a DRM fourcc format code to the corresponding #GstVideoFormat,
+ * assuming a linear modifier.
+ *
+ * Returns: The corresponding #GstVideoFormat, or %GST_VIDEO_FORMAT_UNKNOWN
+ *     when @wl_format has no GStreamer equivalent
+ *
+ * Since: 1.30
+ */
 GstVideoFormat
 gst_wl_dmabuf_format_to_video_format (guint wl_format)
 {
@@ -102,6 +158,17 @@ gst_wl_dmabuf_format_to_video_format (guint wl_format)
       DRM_FORMAT_MOD_LINEAR);
 }
 
+/*
+ * gst_wl_shm_format_to_string:
+ * @wl_format: a #wl_shm_format
+ *
+ * Get the string representation of a #wl_shm_format, using the
+ * corresponding GStreamer video format name.
+ *
+ * Returns: (transfer none): A string representing @wl_format
+ *
+ * Since: 1.30
+ */
 const gchar *
 gst_wl_shm_format_to_string (enum wl_shm_format wl_format)
 {

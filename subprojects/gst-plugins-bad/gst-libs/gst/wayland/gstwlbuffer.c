@@ -175,6 +175,21 @@ static const struct wl_buffer_listener buffer_listener = {
   buffer_release
 };
 
+/*
+ * gst_buffer_add_wl_buffer:
+ * @gstbuffer: A #GstBuffer
+ * @wlbuffer: a #wl_buffer
+ * @window: A #GstWlWindow
+ *
+ * Create a new #GstWlBuffer wrapping @wlbuffer, which is backed by
+ * @gstbuffer, and register it with @window. The returned #GstWlBuffer
+ * takes a reference on @gstbuffer and prevents it from being returned to
+ * the pool while the compositor is using it.
+ *
+ * Returns: (transfer full): A new #GstWlBuffer
+ *
+ * Since: 1.30
+ */
 GstWlBuffer *
 gst_buffer_add_wl_buffer (GstBuffer * gstbuffer, struct wl_buffer *wlbuffer,
     GstWlWindow * window)
@@ -197,6 +212,20 @@ gst_buffer_add_wl_buffer (GstBuffer * gstbuffer, struct wl_buffer *wlbuffer,
   return self;
 }
 
+/*
+ * gst_buffer_get_wl_buffer:
+ * @window: A #GstWlWindow
+ * @gstbuffer: A #GstBuffer
+ *
+ * Look up the #GstWlBuffer currently associated with @gstbuffer in
+ * @window. Returns %NULL when the buffer is already in use by the
+ * compositor and cannot be attached again.
+ *
+ * Returns: (transfer full) (nullable): A referenced #GstWlBuffer, or
+ *     %NULL if the buffer is in use by the compositor or not registered
+ *
+ * Since: 1.30
+ */
 GstWlBuffer *
 gst_buffer_get_wl_buffer (GstWlWindow * window, GstBuffer * gstbuffer)
 {
@@ -226,6 +255,16 @@ gst_buffer_get_wl_buffer (GstWlWindow * window, GstBuffer * gstbuffer)
   return wlbuf;
 }
 
+/*
+ * gst_wl_buffer_attach:
+ * @self: a #GstWlBuffer
+ * @surface: a #wl_surface
+ *
+ * Attach the wrapped #wl_buffer to @surface. This is a no-op when the
+ * buffer is already in use by the compositor.
+ *
+ * Since: 1.30
+ */
 void
 gst_wl_buffer_attach (GstWlBuffer * self, struct wl_surface *surface)
 {
@@ -246,6 +285,15 @@ gst_wl_buffer_attach (GstWlBuffer * self, struct wl_surface *surface)
   g_mutex_unlock (&priv->lock);
 }
 
+/*
+ * gst_wl_buffer_detach:
+ * @self: a #GstWlBuffer
+ *
+ * Release the current #GstBuffer associated with @self, allowing it to
+ * be returned to its buffer pool.
+ *
+ * Since: 1.30
+ */
 void
 gst_wl_buffer_detach (GstWlBuffer * self)
 {
@@ -268,6 +316,18 @@ gst_wl_buffer_detach (GstWlBuffer * self)
   gst_clear_buffer (&buf);
 }
 
+/*
+ * gst_wl_buffer_get_video_meta:
+ * @self: a #GstWlBuffer
+ *
+ * Get the #GstVideoMeta of the #GstBuffer currently associated with
+ * @self.
+ *
+ * Returns: (transfer none) (nullable): The #GstVideoMeta of the current
+ *     buffer, or %NULL when no buffer is currently associated
+ *
+ * Since: 1.30
+ */
 GstVideoMeta *
 gst_wl_buffer_get_video_meta (GstWlBuffer * self)
 {
@@ -275,6 +335,18 @@ gst_wl_buffer_get_video_meta (GstWlBuffer * self)
   return gst_buffer_get_video_meta (priv->current_gstbuffer);
 }
 
+/*
+ * gst_wl_buffer_get_video_crop_meta:
+ * @self: a #GstWlBuffer
+ *
+ * Get the #GstVideoCropMeta of the #GstBuffer currently associated
+ * with @self.
+ *
+ * Returns: (transfer none) (nullable): The #GstVideoCropMeta of the
+ *     current buffer, or %NULL when no buffer is currently associated
+ *
+ * Since: 1.30
+ */
 GstVideoCropMeta *
 gst_wl_buffer_get_video_crop_meta (GstWlBuffer * self)
 {

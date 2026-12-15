@@ -242,6 +242,17 @@ gst_wl_video_buffer_pool_init (GstWlVideoBufferPool * self)
   gst_video_info_init (&self->vinfo);
 }
 
+/**
+ * gst_wl_video_buffer_pool_new:
+ *
+ * Create a new #GstBufferPool for use with Wayland windows. The pool is
+ * a #GstVideoBufferPool subclass that drops the %GST_BUFFER_POOL_OPTION_VIDEO_ALIGNMENT
+ * option and supports the #GstDRMDumbAllocator.
+ *
+ * Returns: (transfer full): A new #GstBufferPool
+ *
+ * Since: 1.30
+ */
 GstBufferPool *
 gst_wl_video_buffer_pool_new (void)
 {

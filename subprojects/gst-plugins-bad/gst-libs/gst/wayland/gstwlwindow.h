@@ -25,7 +25,37 @@
 
 G_BEGIN_DECLS
 
+/**
+ * GST_TYPE_WL_WINDOW:
+ *
+ * The #GstWlWindow type
+ *
+ * Since: 1.30
+ */
 #define GST_TYPE_WL_WINDOW (gst_wl_window_get_type ())
+
+/**
+ * GstWlWindow::closed:
+ *
+ * The "closed" signal
+ *
+ * Since: 1.30
+ */
+/**
+ * GstWlWindow::map:
+ *
+ * The "map" signal
+ *
+ * Since: 1.30
+ */
+
+/**
+ * GstWlWindow:
+ *
+ * A Wayland window rendering video.
+ *
+ * Since: 1.30
+ */
 
 GST_WL_API
 G_DECLARE_FINAL_TYPE (GstWlWindow, gst_wl_window, GST, WL_WINDOW, GstObject);
