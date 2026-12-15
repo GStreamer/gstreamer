@@ -157,7 +157,7 @@ base_tests = [
   [['libs/cudaconverter.c'], not gstcuda_dep.found(), [gstcuda_dep, gstcuda_stub_dep]],
   [['libs/cudamemory.c'], not gstcuda_dep.found(), [gstcuda_dep, gstcuda_stub_dep]],
   [['libs/d3d12device.cpp'], not gstd3d12_dep.found(), [gstd3d12_dep]],
-  [['elements/adaptive_demux_uri.c'], get_option('hls').disabled()],
+  [['elements/adaptive_demux_uri.c', 'elements/test_http_src.c'], get_option('hls').disabled()],
 ]
 
 # Needs the SPIR-V shaders compiled for the vulkan plugin

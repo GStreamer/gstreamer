@@ -27,6 +27,8 @@
 #include <gst/check/gstcheck.h>
 #include <gst/uridownloader/gsturidownloader.h>
 
+#include "test_http_src.h"
+
 #define TS_PACKET_LEN 188
 
 /* A manifest referencing a local file, provided as a data URI so that the
@@ -209,6 +211,61 @@ GST_START_TEST (test_uri_downloader_scheme_policy)
 
 GST_END_TEST;
 
+#define TEST_HTTP_BODY_SIZE 4
+
+static gboolean
+test_http_src_start (GstTestHTTPSrc * src, const gchar * uri,
+    GstTestHTTPSrcInput * input_data, gpointer user_data)
+{
+  input_data->size = TEST_HTTP_BODY_SIZE;
+  return TRUE;
+}
+
+static GstFlowReturn
+test_http_src_create (GstTestHTTPSrc * src, guint64 offset, guint length,
+    GstBuffer ** retbuf, gpointer context, gpointer user_data)
+{
+  *retbuf = gst_buffer_new_allocate (NULL, length, NULL);
+  gst_buffer_memset (*retbuf, 0, 0, length);
+  return GST_FLOW_OK;
+}
+
+GST_START_TEST (test_uri_downloader_get_after_head)
+{
+  static const GstTestHTTPSrcCallbacks callbacks = {
+    test_http_src_start, test_http_src_create
+  };
+  GstUriDownloader *downloader;
+  GstFragment *fragment;
+  GstBuffer *buffer;
+
+  fail_unless (gst_test_http_src_register_plugin (gst_registry_get (),
+          "testhttpsrc"));
+  gst_test_http_src_install_callbacks (&callbacks, NULL);
+
+  downloader = gst_uri_downloader_new ();
+
+  /* A fully negative range makes the downloader send a HEAD request */
+  fragment = gst_uri_downloader_fetch_uri_with_range (downloader,
+      "http://unit.test/head", NULL, FALSE, FALSE, TRUE, -1, -1, NULL);
+  fail_unless (fragment != NULL);
+  g_object_unref (fragment);
+
+  /* The source element is reused for the next download */
+  fragment = gst_uri_downloader_fetch_uri (downloader,
+      "http://unit.test/get", NULL, FALSE, FALSE, TRUE, NULL);
+  fail_unless (fragment != NULL);
+  buffer = gst_fragment_get_buffer (fragment);
+  fail_unless (buffer != NULL);
+  fail_unless_equals_int (gst_buffer_get_size (buffer), TEST_HTTP_BODY_SIZE);
+  gst_buffer_unref (buffer);
+  g_object_unref (fragment);
+
+  gst_object_unref (downloader);
+}
+
+GST_END_TEST;
+
 static Suite *
 adaptive_demux_uri_suite (void)
 {
@@ -219,6 +276,7 @@ adaptive_demux_uri_suite (void)
   tcase_add_test (tc_demux, test_hlsdemux_remote_manifest_file_uri);
   tcase_add_test (tc_demux, test_hlsdemux_local_manifest_file_uri);
   tcase_add_test (tc_downloader, test_uri_downloader_scheme_policy);
+  tcase_add_test (tc_downloader, test_uri_downloader_get_after_head);
   suite_add_tcase (s, tc_demux);
   suite_add_tcase (s, tc_downloader);
 

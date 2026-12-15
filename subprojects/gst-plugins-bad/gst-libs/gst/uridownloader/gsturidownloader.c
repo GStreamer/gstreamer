@@ -673,6 +673,8 @@ gst_uri_downloader_fetch_uri_with_range (GstUriDownloader *
       goto quit;
     }
   } else {
+    /* The reused source may still be on HEAD from a previous download */
+    gst_uri_downloader_set_method (downloader, "GET");
     if (!gst_uri_downloader_set_range (downloader, range_start, range_end)) {
       GST_WARNING_OBJECT (downloader, "Failed to set range");
       goto quit;
