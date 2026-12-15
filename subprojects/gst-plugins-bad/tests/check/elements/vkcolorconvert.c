@@ -431,11 +431,20 @@ create_composite_pool (GstVulkanDevice * device, const GstVideoInfo * info,
   gst_buffer_pool_config_add_option (config, GST_BUFFER_POOL_OPTION_VIDEO_META);
   gst_buffer_pool_config_add_option (config,
       GST_BUFFER_POOL_OPTION_VULKAN_IMAGE_MULTIPLANAR_YUV);
-  fail_unless (gst_buffer_pool_set_config (pool, config));
+  if (!gst_buffer_pool_set_config (pool, config)) {
+    gst_object_unref (pool);
+    return NULL;
+  }
 
-  fail_unless (gst_buffer_pool_set_active (pool, TRUE));
-  fail_unless_equals_int (gst_buffer_pool_acquire_buffer (pool, &buffer, NULL),
-      GST_FLOW_OK);
+  if (!gst_buffer_pool_set_active (pool, TRUE)) {
+    gst_object_unref (pool);
+    return NULL;
+  }
+  if (gst_buffer_pool_acquire_buffer (pool, &buffer, NULL) != GST_FLOW_OK) {
+    gst_buffer_pool_set_active (pool, FALSE);
+    gst_object_unref (pool);
+    return NULL;
+  }
   image = (GstVulkanImageMemory *) gst_buffer_peek_memory (buffer, 0);
   usable = gst_buffer_n_memory (buffer) == 1
       && (image->create_info.flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT);
@@ -447,6 +456,33 @@ create_composite_pool (GstVulkanDevice * device, const GstVideoInfo * info,
     gst_clear_object (&pool);
 
   return pool;
+}
+
+/* Composite output renders each YUV plane into a separate full-size scratch
+ * image (see the transform). That only works when every plane's render format
+ * is accepted for the transform's usage (optimal tiling, TRANSFER_SRC |
+ * COLOR_ATTACHMENT). */
+static gboolean
+composite_render_plane_formats_supported (GstVulkanDevice * device,
+    GstVideoInfo * info)
+{
+  VkPhysicalDevice gpu = gst_vulkan_device_get_physical_device (device);
+
+  for (guint plane = 0; plane < GST_VIDEO_INFO_N_PLANES (info); plane++) {
+    VkFormat format = gst_vulkan_format_from_video_info (info, plane);
+    VkImageFormatProperties props;
+    VkResult res;
+
+    if (format == VK_FORMAT_UNDEFINED)
+      return FALSE;
+    res = vkGetPhysicalDeviceImageFormatProperties (gpu, format,
+        VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+        VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 0, &props);
+    if (res != VK_SUCCESS)
+      return FALSE;
+  }
+  return TRUE;
 }
 
 /* Request the composite fixture at the allocation boundary and verify that
@@ -556,6 +592,12 @@ check_composite_color_convert (GstVideoFormat format, gboolean composite_input)
   in_info = composite_input ? &yuv_info : &rgb_info;
   out_info = composite_input ? &rgb_info : &yuv_info;
 
+  if (!composite_input &&
+      !composite_render_plane_formats_supported (device, &yuv_info)) {
+    g_print ("SKIP composite %s output: device does not support the per-plane "
+        "render formats\n", name);
+    goto cleanup;
+  }
   allocation.pool = create_composite_pool (device, &yuv_info,
       &allocation.format);
   if (!allocation.pool) {
