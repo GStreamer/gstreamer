@@ -542,6 +542,46 @@ beach:
 
 GST_END_TEST;
 
+GST_START_TEST (test_encoder_output_pool)
+{
+  GstVulkanEncoder *enc;
+  uint32_t width = FRAME_WIDTH;
+  uint32_t height = FRAME_HEIGHT;
+  GstVulkanH264EncodeFrame *frame;
+  GstMemory *mem;
+
+  enc = setup_h264_encoder (width, height, 0, 0);
+  if (!enc) {
+    GST_WARNING ("Unable to initialize H264 encoder");
+    goto beach;
+  }
+
+  buffer_pool = allocate_buffer_pool (enc, width, height);
+  img_pool = allocate_image_buffer_pool (enc, width, height);
+
+  frame = allocate_h264_frame (enc, width, height, TRUE);
+  encode_frame (enc, frame, STD_VIDEO_H264_SLICE_TYPE_I, 0, NULL, 0, NULL, 0,
+      0, 0);
+  check_encoded_frame (frame, GST_H264_NAL_SLICE_IDR);
+  mem = gst_memory_ref (gst_buffer_peek_memory (frame->picture.out_buffer, 0));
+  _h264_encode_frame_free (enc, frame);
+
+  frame = allocate_h264_frame (enc, width, height, TRUE);
+  fail_unless (gst_buffer_peek_memory (frame->picture.out_buffer, 0) == mem);
+  gst_memory_unref (mem);
+  _h264_encode_frame_free (enc, frame);
+
+  fail_unless (gst_buffer_pool_set_active (buffer_pool, FALSE));
+  gst_object_unref (buffer_pool);
+  fail_unless (gst_buffer_pool_set_active (img_pool, FALSE));
+  gst_object_unref (img_pool);
+
+beach:
+  tear_down_encoder (enc);
+}
+
+GST_END_TEST;
+
 GST_START_TEST (test_encoder_h264_i_p)
 {
   GstVulkanEncoder *enc;
@@ -701,6 +741,7 @@ vkvideo_suite (void)
   gst_object_unref (instance);
   if (have_instance) {
     tcase_add_test (tc_basic, test_encoder_h264_i);
+    tcase_add_test (tc_basic, test_encoder_output_pool);
     tcase_add_test (tc_basic, test_encoder_h264_i_p);
     tcase_add_test (tc_basic, test_encoder_h264_i_p_b);
   }

@@ -81,6 +81,9 @@ struct _GstVulkanEncoderPrivate
   GstBufferPool *dpb_pool;
   GstBuffer *layered_buffer;
   GstVulkanImageView *layered_view;
+
+  GstBufferPool *bitstream_pool;
+  gsize bitstream_size;
 };
 
 /**
@@ -131,6 +134,68 @@ _clear_dpb_pool (GstVulkanEncoder * self)
 }
 
 static void
+_clear_bitstream_pool (GstVulkanEncoder * self)
+{
+  GstVulkanEncoderPrivate *priv =
+      gst_vulkan_encoder_get_instance_private (self);
+
+  if (priv->bitstream_pool) {
+    gst_buffer_pool_set_active (priv->bitstream_pool, FALSE);
+    gst_clear_object (&priv->bitstream_pool);
+  }
+  priv->bitstream_size = 0;
+}
+
+static gboolean
+_bitstream_pool_ensure (GstVulkanEncoder * self, gsize size)
+{
+  GstVulkanEncoderPrivate *priv =
+      gst_vulkan_encoder_get_instance_private (self);
+  GstCaps *profile_caps;
+  GstStructure *config;
+  GstBufferPool *pool;
+  guint pool_size = 0;
+
+  if (priv->bitstream_pool && size <= priv->bitstream_size)
+    return TRUE;
+
+  _clear_bitstream_pool (self);
+
+  profile_caps = gst_vulkan_encoder_profile_caps (self);
+  if (!profile_caps)
+    return FALSE;
+
+  pool = gst_vulkan_buffer_pool_new (self->queue->device);
+  config = gst_buffer_pool_get_config (pool);
+  gst_buffer_pool_config_set_params (config, profile_caps, size, 0, 0);
+  gst_vulkan_buffer_pool_config_set_allocation_params (config,
+      VK_BUFFER_USAGE_VIDEO_ENCODE_DST_BIT_KHR,
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+  gst_caps_unref (profile_caps);
+
+  if (!gst_buffer_pool_set_config (pool, config)) {
+    GST_ERROR_OBJECT (self, "Failed to configure the bitstream pool");
+    gst_object_unref (pool);
+    return FALSE;
+  }
+
+  config = gst_buffer_pool_get_config (pool);
+  gst_buffer_pool_config_get_params (config, NULL, &pool_size, NULL, NULL);
+  gst_structure_free (config);
+
+  if (!gst_buffer_pool_set_active (pool, TRUE)) {
+    GST_ERROR_OBJECT (self, "Failed to activate the bitstream pool");
+    gst_object_unref (pool);
+    return FALSE;
+  }
+
+  priv->bitstream_pool = pool;
+  priv->bitstream_size = pool_size;
+
+  return TRUE;
+}
+
+static void
 gst_vulkan_encoder_finalize (GObject * object)
 {
   GstVulkanEncoder *self = GST_VULKAN_ENCODER (object);
@@ -138,6 +203,7 @@ gst_vulkan_encoder_finalize (GObject * object)
       gst_vulkan_encoder_get_instance_private (self);
 
   _clear_dpb_pool (self);
+  _clear_bitstream_pool (self);
 
   if (priv->callbacks_user_data && priv->callbacks_notify) {
     priv->callbacks_notify (priv->callbacks_user_data);
@@ -258,6 +324,11 @@ gst_vulkan_encoder_picture_init (GstVulkanEncoderPicture * pic,
 
   /* No slot attributed yet; -1 avoids releasing a live slot in clear(). */
   pic->dpb_slot.slotIndex = -1;
+  pic->dpb_buffer = NULL;
+  pic->in_buffer = NULL;
+  pic->out_buffer = NULL;
+  pic->img_view = NULL;
+  pic->dpb_view = NULL;
 
   if (priv->layered_dpb) {
     g_assert (priv->layered_buffer);
@@ -272,10 +343,10 @@ gst_vulkan_encoder_picture_init (GstVulkanEncoderPicture * pic,
       return FALSE;
   }
   pic->in_buffer = gst_buffer_ref (in_buffer);
-  pic->out_buffer =
-      gst_vulkan_video_codec_buffer_new (self->queue->device, &priv->profile,
-      VK_BUFFER_USAGE_VIDEO_ENCODE_DST_BIT_KHR, size_aligned);
-  if (!pic->out_buffer) {
+  if (!_bitstream_pool_ensure (self, size_aligned) ||
+      gst_buffer_pool_acquire_buffer (priv->bitstream_pool, &pic->out_buffer,
+          NULL) != GST_FLOW_OK) {
+    gst_clear_buffer (&pic->in_buffer);
     gst_clear_buffer (&pic->dpb_buffer);
     return FALSE;
   }
@@ -467,6 +538,9 @@ gst_vulkan_encoder_stop (GstVulkanEncoder * self)
   g_return_val_if_fail (GST_IS_VULKAN_ENCODER (self), FALSE);
 
   priv = gst_vulkan_encoder_get_instance_private (self);
+
+  _clear_bitstream_pool (self);
+
   if (!priv->started)
     return TRUE;
 
