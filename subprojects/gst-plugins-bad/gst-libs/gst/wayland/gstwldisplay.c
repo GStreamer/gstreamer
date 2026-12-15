@@ -801,29 +801,6 @@ gst_wl_display_set_navigation (GstWlDisplay * self, GstNavigation * navigation)
     gst_wl_seat_set_interface (priv->seat, navigation);
 }
 
-/* gst_wl_display_sync
- *
- * A syncronized version of `wl_display_sink` that ensures that the
- * callback will not be dispatched before the listener has been attached.
- */
-struct wl_callback *
-gst_wl_display_sync (GstWlDisplay * self,
-    const struct wl_callback_listener *listener, gpointer data)
-{
-  GstWlDisplayPrivate *priv = gst_wl_display_get_instance_private (self);
-  struct wl_callback *callback;
-
-  g_rec_mutex_lock (&priv->sync_mutex);
-
-  callback = wl_display_sync (priv->display_wrapper);
-  if (callback && listener)
-    wl_callback_add_listener (callback, listener, data);
-
-  g_rec_mutex_unlock (&priv->sync_mutex);
-
-  return callback;
-}
-
 /**
  * gst_wl_display_sync_store:
  * @self: the #GstWlDisplay
@@ -831,14 +808,14 @@ gst_wl_display_sync (GstWlDisplay * self,
  * @listener: a listener to attach to the new callback
  * @data: user data to pass to @listener
  *
- * Like gst_wl_display_sync(), but the resulting callback pointer is
+ * Like wl_display_sync(), but the resulting callback pointer is
  * written into @callback while the internal sync mutex is still held.
  *
- * gst_wl_display_sync() returns the callback to the caller and lets the
- * caller publish it; if the Wayland event thread dispatches and destroys
- * the callback before the caller stores the pointer, the caller will end
- * up writing a stale pointer to its own field, which then leads to a
- * double-free during teardown.
+ * A sync function that returns the callback to the caller and lets the
+ * caller publish it is racy: if the Wayland event thread dispatches and
+ * destroys the callback before the caller stores the pointer, the caller
+ * will end up writing a stale pointer to its own field, which then leads
+ * to a double-free during teardown.
  *
  * This function avoids that race by combining "create + listener-attach
  * + store" into a single critical section, so by the time the mutex is

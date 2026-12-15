@@ -51,10 +51,6 @@ GstWlDisplay *gst_wl_display_new_existing (struct wl_display * display,
 
 
 GST_WL_API
-struct wl_callback * gst_wl_display_sync(GstWlDisplay * self, const struct wl_callback_listener *listener,
-	gpointer data);
-
-GST_WL_API
 void gst_wl_display_sync_store (GstWlDisplay * self,
     struct wl_callback ** callback,
     const struct wl_callback_listener * listener, gpointer data);
