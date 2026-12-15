@@ -25814,16 +25814,17 @@ video_orc_matrix8 (guint8 * ORC_RESTRICT d1, const guint8 * ORC_RESTRICT s1,
     static const orc_uint8 bc[] = {
       1, 9, 17, 118, 105, 100, 101, 111, 95, 111, 114, 99, 95, 109, 97, 116,
       114, 105, 120, 56, 11, 4, 4, 12, 4, 4, 14, 1, 128, 0, 0, 0,
-      18, 8, 18, 8, 18, 8, 18, 8, 20, 2, 20, 2, 20, 1, 20, 1,
-      20, 4, 20, 4, 20, 8, 20, 8, 20, 8, 20, 8, 20, 8, 134, 40,
-      24, 134, 41, 25, 134, 42, 26, 21, 2, 65, 36, 4, 16, 190, 32, 36,
-      191, 33, 36, 188, 34, 32, 189, 35, 32, 150, 32, 34, 154, 36, 32, 21,
-      2, 196, 38, 36, 36, 152, 36, 35, 194, 39, 36, 36, 21, 2, 90, 39,
-      39, 40, 21, 2, 70, 38, 38, 39, 188, 34, 33, 152, 36, 34, 194, 39,
-      36, 36, 21, 2, 90, 39, 39, 41, 21, 2, 70, 38, 38, 39, 189, 35,
-      33, 152, 36, 35, 194, 39, 36, 36, 21, 2, 90, 39, 39, 42, 21, 2,
-      70, 38, 38, 39, 21, 2, 159, 37, 38, 21, 2, 33, 0, 37, 16, 2,
-      0,
+      14, 1, 0, 0, 0, 0, 18, 8, 18, 8, 18, 8, 18, 8, 20, 2,
+      20, 2, 20, 1, 20, 1, 20, 4, 20, 4, 20, 8, 20, 8, 20, 8,
+      20, 8, 20, 8, 20, 8, 134, 40, 24, 134, 41, 25, 134, 42, 26, 134,
+      43, 27, 21, 2, 65, 36, 4, 16, 190, 32, 36, 191, 33, 36, 188, 34,
+      32, 189, 35, 32, 150, 32, 34, 154, 36, 32, 21, 2, 196, 38, 36, 36,
+      21, 2, 70, 38, 38, 43, 152, 36, 35, 21, 2, 196, 39, 17, 36, 21,
+      2, 90, 39, 39, 40, 21, 2, 70, 38, 38, 39, 188, 34, 33, 152, 36,
+      34, 21, 2, 196, 39, 17, 36, 21, 2, 90, 39, 39, 41, 21, 2, 70,
+      38, 38, 39, 189, 35, 33, 152, 36, 35, 21, 2, 196, 39, 17, 36, 21,
+      2, 90, 39, 39, 42, 21, 2, 70, 38, 38, 39, 21, 2, 159, 37, 38,
+      21, 2, 33, 0, 37, 16, 2, 0,
     };
     p = orc_program_new_from_static_bytecode (bc);
     orc_program_set_backup_function (p, _backup_video_orc_matrix8);
@@ -25834,6 +25835,7 @@ video_orc_matrix8 (guint8 * ORC_RESTRICT d1, const guint8 * ORC_RESTRICT s1,
     orc_program_add_destination (p, 4, "d1");
     orc_program_add_source (p, 4, "s1");
     orc_program_add_constant (p, 1, 0x00000080, "c1");
+    orc_program_add_constant (p, 1, 0x00000000, "c2");
     orc_program_add_parameter_int64 (p, 8, "p1");
     orc_program_add_parameter_int64 (p, 8, "p2");
     orc_program_add_parameter_int64 (p, 8, "p3");
@@ -25849,12 +25851,15 @@ video_orc_matrix8 (guint8 * ORC_RESTRICT d1, const guint8 * ORC_RESTRICT s1,
     orc_program_add_temporary (p, 8, "t9");
     orc_program_add_temporary (p, 8, "t10");
     orc_program_add_temporary (p, 8, "t11");
+    orc_program_add_temporary (p, 8, "t12");
 
     orc_program_append_2 (p, "loadpq", 0, ORC_VAR_T9, ORC_VAR_P1, ORC_VAR_D1,
         ORC_VAR_D1);
     orc_program_append_2 (p, "loadpq", 0, ORC_VAR_T10, ORC_VAR_P2, ORC_VAR_D1,
         ORC_VAR_D1);
     orc_program_append_2 (p, "loadpq", 0, ORC_VAR_T11, ORC_VAR_P3, ORC_VAR_D1,
+        ORC_VAR_D1);
+    orc_program_append_2 (p, "loadpq", 0, ORC_VAR_T12, ORC_VAR_P4, ORC_VAR_D1,
         ORC_VAR_D1);
     orc_program_append_2 (p, "subb", 2, ORC_VAR_T5, ORC_VAR_S1, ORC_VAR_C1,
         ORC_VAR_D1);
@@ -25872,9 +25877,11 @@ video_orc_matrix8 (guint8 * ORC_RESTRICT d1, const guint8 * ORC_RESTRICT s1,
         ORC_VAR_D1);
     orc_program_append_2 (p, "mergebw", 2, ORC_VAR_T7, ORC_VAR_T5, ORC_VAR_T5,
         ORC_VAR_D1);
+    orc_program_append_2 (p, "addw", 2, ORC_VAR_T7, ORC_VAR_T7, ORC_VAR_T12,
+        ORC_VAR_D1);
     orc_program_append_2 (p, "splatbl", 0, ORC_VAR_T5, ORC_VAR_T4, ORC_VAR_D1,
         ORC_VAR_D1);
-    orc_program_append_2 (p, "mergelq", 0, ORC_VAR_T8, ORC_VAR_T5, ORC_VAR_T5,
+    orc_program_append_2 (p, "mergebw", 2, ORC_VAR_T8, ORC_VAR_C2, ORC_VAR_T5,
         ORC_VAR_D1);
     orc_program_append_2 (p, "mulhsw", 2, ORC_VAR_T8, ORC_VAR_T8, ORC_VAR_T9,
         ORC_VAR_D1);
@@ -25884,7 +25891,7 @@ video_orc_matrix8 (guint8 * ORC_RESTRICT d1, const guint8 * ORC_RESTRICT s1,
         ORC_VAR_D1);
     orc_program_append_2 (p, "splatbl", 0, ORC_VAR_T5, ORC_VAR_T3, ORC_VAR_D1,
         ORC_VAR_D1);
-    orc_program_append_2 (p, "mergelq", 0, ORC_VAR_T8, ORC_VAR_T5, ORC_VAR_T5,
+    orc_program_append_2 (p, "mergebw", 2, ORC_VAR_T8, ORC_VAR_C2, ORC_VAR_T5,
         ORC_VAR_D1);
     orc_program_append_2 (p, "mulhsw", 2, ORC_VAR_T8, ORC_VAR_T8, ORC_VAR_T10,
         ORC_VAR_D1);
@@ -25894,7 +25901,7 @@ video_orc_matrix8 (guint8 * ORC_RESTRICT d1, const guint8 * ORC_RESTRICT s1,
         ORC_VAR_D1);
     orc_program_append_2 (p, "splatbl", 0, ORC_VAR_T5, ORC_VAR_T4, ORC_VAR_D1,
         ORC_VAR_D1);
-    orc_program_append_2 (p, "mergelq", 0, ORC_VAR_T8, ORC_VAR_T5, ORC_VAR_T5,
+    orc_program_append_2 (p, "mergebw", 2, ORC_VAR_T8, ORC_VAR_C2, ORC_VAR_T5,
         ORC_VAR_D1);
     orc_program_append_2 (p, "mulhsw", 2, ORC_VAR_T8, ORC_VAR_T8, ORC_VAR_T11,
         ORC_VAR_D1);
