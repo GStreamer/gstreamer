@@ -1878,7 +1878,7 @@ gst_cuda_converter_copy_to_fallback (GstCudaConverter * self,
       goto out;
     }
 
-    if (!gst_cuda_memory_get_texture (priv->fallback_mem, 0, priv->filter_mode,
+    if (!gst_cuda_memory_get_texture (priv->fallback_mem, i, priv->filter_mode,
             &texture[i])) {
       GST_ERROR_OBJECT (self, "Couldn't get texture %d", i);
       goto out;
