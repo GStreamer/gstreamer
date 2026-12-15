@@ -162,7 +162,7 @@ gst_rtp_ldac_pay_set_caps (GstRTPBasePayload * payload, GstCaps * caps)
   }
 
   if (!gst_structure_get_int (structure, "channels", &channels)) {
-    GST_ERROR_OBJECT (ldacpay, "Failed to get audio rate from caps");
+    GST_ERROR_OBJECT (ldacpay, "Failed to get audio channels from caps");
     return FALSE;
   }
 
