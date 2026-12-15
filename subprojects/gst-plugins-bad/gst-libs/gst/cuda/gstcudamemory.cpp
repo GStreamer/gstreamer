@@ -28,6 +28,8 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <new>
+#include <queue>
 
 #ifdef G_OS_WIN32
 #include <windows.h>
@@ -1499,28 +1501,22 @@ error:
   return nullptr;
 }
 
-#define GST_CUDA_POOL_ALLOCATOR_IS_FLUSHING(alloc)  (g_atomic_int_get (&alloc->priv->flushing))
-
+/* *INDENT-OFF* */
 struct _GstCudaPoolAllocatorPrivate
 {
-  GstAtomicQueue *queue;
-  GstPoll *poll;
+  GstCudaMemoryAllocMethod alloc_method = GST_CUDA_MEMORY_ALLOC_MALLOC;
+  CUmemAllocationProp prop = {};
+  CUmemAllocationGranularity_flags granularity_flags = {};
 
-  GstCudaMemoryAllocMethod alloc_method;
-  CUmemAllocationProp prop;
-  CUmemAllocationGranularity_flags granularity_flags;
+  std::mutex lock;
+  std::queue<GstMemory *> queue;
+  gboolean active = FALSE;
+  guint outstanding = 0;
 
-  GRecMutex lock;
-  gboolean started;
-  gboolean active;
-
-  guint outstanding;
-  guint cur_mems;
-  gboolean flushing;
-  gboolean stream_ordered_alloc;
-
-  GstCudaMemoryPool *mem_pool;
+  gboolean stream_ordered_alloc = FALSE;
+  GstCudaMemoryPool *mem_pool = nullptr;
 };
+/* *INDENT-ON* */
 
 static void gst_cuda_pool_allocator_finalize (GObject * object);
 
@@ -1528,8 +1524,7 @@ static gboolean
 gst_cuda_pool_allocator_set_active (GstCudaAllocator * allocator,
     gboolean active);
 
-static gboolean gst_cuda_pool_allocator_start (GstCudaPoolAllocator * self);
-static gboolean gst_cuda_pool_allocator_stop (GstCudaPoolAllocator * self);
+static void gst_cuda_pool_allocator_stop (GstCudaPoolAllocator * self);
 static gboolean gst_cuda_memory_release (GstMiniObject * mini_object);
 
 #define gst_cuda_pool_allocator_parent_class pool_alloc_parent_class
@@ -1550,24 +1545,8 @@ gst_cuda_pool_allocator_class_init (GstCudaPoolAllocatorClass * klass)
 static void
 gst_cuda_pool_allocator_init (GstCudaPoolAllocator * allocator)
 {
-  GstCudaPoolAllocatorPrivate *priv;
-
-  priv = allocator->priv = (GstCudaPoolAllocatorPrivate *)
-      gst_cuda_pool_allocator_get_instance_private (allocator);
-
-  g_rec_mutex_init (&priv->lock);
-
-  priv->poll = gst_poll_new_timer ();
-  priv->queue = gst_atomic_queue_new (16);
-  priv->flushing = 1;
-  priv->active = FALSE;
-  priv->started = FALSE;
-  priv->alloc_method = GST_CUDA_MEMORY_ALLOC_MALLOC;
-
-  /* 1 control write for flushing - the flush token */
-  gst_poll_write_control (priv->poll);
-  /* 1 control write for marking that we are not waiting for poll - the wait token */
-  gst_poll_write_control (priv->poll);
+  auto storage = gst_cuda_pool_allocator_get_instance_private (allocator);
+  allocator->priv = new (storage) GstCudaPoolAllocatorPrivate ();
 }
 
 static void
@@ -1579,10 +1558,8 @@ gst_cuda_pool_allocator_finalize (GObject * object)
   GST_DEBUG_OBJECT (self, "Finalize");
 
   gst_cuda_pool_allocator_stop (self);
-  gst_atomic_queue_unref (priv->queue);
-  gst_poll_free (priv->poll);
-  g_rec_mutex_clear (&priv->lock);
   gst_clear_cuda_memory_pool (&priv->mem_pool);
+  priv->~_GstCudaPoolAllocatorPrivate ();
 
   gst_clear_cuda_stream (&self->stream);
   gst_clear_object (&self->context);
@@ -1590,12 +1567,10 @@ gst_cuda_pool_allocator_finalize (GObject * object)
   G_OBJECT_CLASS (pool_alloc_parent_class)->finalize (object);
 }
 
-static gboolean
+static void
 gst_cuda_pool_allocator_start (GstCudaPoolAllocator * self)
 {
   GstCudaPoolAllocatorPrivate *priv = self->priv;
-
-  priv->started = TRUE;
 
   if (priv->stream_ordered_alloc && !priv->mem_pool) {
     std::lock_guard < std::recursive_mutex > lk (_callback_lock);
@@ -1603,39 +1578,6 @@ gst_cuda_pool_allocator_start (GstCudaPoolAllocator * self)
       priv->mem_pool = _need_pool_callback (GST_CUDA_ALLOCATOR (self),
           self->context, _alloc_callback_user_data);
     }
-  }
-
-  return TRUE;
-}
-
-static void
-gst_cuda_pool_allocator_do_set_flushing (GstCudaPoolAllocator * self,
-    gboolean flushing)
-{
-  GstCudaPoolAllocatorPrivate *priv = self->priv;
-
-  if (GST_CUDA_POOL_ALLOCATOR_IS_FLUSHING (self) == flushing)
-    return;
-
-  if (flushing) {
-    g_atomic_int_set (&priv->flushing, 1);
-    /* Write the flush token to wake up any waiters */
-    gst_poll_write_control (priv->poll);
-  } else {
-    while (!gst_poll_read_control (priv->poll)) {
-      if (errno == EWOULDBLOCK) {
-        /* This should not really happen unless flushing and unflushing
-         * happens on different threads. Let's wait a bit to get back flush
-         * token from the thread that was setting it to flushing */
-        g_thread_yield ();
-        continue;
-      } else {
-        /* Critical error but GstPoll already complained */
-        break;
-      }
-    }
-
-    g_atomic_int_set (&priv->flushing, 0);
   }
 }
 
@@ -1645,69 +1587,36 @@ gst_cuda_pool_allocator_set_active (GstCudaAllocator * allocator,
 {
   GstCudaPoolAllocator *self = GST_CUDA_POOL_ALLOCATOR (allocator);
   GstCudaPoolAllocatorPrivate *priv = self->priv;
-  gboolean ret = TRUE;
 
   GST_LOG_OBJECT (self, "active %d", active);
 
-  g_rec_mutex_lock (&priv->lock);
-  /* just return if we are already in the right state */
+  std::lock_guard < std::mutex > lk (priv->lock);
   if (priv->active == active)
-    goto done;
+    return TRUE;
 
   if (active) {
     gst_cuda_pool_allocator_start (self);
-
-    /* flush_stop may release memory objects, setting to active to avoid running
-     * do_stop while activating the pool */
     priv->active = TRUE;
-
-    gst_cuda_pool_allocator_do_set_flushing (self, FALSE);
   } else {
-    gint outstanding;
-
-    /* set to flushing first */
-    gst_cuda_pool_allocator_do_set_flushing (self, TRUE);
-
-    /* when all memory objects are in the pool, free them. Else they will be
-     * freed when they are released */
-    outstanding = g_atomic_int_get (&priv->outstanding);
-    GST_LOG_OBJECT (self, "outstanding memories %d, (in queue %d)",
-        outstanding, gst_atomic_queue_length (priv->queue));
-    if (outstanding == 0) {
-      if (!gst_cuda_pool_allocator_stop (self)) {
-        GST_ERROR_OBJECT (self, "stop failed");
-        ret = FALSE;
-        goto done;
-      }
-    }
-
     priv->active = FALSE;
+
+    /* Drain the queue once all outstanding memories have been returned */
+    GST_LOG_OBJECT (self, "outstanding memories %u, (in queue %u)",
+        priv->outstanding, (guint) priv->queue.size ());
+    if (!priv->outstanding)
+      gst_cuda_pool_allocator_stop (self);
   }
 
-done:
-  g_rec_mutex_unlock (&priv->lock);
-
-  return ret;
+  return TRUE;
 }
 
 static void
-gst_cuda_pool_allocator_free_memory (GstCudaPoolAllocator * self,
-    GstMemory * mem)
+gst_cuda_pool_allocator_stop (GstCudaPoolAllocator * self)
 {
   GstCudaPoolAllocatorPrivate *priv = self->priv;
 
-  g_atomic_int_add (&priv->cur_mems, -1);
-  GST_LOG_OBJECT (self, "freeing memory %p (%u left)", mem, priv->cur_mems);
-
-  GST_MINI_OBJECT_CAST (mem)->dispose = nullptr;
-  gst_memory_unref (mem);
-}
-
-static gboolean
-gst_cuda_pool_allocator_clear_queue (GstCudaPoolAllocator * self)
-{
-  GstCudaPoolAllocatorPrivate *priv = self->priv;
-  GstMemory *memory;
+  if (priv->queue.empty ())
+    return;
 
   GST_LOG_OBJECT (self, "Clearing queue");
 
@@ -1718,61 +1627,13 @@ gst_cuda_pool_allocator_clear_queue (GstCudaPoolAllocator * self)
     gst_cuda_context_pop (nullptr);
   }
 
-  while ((memory = (GstMemory *) gst_atomic_queue_pop (priv->queue))) {
-    while (!gst_poll_read_control (priv->poll)) {
-      if (errno == EWOULDBLOCK) {
-        /* We put the memory into the queue but did not finish writing control
-         * yet, let's wait a bit and retry */
-        g_thread_yield ();
-        continue;
-      } else {
-        /* Critical error but GstPoll already complained */
-        break;
-      }
-    }
+  while (!priv->queue.empty ()) {
+    auto memory = priv->queue.front ();
+    priv->queue.pop ();
 
     /* Already synchronized above */
     GST_MEMORY_FLAG_UNSET (memory, GST_CUDA_MEMORY_TRANSFER_NEED_SYNC);
-    gst_cuda_pool_allocator_free_memory (self, memory);
-  }
-
-  GST_LOG_OBJECT (self, "Clear done");
-
-  return priv->cur_mems == 0;
-}
-
-/* must be called with the lock */
-static gboolean
-gst_cuda_pool_allocator_stop (GstCudaPoolAllocator * self)
-{
-  GstCudaPoolAllocatorPrivate *priv = self->priv;
-
-  GST_DEBUG_OBJECT (self, "Stop");
-
-  if (priv->started) {
-    if (!gst_cuda_pool_allocator_clear_queue (self))
-      return FALSE;
-
-    priv->started = FALSE;
-  }
-
-  return TRUE;
-}
-
-static inline void
-dec_outstanding (GstCudaPoolAllocator * self)
-{
-  if (g_atomic_int_dec_and_test (&self->priv->outstanding)) {
-    /* all memory objects are returned to the pool, see if we need to free them */
-    if (GST_CUDA_POOL_ALLOCATOR_IS_FLUSHING (self)) {
-      /* take the lock so that set_active is not run concurrently */
-      g_rec_mutex_lock (&self->priv->lock);
-      /* now that we have the lock, check if we have been de-activated with
-       * outstanding buffers */
-      if (!self->priv->active)
-        gst_cuda_pool_allocator_stop (self);
-      g_rec_mutex_unlock (&self->priv->lock);
-    }
+    gst_memory_unref (memory);
   }
 }
 
@@ -1780,15 +1641,21 @@ static void
 gst_cuda_pool_allocator_release_memory (GstCudaPoolAllocator * self,
     GstMemory * mem)
 {
+  auto priv = self->priv;
+
   GST_LOG_OBJECT (self, "Released memory %p", mem);
 
   GST_MINI_OBJECT_CAST (mem)->dispose = nullptr;
   mem->allocator = (GstAllocator *) gst_object_ref (_gst_cuda_allocator);
 
-  /* keep it around in our queue */
-  gst_atomic_queue_push (self->priv->queue, mem);
-  gst_poll_write_control (self->priv->poll);
-  dec_outstanding (self);
+  {
+    std::lock_guard < std::mutex > lk (priv->lock);
+    priv->queue.push (mem);
+    priv->outstanding--;
+
+    if (!priv->outstanding && !priv->active)
+      gst_cuda_pool_allocator_stop (self);
+  }
 
   gst_object_unref (self);
 }
@@ -1822,8 +1689,6 @@ gst_cuda_pool_allocator_alloc (GstCudaPoolAllocator * self, GstMemory ** mem)
   GstCudaPoolAllocatorPrivate *priv = self->priv;
   GstMemory *new_mem;
 
-  /* increment the allocation counter */
-  g_atomic_int_add (&priv->cur_mems, 1);
   if (priv->alloc_method == GST_CUDA_MEMORY_ALLOC_MMAP) {
     new_mem = gst_cuda_allocator_virtual_alloc (nullptr,
         self->context, self->stream, &self->info, &priv->prop,
@@ -1839,97 +1704,13 @@ gst_cuda_pool_allocator_alloc (GstCudaPoolAllocator * self, GstMemory ** mem)
         self->context, self->stream, &self->info);
   }
 
+  *mem = new_mem;
   if (!new_mem) {
     GST_ERROR_OBJECT (self, "Failed to allocate new memory");
-    g_atomic_int_add (&priv->cur_mems, -1);
     return GST_FLOW_ERROR;
   }
 
-  *mem = new_mem;
-
   return GST_FLOW_OK;
-}
-
-static GstFlowReturn
-gst_cuda_pool_allocator_acquire_memory_internal (GstCudaPoolAllocator * self,
-    GstMemory ** memory)
-{
-  GstFlowReturn result;
-  GstCudaPoolAllocatorPrivate *priv = self->priv;
-
-  while (TRUE) {
-    if (G_UNLIKELY (GST_CUDA_POOL_ALLOCATOR_IS_FLUSHING (self)))
-      goto flushing;
-
-    /* try to get a memory from the queue */
-    *memory = (GstMemory *) gst_atomic_queue_pop (priv->queue);
-    if (G_LIKELY (*memory)) {
-      while (!gst_poll_read_control (priv->poll)) {
-        if (errno == EWOULDBLOCK) {
-          /* We put the memory into the queue but did not finish writing control
-           * yet, let's wait a bit and retry */
-          g_thread_yield ();
-          continue;
-        } else {
-          /* Critical error but GstPoll already complained */
-          break;
-        }
-      }
-      result = GST_FLOW_OK;
-      GST_LOG_OBJECT (self, "acquired memory %p", *memory);
-      break;
-    }
-
-    /* no memory, try to allocate some more */
-    GST_LOG_OBJECT (self, "no memory, trying to allocate");
-    result = gst_cuda_pool_allocator_alloc (self, memory);
-    if (G_LIKELY (result == GST_FLOW_OK))
-      /* we have a memory, return it */
-      break;
-
-    if (G_UNLIKELY (result != GST_FLOW_EOS))
-      /* something went wrong, return error */
-      break;
-
-    /* now we release the control socket, we wait for a memory release or
-     * flushing */
-    if (!gst_poll_read_control (priv->poll)) {
-      if (errno == EWOULDBLOCK) {
-        /* This means that we have two threads trying to allocate memory
-         * already, and the other one already got the wait token. This
-         * means that we only have to wait for the poll now and not write the
-         * token afterwards: we will be woken up once the other thread is
-         * woken up and that one will write the wait token it removed */
-        GST_LOG_OBJECT (self, "waiting for free memory or flushing");
-        gst_poll_wait (priv->poll, GST_CLOCK_TIME_NONE);
-      } else {
-        /* This is a critical error, GstPoll already gave a warning */
-        result = GST_FLOW_ERROR;
-        break;
-      }
-    } else {
-      /* We're the first thread waiting, we got the wait token and have to
-       * write it again later
-       * OR
-       * We're a second thread and just consumed the flush token and block all
-       * other threads, in which case we must not wait and give it back
-       * immediately */
-      if (!GST_CUDA_POOL_ALLOCATOR_IS_FLUSHING (self)) {
-        GST_LOG_OBJECT (self, "waiting for free memory or flushing");
-        gst_poll_wait (priv->poll, GST_CLOCK_TIME_NONE);
-      }
-      gst_poll_write_control (priv->poll);
-    }
-  }
-
-  return result;
-
-  /* ERRORS */
-flushing:
-  {
-    GST_DEBUG_OBJECT (self, "we are flushing");
-    return GST_FLOW_FLUSHING;
-  }
 }
 
 /**
@@ -2059,28 +1840,34 @@ GstFlowReturn
 gst_cuda_pool_allocator_acquire_memory (GstCudaPoolAllocator * allocator,
     GstMemory ** memory)
 {
-  GstFlowReturn result;
-  GstCudaPoolAllocatorPrivate *priv;
-
   g_return_val_if_fail (GST_IS_CUDA_POOL_ALLOCATOR (allocator), GST_FLOW_ERROR);
   g_return_val_if_fail (memory, GST_FLOW_ERROR);
 
-  priv = allocator->priv;
+  auto priv = allocator->priv;
+  std::lock_guard < std::mutex > lk (priv->lock);
 
-  g_atomic_int_inc (&priv->outstanding);
-  result = gst_cuda_pool_allocator_acquire_memory_internal (allocator, memory);
+  if (!priv->active)
+    return GST_FLOW_FLUSHING;
 
-  if (result == GST_FLOW_OK) {
-    GstMemory *mem = *memory;
-    /* Replace default allocator with ours */
-    gst_object_unref (mem->allocator);
-    mem->allocator = (GstAllocator *) gst_object_ref (allocator);
-    GST_MINI_OBJECT_CAST (mem)->dispose = gst_cuda_memory_release;
+  if (priv->queue.empty ()) {
+    auto ret = gst_cuda_pool_allocator_alloc (allocator, memory);
+    if (ret != GST_FLOW_OK)
+      return ret;
   } else {
-    dec_outstanding (allocator);
+    *memory = priv->queue.front ();
+    priv->queue.pop ();
   }
 
-  return result;
+  GstMemory *mem = *memory;
+  GST_LOG_OBJECT (allocator, "acquired memory %p", mem);
+
+  /* Replace default allocator with ours */
+  gst_object_unref (mem->allocator);
+  mem->allocator = (GstAllocator *) gst_object_ref (allocator);
+  GST_MINI_OBJECT_CAST (mem)->dispose = gst_cuda_memory_release;
+  priv->outstanding++;
+
+  return GST_FLOW_OK;
 }
 
 /**

@@ -92,6 +92,50 @@ GST_START_TEST (test_free_active_allocator)
 
 GST_END_TEST;
 
+GST_START_TEST (test_reactivate_allocator)
+{
+  GstVideoInfo info;
+  GstCudaPoolAllocator *pool;
+  GstCudaAllocator *alloc;
+  GstMemory *mem, *other, *tmp = NULL;
+  gboolean finalized = FALSE;
+
+  gst_video_info_set_format (&info, GST_VIDEO_FORMAT_NV12, 320, 240);
+  pool = gst_cuda_pool_allocator_new (context, NULL, &info);
+  fail_unless (pool);
+  alloc = GST_CUDA_ALLOCATOR (pool);
+
+  fail_unless (gst_cuda_allocator_set_active (alloc, TRUE));
+  fail_unless (gst_cuda_pool_allocator_acquire_memory (pool, &mem) ==
+      GST_FLOW_OK);
+  fail_unless (gst_cuda_pool_allocator_acquire_memory (pool, &other) ==
+      GST_FLOW_OK);
+  gst_mini_object_set_qdata (GST_MINI_OBJECT_CAST (mem), memory_tester_quark,
+      &finalized, (GDestroyNotify) allocator_finalize_cb);
+
+  fail_unless (gst_cuda_allocator_set_active (alloc, FALSE));
+  gst_memory_unref (mem);
+  fail_if (finalized);
+  fail_unless (gst_cuda_pool_allocator_acquire_memory (pool, &tmp) ==
+      GST_FLOW_FLUSHING);
+
+  /* Reactivate before the last outstanding memory is returned. */
+  fail_unless (gst_cuda_allocator_set_active (alloc, TRUE));
+  gst_memory_unref (other);
+  fail_if (finalized);
+  fail_unless (gst_cuda_pool_allocator_acquire_memory (pool, &tmp) ==
+      GST_FLOW_OK);
+  fail_unless (tmp == mem);
+
+  fail_unless (gst_cuda_allocator_set_active (alloc, FALSE));
+  fail_if (finalized);
+  gst_memory_unref (tmp);
+  fail_unless (finalized);
+  gst_object_unref (pool);
+}
+
+GST_END_TEST;
+
 GST_START_TEST (test_free_buffer_after_deactivate)
 {
   GstVideoInfo info;
@@ -181,6 +225,7 @@ cudamemory_suite (void)
     return s;
 
   tcase_add_test (tc_chain, test_free_active_allocator);
+  tcase_add_test (tc_chain, test_reactivate_allocator);
   tcase_add_test (tc_chain, test_free_buffer_after_deactivate);
 
   return s;
