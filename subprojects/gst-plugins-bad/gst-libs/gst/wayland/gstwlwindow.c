@@ -25,6 +25,7 @@
 #endif
 
 #include "gstwlbuffer.h"
+#include "gstwldisplay-private.h"
 #include "gstwlwindow-private.h"
 #include "gstwllinuxdmabuf.h"
 #include "gstwlshmallocator.h"

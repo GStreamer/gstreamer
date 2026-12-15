@@ -23,8 +23,11 @@
 #endif
 
 #include "gstwldisplay.h"
+#include "gstwldisplay-private.h"
+#include "gstwllinuxdmabuf.h"
 #include "gstwloutput-private.h"
 #include "gstwlseat.h"
+#include "gstwlshmallocator.h"
 
 #include "color-management-v1-client-protocol.h"
 #include "color-representation-v1-client-protocol.h"
