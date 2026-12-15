@@ -1413,6 +1413,11 @@ gst_vulkan_color_convert_transform (GstBaseTransform * bt, GstBuffer * inbuf,
           VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
           VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+      if (!mem) {
+        g_set_error_literal (&error, GST_VULKAN_ERROR, GST_VULKAN_FAILED,
+            "Failed to allocate replacement output image");
+        goto error;
+      }
       render_img_mems[i] = (GstVulkanImageMemory *) mem;
       need_render_buf = TRUE;
       GST_LOG_OBJECT (conv, "using replacement output memory %p for plane %u",
@@ -1436,12 +1441,17 @@ gst_vulkan_color_convert_transform (GstBaseTransform * bt, GstBuffer * inbuf,
     GstMemory *img_mem = gst_buffer_peek_memory (render_buf, i);
     if (!gst_is_vulkan_image_memory (img_mem)) {
       g_set_error_literal (&error, GST_VULKAN_ERROR, GST_VULKAN_FAILED,
-          "Input memory must be a GstVulkanImageMemory");
+          "Output memory must be a GstVulkanImageMemory");
       goto error;
     }
     render_img_views[i] =
         gst_vulkan_get_or_create_image_view ((GstVulkanImageMemory *)
         img_mem);
+    if (!render_img_views[i]) {
+      g_set_error_literal (&error, GST_VULKAN_ERROR, GST_VULKAN_FAILED,
+          "Failed to create output image view");
+      goto error;
+    }
     // image views are kept alive by the parent image
   }
 
@@ -1579,8 +1589,16 @@ error:
   for (i = 0; i < out_n_planes; i++)
     gst_clear_vulkan_image_view (&render_img_views[i]);
 
-  if (need_render_buf)
-    gst_clear_buffer (&render_buf);
+  if (need_render_buf) {
+    if (render_buf) {
+      gst_clear_buffer (&render_buf);
+    } else {
+      for (i = 0; i < out_n_planes; i++) {
+        if (render_img_mems[i] && render_img_mems[i] != out_img_mems[i])
+          gst_memory_unref ((GstMemory *) render_img_mems[i]);
+      }
+    }
+  }
 
   gst_clear_vulkan_command_buffer (&cmd_buf);
 
