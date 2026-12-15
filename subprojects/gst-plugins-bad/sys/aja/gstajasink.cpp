@@ -509,6 +509,25 @@ void gst_aja_sink_finalize(GObject* object) {
   G_OBJECT_CLASS(parent_class)->finalize(object);
 }
 
+static void gst_aja_sink_clear_queue_item(QueueItem* item) {
+  if (item->type != QUEUE_ITEM_TYPE_FRAME) return;
+
+  gst_buffer_unmap(item->video_buffer, &item->video_map);
+  gst_buffer_unref(item->video_buffer);
+  if (item->audio_buffer) {
+    gst_buffer_unmap(item->audio_buffer, &item->audio_map);
+    gst_buffer_unref(item->audio_buffer);
+  }
+  if (item->anc_buffer) {
+    gst_buffer_unmap(item->anc_buffer, &item->anc_map);
+    gst_buffer_unref(item->anc_buffer);
+  }
+  if (item->anc_buffer2) {
+    gst_buffer_unmap(item->anc_buffer2, &item->anc_map2);
+    gst_buffer_unref(item->anc_buffer2);
+  }
+}
+
 static gboolean gst_aja_sink_open(GstAjaSink* self) {
   GST_DEBUG_OBJECT(self, "Opening device");
 
@@ -577,6 +596,7 @@ static gboolean gst_aja_sink_start(GstAjaSink* self) {
   self->shutdown = FALSE;
   self->playing = FALSE;
   self->eos = FALSE;
+  self->output_running = FALSE;
   g_cond_signal(&self->queue_cond);
   g_mutex_unlock(&self->queue_lock);
 
@@ -1410,7 +1430,13 @@ static gboolean gst_aja_sink_set_caps(GstBaseSink* bsink, GstCaps* caps) {
     }
   }
 
-  {
+  // Reading the routing takes tens of milliseconds while the device lock is
+  // held (the SDK sets up all its register tables for it) and makes all other
+  // channels wait. Only read and print it when it will be logged.
+  const bool log_routing =
+      gst_debug_category_get_threshold(GST_CAT_DEFAULT) >= GST_LEVEL_DEBUG;
+
+  if (log_routing) {
     std::stringstream os;
     CNTV2SignalRouter oldRouter;
     self->device->device->GetRouting(oldRouter);
@@ -1418,7 +1444,7 @@ static gboolean gst_aja_sink_set_caps(GstBaseSink* bsink, GstCaps* caps) {
     GST_DEBUG_OBJECT(self, "Previous routing:\n%s", os.str().c_str());
   }
   self->device->device->ApplySignalRoute(router, true);
-  {
+  if (log_routing) {
     std::stringstream os;
     CNTV2SignalRouter currentRouter;
     self->device->device->GetRouting(currentRouter);
@@ -1914,6 +1940,16 @@ static GstFlowReturn gst_aja_sink_render(GstBaseSink* bsink,
   while (gst_vec_deque_get_length(self->queue) >= self->queue_size) {
     QueueItem* tmp = (QueueItem*)gst_vec_deque_pop_head_struct(self->queue);
 
+    // Frames dropped before the device plays out are not a gap in the output:
+    // it starts with the newest frames once it is configured, which can take
+    // a while when other channels of the device are configured at the same
+    // time.
+    if (!self->output_running) {
+      GST_DEBUG_OBJECT(self, "Output not running yet, dropping old frame");
+      gst_aja_sink_clear_queue_item(tmp);
+      continue;
+    }
+
     if (tmp->type == QUEUE_ITEM_TYPE_FRAME) {
       GST_WARNING_OBJECT(self, "Element queue overrun, dropping old frame");
 
@@ -1924,20 +1960,7 @@ static GstFlowReturn gst_aja_sink_render(GstBaseSink* bsink,
                                 self->configured_info.fps_n));
       gst_element_post_message(GST_ELEMENT_CAST(self), msg);
 
-      gst_buffer_unmap(tmp->video_buffer, &tmp->video_map);
-      gst_buffer_unref(tmp->video_buffer);
-      if (tmp->audio_buffer) {
-        gst_buffer_unmap(tmp->audio_buffer, &tmp->audio_map);
-        gst_buffer_unref(tmp->audio_buffer);
-      }
-      if (tmp->anc_buffer) {
-        gst_buffer_unmap(tmp->anc_buffer, &tmp->anc_map);
-        gst_buffer_unref(tmp->anc_buffer);
-      }
-      if (tmp->anc_buffer2) {
-        gst_buffer_unmap(tmp->anc_buffer2, &tmp->anc_map2);
-        gst_buffer_unref(tmp->anc_buffer2);
-      }
+      gst_aja_sink_clear_queue_item(tmp);
     }
   }
 
@@ -1958,6 +1981,8 @@ static void output_thread_func(AJAThread* thread, void* data) {
   guint64 frames_rendered_start = G_MAXUINT64;
   GstClockTime frames_rendered_start_time = GST_CLOCK_TIME_NONE;
   guint64 frames_dropped_last = G_MAXUINT64;
+  guint device_frames = 0;
+  gint64 start_time = 0, locked_time = 0;
   AUTOCIRCULATE_TRANSFER transfer;
 
   gst_aja_raise_thread_priority(GST_ELEMENT_CAST(self));
@@ -2018,14 +2043,21 @@ restart:
   }
 
   GST_DEBUG_OBJECT(self, "Starting playing");
+  start_time = g_get_monotonic_time();
   g_mutex_unlock(&self->queue_lock);
 
   {
     // Make sure to globally lock here as the routing settings and others are
     // global shared state
     GstAjaNtv2DeviceLocker locker(self->device);
+    locked_time = g_get_monotonic_time();
 
-    self->device->device->AutoCirculateStop(self->channel);
+    // Abort instead of stopping. This element is not playing out anything
+    // yet, so this only cleans up after another element using the channel.
+    // AutoCirculateStop() without abort waits for the next frame of the
+    // output even on an idle channel, during which all other channels of the
+    // device wait for the lock.
+    self->device->device->AutoCirculateStop(self->channel, true);
 
     if (!self->device->device->EnableChannel(self->channel)) {
       GST_ERROR_OBJECT(self, "Failed to enable channel");
@@ -2066,12 +2098,16 @@ restart:
       if (assigned_start_frame == -1) {
         GST_ELEMENT_ERROR(self, STREAM, FAILED, (NULL),
                           ("Failed to allocate %u frames", num_frames));
+        g_mutex_lock(&self->queue_lock);
         goto out;
       }
 
       start_frame = assigned_start_frame;
       end_frame = start_frame + num_frames - 1;
     }
+
+    guint device_frame_count = end_frame - start_frame + 1;
+    device_frames = device_frame_count > 1 ? device_frame_count - 1 : 0;
 
     GST_DEBUG_OBJECT(
         self, "Configuring channel %u with start frame %u and end frame %u",
@@ -2104,6 +2140,30 @@ restart:
   frames_dropped_last = G_MAXUINT64;
 
   g_mutex_lock(&self->queue_lock);
+  self->output_running = TRUE;
+
+  // Frames queued while the device was configured would otherwise stay in the
+  // queue indefinitely and add latency. Keep the frames the device takes right
+  // away plus half a queue, so there is the same room for jitter in both
+  // directions afterwards.
+  if (!self->eos && !self->draining) {
+    const guint n_keep = device_frames + MAX(self->queue_size / 2, 1);
+    guint n_dropped = 0;
+
+    while (gst_vec_deque_get_length(self->queue) > n_keep) {
+      gst_aja_sink_clear_queue_item(
+          (QueueItem*)gst_vec_deque_pop_head_struct(self->queue));
+      n_dropped++;
+    }
+
+    GST_INFO_OBJECT(self,
+                    "Output configured in %" G_GINT64_FORMAT
+                    " ms after waiting %" G_GINT64_FORMAT
+                    " ms for the device, skipped %u queued frames",
+                    (g_get_monotonic_time() - locked_time) / 1000,
+                    (locked_time - start_time) / 1000, n_dropped);
+  }
+
   while (self->playing && !self->shutdown &&
          !(self->draining && gst_vec_deque_get_length(self->queue) == 0)) {
     AUTOCIRCULATE_STATUS status;
@@ -2335,6 +2395,7 @@ restart:
   }
 
 out:
+  self->output_running = FALSE;
   {
     // Make sure to globally lock here as the routing settings and others are
     // global shared state

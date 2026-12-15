@@ -52,6 +52,8 @@ struct _GstAjaSink {
   gboolean playing;
   gboolean shutdown;
   gboolean draining;
+  // Set while the device plays out frames.
+  gboolean output_running;
   // Hold by set_caps() to wait until drained
   GCond drain_cond;
   gboolean flushing;
