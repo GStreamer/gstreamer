@@ -24,6 +24,7 @@
 
 #include "gstvkdecoder-private.h"
 
+#include "gstvkbufferpool.h"
 #include "gstvkimagebufferpool.h"
 #include "gstvkoperation.h"
 #include "gstvkphysicaldevice-private.h"
@@ -49,6 +50,9 @@ struct _GstVulkanDecoderPrivate
 
   GstCaps *profile_caps;
   GstBufferPool *dpb_pool;
+
+  GstBufferPool *bitstream_pool;
+  gsize bitstream_size;
 
   GstVulkanOperation *exec;
 
@@ -91,9 +95,79 @@ _populate_function_table (GstVulkanDecoder * self)
 }
 
 static void
+_clear_bitstream_pool (GstVulkanDecoder * self)
+{
+  GstVulkanDecoderPrivate *priv =
+      gst_vulkan_decoder_get_instance_private (self);
+
+  if (priv->bitstream_pool) {
+    gst_buffer_pool_set_active (priv->bitstream_pool, FALSE);
+    gst_clear_object (&priv->bitstream_pool);
+  }
+  priv->bitstream_size = 0;
+}
+
+static gboolean
+_bitstream_pool_ensure (GstVulkanDecoder * self, gsize size)
+{
+  GstVulkanDecoderPrivate *priv =
+      gst_vulkan_decoder_get_instance_private (self);
+  GstCaps *profile_caps;
+  GstStructure *config;
+  GstBufferPool *pool;
+  guint pool_size = 0;
+
+  if (priv->bitstream_pool && size <= priv->bitstream_size)
+    return TRUE;
+
+  _clear_bitstream_pool (self);
+
+  profile_caps = gst_vulkan_decoder_profile_caps (self);
+  if (!profile_caps)
+    return FALSE;
+
+  pool = gst_vulkan_buffer_pool_new (self->queue->device);
+  config = gst_buffer_pool_get_config (pool);
+  gst_buffer_pool_config_set_params (config, profile_caps, size, 0, 0);
+  gst_vulkan_buffer_pool_config_set_allocation_params (config,
+      VK_BUFFER_USAGE_VIDEO_DECODE_SRC_BIT_KHR,
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+  gst_caps_unref (profile_caps);
+
+  if (!gst_buffer_pool_set_config (pool, config)) {
+    GST_ERROR_OBJECT (self, "Failed to configure the bitstream pool");
+    gst_object_unref (pool);
+    return FALSE;
+  }
+
+  config = gst_buffer_pool_get_config (pool);
+  gst_buffer_pool_config_get_params (config, NULL, &pool_size, NULL, NULL);
+  gst_structure_free (config);
+
+  if (!gst_buffer_pool_set_active (pool, TRUE)) {
+    GST_ERROR_OBJECT (self, "Failed to activate the bitstream pool");
+    gst_object_unref (pool);
+    return FALSE;
+  }
+
+  priv->bitstream_pool = pool;
+  priv->bitstream_size = pool_size;
+
+  return TRUE;
+}
+
+static void
 gst_vulkan_decoder_finalize (GObject * object)
 {
   GstVulkanDecoder *self = GST_VULKAN_DECODER (object);
+  GstVulkanDecoderPrivate *priv =
+      gst_vulkan_decoder_get_instance_private (self);
+
+  if (priv->exec && !gst_vulkan_operation_wait (priv->exec))
+    GST_WARNING_OBJECT (self, "Failed to wait for decoding operations");
+
+  gst_clear_buffer (&self->input_buffer);
+  _clear_bitstream_pool (self);
 
   gst_clear_object (&self->queue);
 
@@ -420,6 +494,7 @@ gst_vulkan_decoder_stop (GstVulkanDecoder * self)
   gst_vulkan_decoder_wait (self);
 
   gst_clear_buffer (&self->input_buffer);
+  _clear_bitstream_pool (self);
 
   gst_clear_buffer (&self->layered_buffer);
   gst_clear_object (&priv->dpb_pool);
@@ -1263,9 +1338,9 @@ gst_vulkan_decoder_append_slice (GstVulkanDecoder * self,
       priv->caps.caps.minBitstreamBufferSizeAlignment);
 
   if (new_size > buf_size) {
-    new_buf = gst_vulkan_video_codec_buffer_new (self->queue->device,
-        &self->profile, VK_BUFFER_USAGE_VIDEO_DECODE_SRC_BIT_KHR, new_size);
-    if (!new_buf)
+    if (!_bitstream_pool_ensure (self, new_size) ||
+        gst_buffer_pool_acquire_buffer (priv->bitstream_pool, &new_buf,
+            NULL) != GST_FLOW_OK)
       goto error;
 
     if (self->input_buffer && cur_size > 0) {
@@ -1278,7 +1353,7 @@ gst_vulkan_decoder_append_slice (GstVulkanDecoder * self,
     }
 
     gst_clear_buffer (&self->input_buffer);
-    self->input_buffer = new_buf;
+    self->input_buffer = g_steal_pointer (&new_buf);
   }
 
   /* append data */

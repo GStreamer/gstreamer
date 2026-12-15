@@ -488,6 +488,95 @@ GST_START_TEST (test_h264_decoder)
 
 GST_END_TEST;
 
+GST_START_TEST (test_h264_decoder_bitstream_pool_grows)
+{
+  GstVulkanDecoder *dec;
+  GstVulkanDecoderPicture pic = { NULL, };
+  GError *err = NULL;
+  /* *INDENT-OFF* */
+  GstVulkanVideoProfile profile = {
+    .profile = {
+      .sType = VK_STRUCTURE_TYPE_VIDEO_PROFILE_INFO_KHR,
+      .pNext = &profile.usage,
+      .videoCodecOperation = VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR,
+      .chromaSubsampling = VK_VIDEO_CHROMA_SUBSAMPLING_420_BIT_KHR,
+      .chromaBitDepth = VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR,
+      .lumaBitDepth = VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR,
+    },
+    .usage.decode = {
+      .sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_USAGE_INFO_KHR,
+      .videoUsageHints = VK_VIDEO_DECODE_USAGE_DEFAULT_KHR,
+      .pNext = &profile.codec,
+    },
+    .codec.h264dec = {
+      .sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_PROFILE_INFO_KHR,
+      .stdProfileIdc = STD_VIDEO_H264_PROFILE_IDC_MAIN,
+      .pictureLayout = VK_VIDEO_DECODE_H264_PICTURE_LAYOUT_PROGRESSIVE_KHR,
+    }
+  };
+  /* *INDENT-ON* */
+  const gsize first_size = 1536 * 1024;
+  const gsize second_size = 1024 * 1024;
+  guint8 *first, *second;
+  GstBuffer *first_buffer;
+  GstMapInfo mapinfo;
+
+  setup_queue (VK_QUEUE_VIDEO_DECODE_BIT_KHR,
+      VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR);
+  if (!video_queue) {
+    GST_WARNING ("Unable to find decoding queue");
+    return;
+  }
+
+  dec = gst_vulkan_decoder_new_from_queue (video_queue,
+      VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR);
+  if (!dec) {
+    GST_WARNING ("Unable to create a vulkan decoder");
+    return;
+  }
+
+  fail_unless (gst_vulkan_decoder_start (dec, &profile, &err));
+
+  first = g_malloc (first_size);
+  second = g_malloc (second_size);
+  memset (first, 0xa5, first_size);
+  memset (second, 0x5a, second_size);
+
+  fail_unless (gst_vulkan_decoder_append_slice (dec, &pic, first,
+          first_size, FALSE));
+  fail_unless (GST_IS_VULKAN_BUFFER_POOL (dec->input_buffer->pool));
+  fail_unless_equals_int (g_array_index (pic.slice_offs, guint32, 1),
+      first_size);
+  fail_unless (gst_buffer_get_size (dec->input_buffer) >= first_size);
+
+  first_buffer = gst_buffer_ref (dec->input_buffer);
+  fail_unless (gst_vulkan_decoder_append_slice (dec, &pic, second,
+          second_size, FALSE));
+  fail_unless (dec->input_buffer != first_buffer);
+  fail_unless (GST_IS_VULKAN_BUFFER_POOL (dec->input_buffer->pool));
+  fail_unless (gst_buffer_get_size (dec->input_buffer) >=
+      first_size + second_size);
+  fail_unless_equals_int (g_array_index (pic.slice_offs, guint32, 2),
+      first_size + second_size);
+
+  fail_unless (gst_buffer_map (dec->input_buffer, &mapinfo, GST_MAP_READ));
+  fail_unless_equals_int (mapinfo.data[0], 0xa5);
+  fail_unless_equals_int (mapinfo.data[first_size - 1], 0xa5);
+  fail_unless_equals_int (mapinfo.data[first_size], 0x5a);
+  fail_unless_equals_int (mapinfo.data[first_size + second_size - 1], 0x5a);
+  gst_buffer_unmap (dec->input_buffer, &mapinfo);
+
+  gst_buffer_unref (first_buffer);
+  g_free (first);
+  g_free (second);
+
+  gst_vulkan_decoder_picture_release (&pic);
+  fail_unless (gst_vulkan_decoder_stop (dec));
+  gst_object_unref (dec);
+}
+
+GST_END_TEST;
+
 #include "vkcodecparams_h265.c"
 
 static VkVideoDecodeH265SessionParametersAddInfoKHR h265_params = {
@@ -1382,6 +1471,7 @@ vkvideo_suite (void)
   gst_object_unref (instance);
   if (have_instance) {
     tcase_add_test (tc_basic, test_h264_decoder);
+    tcase_add_test (tc_basic, test_h264_decoder_bitstream_pool_grows);
     tcase_add_test (tc_basic, test_h265_decoder);
     tcase_add_test (tc_basic, test_vp9_decoder);
     tcase_add_test (tc_basic, test_av1_decoder);
