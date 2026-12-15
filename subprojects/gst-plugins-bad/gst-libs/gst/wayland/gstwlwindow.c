@@ -24,8 +24,8 @@
 #include <config.h>
 #endif
 
-#include "gstwlwindow.h"
 #include "gstwlbuffer.h"
+#include "gstwlwindow-private.h"
 #include "gstwllinuxdmabuf.h"
 #include "gstwlshmallocator.h"
 #include "gstwlvideobufferpool.h"

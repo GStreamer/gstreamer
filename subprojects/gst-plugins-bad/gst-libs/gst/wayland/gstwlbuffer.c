@@ -78,6 +78,7 @@
 #endif
 
 #include "gstwlbuffer.h"
+#include "gstwlwindow-private.h"
 
 #define GST_CAT_DEFAULT gst_wl_buffer_debug
 GST_DEBUG_CATEGORY_STATIC (GST_CAT_DEFAULT);
