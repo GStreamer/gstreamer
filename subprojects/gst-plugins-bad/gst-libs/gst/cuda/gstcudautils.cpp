@@ -1062,7 +1062,7 @@ gst_cuda_buffer_copy_internal (GstBuffer * dst_buf,
   /* push context here, because if we have nvmm on jetson, we need the context */
   if (!gst_cuda_context_push (context)) {
     GST_ERROR_OBJECT (context, "Failed to push our context");
-    goto unmap_and_out;
+    return FALSE;
   }
 
 #ifdef HAVE_CUDA_NVMM_JETSON
@@ -1076,25 +1076,14 @@ gst_cuda_buffer_copy_internal (GstBuffer * dst_buf,
           dst_type, &dst_frame, &dst_map, FALSE, copy_params,
           nvSurfaceArrayResource)) {
     GST_ERROR_OBJECT (context, "Failed to map output buffer");
-#ifdef HAVE_CUDA_NVMM_JETSON
-    gst_cuda_graphics_resource_unregister (nvSurfaceArrayResource);
-    gst_cuda_graphics_resource_free (nvSurfaceArrayResource);
-    nvSurfaceArrayResource = nullptr;
-#endif
-    return FALSE;
+    goto out;
   }
 
   if (!map_buffer_and_fill_copy2d (src_buf, src_info,
           src_type, &src_frame, &src_map, TRUE, copy_params,
           nvSurfaceArrayResource)) {
     GST_ERROR_OBJECT (context, "Failed to map input buffer");
-#ifdef HAVE_CUDA_NVMM_JETSON
-    gst_cuda_graphics_resource_unregister (nvSurfaceArrayResource);
-    gst_cuda_graphics_resource_free (nvSurfaceArrayResource);
-    nvSurfaceArrayResource = nullptr;
-#endif
-    unmap_buffer_or_frame (dst_buf, &dst_frame, &dst_map);
-    return FALSE;
+    goto out;
   }
 
   /* Mapping src_buf above may have queued an async upload on src's own stream
@@ -1121,17 +1110,16 @@ gst_cuda_buffer_copy_internal (GstBuffer * dst_buf,
 
   gst_cuda_result (CuStreamSynchronize (stream));
 
+out:
 #ifdef HAVE_CUDA_NVMM_JETSON
   gst_cuda_graphics_resource_unregister (nvSurfaceArrayResource);
   gst_cuda_graphics_resource_free (nvSurfaceArrayResource);
-  nvSurfaceArrayResource = NULL;
 #endif
 
   gst_cuda_context_pop (nullptr);
 
-unmap_and_out:
-  unmap_buffer_or_frame (dst_buf, &src_frame, &src_map);
-  unmap_buffer_or_frame (src_buf, &dst_frame, &dst_map);
+  unmap_buffer_or_frame (src_buf, &src_frame, &src_map);
+  unmap_buffer_or_frame (dst_buf, &dst_frame, &dst_map);
 
   return ret;
 }
