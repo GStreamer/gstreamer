@@ -27,7 +27,6 @@ if use_wayland
       'gstwl_fwd.h',
       'gstwlcontext.h',
       'gstwldisplay.h',
-      'gstwloutput.h',
       'gstwlvideobufferpool.h',
       'gstwlvideoformat.h',
       'gstwlwindow.h',

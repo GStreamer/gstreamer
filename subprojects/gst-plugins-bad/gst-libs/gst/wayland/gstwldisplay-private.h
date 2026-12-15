@@ -21,7 +21,7 @@
 #pragma once
 
 #include <gst/wayland/gstwldisplay.h>
-#include <gst/wayland/gstwloutput.h>
+#include "gstwloutput-private.h"
 
 G_BEGIN_DECLS
 

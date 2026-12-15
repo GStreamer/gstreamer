@@ -22,7 +22,6 @@
 #include <config.h>
 #endif
 
-#include "gstwloutput.h"
 #include "gstwloutput-private.h"
 
 struct _GstWlOutput

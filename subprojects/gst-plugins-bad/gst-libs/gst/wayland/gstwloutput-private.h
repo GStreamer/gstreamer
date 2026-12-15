@@ -20,11 +20,52 @@
 
 #pragma once
 
-#include <gst/wayland/wayland.h>
+#include <wayland-client.h>
+
+#include <gst/wayland/wayland-prelude.h>
+#include <gst/wayland/gstwl_fwd.h>
+#include <gst/wayland/gstwlvideoformat-private.h>
 
 G_BEGIN_DECLS
 
-/* <private> */
+#define GST_TYPE_WL_OUTPUT (gst_wl_output_get_type ())
+
+G_DECLARE_FINAL_TYPE (GstWlOutput, gst_wl_output, GST, WL_OUTPUT, GObject);
+
+struct wl_output * gst_wl_output_get_wl_output (GstWlOutput *self);
+
+guint32 gst_wl_output_get_id (GstWlOutput *self);
+
+const gchar * gst_wl_output_get_name (GstWlOutput *self);
+
+const gchar * gst_wl_output_get_description (GstWlOutput *self);
+
+const gchar * gst_wl_output_get_make (GstWlOutput *self);
+
+const gchar * gst_wl_output_get_model (GstWlOutput *self);
+
+gint gst_wl_output_get_scale (GstWlOutput * self);
+
+gint gst_wl_output_get_x (GstWlOutput *self);
+
+gint gst_wl_output_get_y (GstWlOutput *self);
+
+gint gst_wl_output_get_physical_width (GstWlOutput *self);
+
+gint gst_wl_output_get_physical_height (GstWlOutput *self);
+
+enum wl_output_subpixel gst_wl_output_get_subpixel (GstWlOutput *self);
+
+enum wl_output_transform gst_wl_output_get_transform (GstWlOutput *self);
+
+guint gst_wl_output_get_mode_flags (GstWlOutput *self);
+
+gint gst_wl_output_get_width (GstWlOutput *self);
+
+gint gst_wl_output_get_height (GstWlOutput *self);
+
+gint gst_wl_output_get_refresh (GstWlOutput *self);
+
 GstWlOutput *gst_wl_output_new (struct wl_output *output, guint32 id);
 
 GstWlOutput *gst_wl_output_clone (GstWlOutput * self);
