@@ -992,11 +992,10 @@ class TagList(Gst.TagList):
     def keys(self) -> typing.Iterable[str]:
         keys = set()
 
-        def foreach(list, fid: str, udata):
+        def foreach(list: Gst.TagList, fid: str) -> None:
             keys.add(fid)
-            return True
 
-        self.foreach(foreach, None, None)
+        self.foreach(foreach)
         return keys
 
     def enumerate(self) -> map[tuple[str, typing.Any]]:

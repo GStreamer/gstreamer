@@ -221,6 +221,21 @@ class TestStructure(TestCase):
             test["four"]
 
 
+class TestTagList(TestCase):
+
+    def test_foreach(self):
+        Gst.init(None)
+        taglist = Gst.TagList()
+        taglist[Gst.TAG_TITLE] = "title"
+        taglist[Gst.TAG_ARTIST] = "artist"
+
+        tags = []
+        taglist.foreach(lambda tl, tag, *udata: tags.append((tag, udata)), "data")
+        self.assertCountEqual(tags, [(Gst.TAG_TITLE, ("data",)),
+                                     (Gst.TAG_ARTIST, ("data",))])
+        self.assertEqual(taglist.keys(), {Gst.TAG_TITLE, Gst.TAG_ARTIST})
+
+
 class TestEvent(TestCase):
     def test_writable(self):
         Gst.init(None)
