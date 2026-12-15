@@ -50,6 +50,7 @@ struct GstD3D12DpbStoragePrivate
   std::vector<guint> dpb_subresource;
   std::vector<OwnedTexture> pool;
   ComPtr<ID3D12Resource> base_texture;
+  gint64 resident_size = 0;
 };
 /* *INDENT-ON* */
 
@@ -88,6 +89,11 @@ gst_d3d12_dpb_storage_finalize (GObject * object)
 {
   auto self = GST_D3D12_DPB_STORAGE (object);
 
+  if (self->priv->resident_size > 0) {
+    gst_d3d12_device_update_resident_size (self->device,
+        -self->priv->resident_size);
+  }
+
   delete self->priv;
   gst_clear_object (&self->device);
 
@@ -95,17 +101,30 @@ gst_d3d12_dpb_storage_finalize (GObject * object)
 }
 
 static HRESULT
-allocate_texture (ID3D12Device * device, DXGI_FORMAT format, guint width,
+allocate_texture (GstD3D12DpbStorage * self, DXGI_FORMAT format, guint width,
     guint height, D3D12_RESOURCE_FLAGS resource_flags, guint array_size,
     ID3D12Resource ** texture)
 {
+  auto device = gst_d3d12_device_get_device_handle (self->device);
   D3D12_HEAP_PROPERTIES prop =
       CD3DX12_HEAP_PROPERTIES (D3D12_HEAP_TYPE_DEFAULT);
   D3D12_RESOURCE_DESC desc = CD3DX12_RESOURCE_DESC::Tex2D (format,
       width, height, array_size, 1, 1, 0, resource_flags);
 
-  return device->CreateCommittedResource (&prop, D3D12_HEAP_FLAG_NONE,
+  auto hr = device->CreateCommittedResource (&prop, D3D12_HEAP_FLAG_NONE,
       &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS (texture));
+  if (FAILED (hr))
+    return hr;
+
+  /* The pool keeps each resource, including all array slices, until finalize */
+  auto info = GetResourceAllocationInfo (device, 0, 1, &desc);
+  auto size = (gint64) info.SizeInBytes;
+  if (size > 0) {
+    self->priv->resident_size += size;
+    gst_d3d12_device_update_resident_size (self->device, size);
+  }
+
+  return hr;
 }
 
 gboolean
@@ -134,11 +153,9 @@ gst_d3d12_dpb_storage_acquire_frame (GstD3D12DpbStorage * storage,
     return FALSE;
   }
 
-  auto device = gst_d3d12_device_get_device_handle (storage->device);
-
   OwnedTexture new_texture;
   new_texture.is_free = FALSE;
-  HRESULT hr = allocate_texture (device, priv->format, priv->width,
+  HRESULT hr = allocate_texture (storage, priv->format, priv->width,
       priv->height, priv->resource_flags, 1, &new_texture.texture);
 
   if (!gst_d3d12_result (hr, storage->device)) {
@@ -287,14 +304,13 @@ gst_d3d12_dpb_storage_new (GstD3D12Device * device, guint dpb_size,
 
   self->device = (GstD3D12Device *) gst_object_ref (device);
   auto priv = self->priv;
-  auto device_handle = gst_d3d12_device_get_device_handle (device);
   HRESULT hr;
 
   if (use_array_of_textures) {
     for (guint i = 0; i < dpb_size; i++) {
       OwnedTexture texture;
 
-      hr = allocate_texture (device_handle,
+      hr = allocate_texture (self,
           format, width, height, resource_flags, 1, &texture.texture);
       if (!gst_d3d12_result (hr, device)) {
         GST_ERROR_OBJECT (self, "Couldn't allocate initial texture");
@@ -305,7 +321,7 @@ gst_d3d12_dpb_storage_new (GstD3D12Device * device, guint dpb_size,
       priv->pool.push_back (texture);
     }
   } else {
-    hr = allocate_texture (device_handle,
+    hr = allocate_texture (self,
         format, width, height, resource_flags, dpb_size, &priv->base_texture);
 
     if (!gst_d3d12_result (hr, device)) {

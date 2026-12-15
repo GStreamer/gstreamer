@@ -22,8 +22,10 @@
 #endif
 
 #include "gstd3d12encoderbufferpool.h"
+#include <gst/d3d12/gstd3d12-private.h>
 #include <directx/d3dx12.h>
 #include <wrl.h>
+#include <atomic>
 #include <queue>
 #include <mutex>
 #include <condition_variable>
@@ -51,9 +53,16 @@ struct GstD3D12EncoderBufferPoolPrivate
       buffer_pool.pop ();
       gst_mini_object_unref (buf);
     }
+
+    auto size = resident_size.load ();
+    if (size > 0)
+      gst_d3d12_device_update_resident_size (device, -size);
+
+    gst_clear_object (&device);
   }
 
-  ComPtr<ID3D12Device> device;
+  GstD3D12Device *device = nullptr;
+  std::atomic<gint64> resident_size { 0 };
 
   std::mutex lock;
   std::condition_variable cond;
@@ -121,13 +130,14 @@ static GstD3D12EncoderBuffer *
 gst_d3d12_encoder_buffer_pool_alloc (GstD3D12EncoderBufferPool * self)
 {
   auto priv = self->priv;
+  auto device = gst_d3d12_device_get_device_handle (priv->device);
   D3D12_HEAP_PROPERTIES prop =
       CD3DX12_HEAP_PROPERTIES (D3D12_HEAP_TYPE_DEFAULT);
   D3D12_RESOURCE_DESC desc =
       CD3DX12_RESOURCE_DESC::Buffer (priv->metadata_size);
 
   ComPtr < ID3D12Resource > metadata;
-  auto hr = priv->device->CreateCommittedResource (&prop,
+  auto hr = device->CreateCommittedResource (&prop,
       D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON,
       nullptr, IID_PPV_ARGS (&metadata));
   if (FAILED (hr)) {
@@ -135,11 +145,14 @@ gst_d3d12_encoder_buffer_pool_alloc (GstD3D12EncoderBufferPool * self)
     return nullptr;
   }
 
+  /* Only the metadata buffer uses the default heap */
+  auto info = GetResourceAllocationInfo (device, 0, 1, &desc);
+
   prop = CD3DX12_HEAP_PROPERTIES (D3D12_CPU_PAGE_PROPERTY_WRITE_BACK,
       D3D12_MEMORY_POOL_L0);
   desc = CD3DX12_RESOURCE_DESC::Buffer (priv->resolved_metadata_size);
   ComPtr < ID3D12Resource > resolved_metadata;
-  hr = priv->device->CreateCommittedResource (&prop,
+  hr = device->CreateCommittedResource (&prop,
       D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON,
       nullptr, IID_PPV_ARGS (&resolved_metadata));
   if (FAILED (hr)) {
@@ -149,7 +162,7 @@ gst_d3d12_encoder_buffer_pool_alloc (GstD3D12EncoderBufferPool * self)
 
   desc = CD3DX12_RESOURCE_DESC::Buffer (priv->bitstream_size);
   ComPtr < ID3D12Resource > bitstream;
-  hr = priv->device->CreateCommittedResource (&prop,
+  hr = device->CreateCommittedResource (&prop,
       D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON,
       nullptr, IID_PPV_ARGS (&bitstream));
   if (FAILED (hr)) {
@@ -166,6 +179,12 @@ gst_d3d12_encoder_buffer_pool_alloc (GstD3D12EncoderBufferPool * self)
   new_buf->resolved_metadata = resolved_metadata;
   new_buf->bitstream = bitstream;
 
+  auto size = (gint64) info.SizeInBytes;
+  if (size > 0) {
+    priv->resident_size += size;
+    gst_d3d12_device_update_resident_size (priv->device, size);
+  }
+
   return new_buf;
 }
 
@@ -181,7 +200,7 @@ gst_d3d12_encoder_buffer_pool_new (GstD3D12Device * device,
   gst_object_ref_sink (self);
 
   auto priv = self->priv;
-  priv->device = gst_d3d12_device_get_device_handle (device);;
+  priv->device = (GstD3D12Device *) gst_object_ref (device);
   priv->metadata_size = metadata_size;
   priv->resolved_metadata_size = resolved_metadata_size;
   priv->bitstream_size = bitstream_size;
