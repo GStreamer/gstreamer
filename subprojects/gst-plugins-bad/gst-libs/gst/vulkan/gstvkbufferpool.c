@@ -24,6 +24,11 @@
 
 #include "gstvkbufferpool.h"
 
+#if GST_VULKAN_HAVE_VIDEO_EXTENSIONS
+#include "gstvkvideoutils-private.h"
+#include "gstvkvideo-private.h"
+#endif
+
 /**
  * SECTION:vkbufferpool
  * @title: GstVulkanBufferPool
@@ -47,6 +52,9 @@ struct _GstVulkanBufferPoolPrivate
   VkBufferUsageFlags usage;
   VkMemoryPropertyFlags mem_props;
   gsize alloc_sizes[GST_VIDEO_MAX_PLANES];
+#if GST_VULKAN_HAVE_VIDEO_EXTENSIONS
+  GstVulkanVideoProfile video_profile;
+#endif
 };
 
 static void gst_vulkan_buffer_pool_finalize (GObject * object);
@@ -105,6 +113,61 @@ gst_vulkan_buffer_pool_config_set_allocation_params (GstStructure *
       G_TYPE_UINT, mem_properties, NULL);
 }
 
+#if GST_VULKAN_HAVE_VIDEO_EXTENSIONS
+#define VK_VIDEO_BUFFER_USAGE_MASK \
+  (VK_BUFFER_USAGE_VIDEO_DECODE_SRC_BIT_KHR | \
+   VK_BUFFER_USAGE_VIDEO_DECODE_DST_BIT_KHR | \
+   VK_BUFFER_USAGE_VIDEO_ENCODE_SRC_BIT_KHR | \
+   VK_BUFFER_USAGE_VIDEO_ENCODE_DST_BIT_KHR)
+
+static gboolean
+config_get_video_profile (GstCaps * caps, VkBufferUsageFlags usage,
+    GstVulkanVideoProfile * profile, GstVulkanVideoOperation * operation)
+{
+  VkBufferUsageFlags video_usage;
+  GstCaps *check;
+
+  *operation = GST_VULKAN_VIDEO_OPERATION_UNKNOWN;
+
+  video_usage = usage & VK_VIDEO_BUFFER_USAGE_MASK;
+  if (video_usage == 0)
+    return TRUE;
+
+  if (video_usage != VK_BUFFER_USAGE_VIDEO_DECODE_SRC_BIT_KHR &&
+      video_usage != VK_BUFFER_USAGE_VIDEO_ENCODE_DST_BIT_KHR)
+    return FALSE;
+
+  if (caps == NULL || !gst_caps_is_fixed (caps))
+    return FALSE;
+
+  *operation = video_usage == VK_BUFFER_USAGE_VIDEO_DECODE_SRC_BIT_KHR ?
+      GST_VULKAN_VIDEO_OPERATION_DECODE : GST_VULKAN_VIDEO_OPERATION_ENCODE;
+
+  memset (profile, 0, sizeof (*profile));
+  if (!gst_vulkan_video_profile_from_caps (profile, caps, *operation))
+    return FALSE;
+
+  /* H.264 decoding requires a picture layout, but the caps parser leaves it
+   * undefined when the interlace-mode field is missing. */
+  if (profile->profile.videoCodecOperation ==
+      VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR
+      && profile->codec.h264dec.pictureLayout ==
+      VK_VIDEO_DECODE_H264_PICTURE_LAYOUT_FLAG_BITS_MAX_ENUM_KHR) {
+    profile->codec.h264dec.pictureLayout =
+        VK_VIDEO_DECODE_H264_PICTURE_LAYOUT_PROGRESSIVE_KHR;
+  }
+
+  /* Reject profiles that cannot be represented as caps again, such as caps
+   * without a profile field, which leave the codec profile id undefined. */
+  check = gst_vulkan_video_profile_to_caps (profile);
+  if (!check)
+    return FALSE;
+  gst_caps_unref (check);
+
+  return TRUE;
+}
+#endif
+
 static gboolean
 gst_vulkan_buffer_pool_set_config (GstBufferPool * pool, GstStructure * config)
 {
@@ -112,7 +175,9 @@ gst_vulkan_buffer_pool_set_config (GstBufferPool * pool, GstStructure * config)
   GstVulkanBufferPoolPrivate *priv = GET_PRIV (vk_pool);
   guint min_buffers, max_buffers, size;
   GstCaps *caps = NULL;
-  gboolean ret = TRUE;
+  VkBufferUsageFlags usage;
+  VkMemoryPropertyFlags mem_props;
+  gboolean ret;
   guint i;
 
   if (!gst_buffer_pool_config_get_params (config, &caps, &size, &min_buffers,
@@ -129,10 +194,43 @@ gst_vulkan_buffer_pool_set_config (GstBufferPool * pool, GstStructure * config)
   GST_LOG_OBJECT (pool, "%dx%d, caps %" GST_PTR_FORMAT, priv->v_info.width,
       priv->v_info.height, caps);
 
-  gst_caps_replace (&priv->caps, caps);
+  gst_vulkan_buffer_pool_config_get_allocation_params (config, &usage,
+      &mem_props);
 
-  gst_vulkan_buffer_pool_config_get_allocation_params (config,
-      &priv->usage, &priv->mem_props);
+#if GST_VULKAN_HAVE_VIDEO_EXTENSIONS
+  {
+    GstVulkanVideoOperation operation;
+    GstVulkanVideoProfile old_profile = priv->video_profile;
+
+    if (!config_get_video_profile (caps, usage, &priv->video_profile,
+            &operation)) {
+      priv->video_profile = old_profile;
+      goto wrong_profile;
+    }
+
+    if (operation != GST_VULKAN_VIDEO_OPERATION_UNKNOWN) {
+      if (size < GST_VULKAN_CODEC_BUFFER_MIN_SIZE) {
+        size = GST_VULKAN_CODEC_BUFFER_MIN_SIZE;
+        gst_buffer_pool_config_set_params (config, caps, size, min_buffers,
+            max_buffers);
+      }
+
+      ret = GST_BUFFER_POOL_CLASS (parent_class)->set_config (pool, config);
+      if (ret) {
+        priv->usage = usage;
+        priv->mem_props = mem_props;
+        priv->alloc_sizes[0] = size;
+      } else {
+        /* the profile's pNext chain points into the pool storage, so the
+         * saved profile remains valid after restoring it */
+        priv->video_profile = old_profile;
+      }
+      return ret;
+    }
+  }
+#endif
+
+  gst_caps_replace (&priv->caps, caps);
 
   /* get the size of the buffer to allocate */
   if (GST_VIDEO_INFO_FORMAT (&priv->v_info) != GST_VIDEO_FORMAT_ENCODED) {
@@ -159,7 +257,13 @@ gst_vulkan_buffer_pool_set_config (GstBufferPool * pool, GstStructure * config)
     priv->alloc_sizes[0] = size;
   }
 
-  return GST_BUFFER_POOL_CLASS (parent_class)->set_config (pool, config) && ret;
+  ret = GST_BUFFER_POOL_CLASS (parent_class)->set_config (pool, config);
+  if (ret) {
+    priv->usage = usage;
+    priv->mem_props = mem_props;
+  }
+
+  return ret;
 
   /* ERRORS */
 wrong_config:
@@ -178,6 +282,13 @@ wrong_caps:
         "failed getting geometry from caps %" GST_PTR_FORMAT, caps);
     return FALSE;
   }
+#if GST_VULKAN_HAVE_VIDEO_EXTENSIONS
+wrong_profile:
+  {
+    GST_WARNING_OBJECT (pool, "invalid video profile caps");
+    return FALSE;
+  }
+#endif
 }
 
 /* This function handles GstBuffer creation */
@@ -194,7 +305,6 @@ gst_vulkan_buffer_pool_alloc (GstBufferPool * pool, GstBuffer ** buffer,
   if (!(buf = gst_buffer_new ())) {
     goto no_buffer;
   }
-
   if (GST_VIDEO_INFO_FORMAT (&priv->v_info) != GST_VIDEO_FORMAT_ENCODED)
     num_planes = GST_VIDEO_INFO_N_PLANES (&priv->v_info);
   else

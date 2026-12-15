@@ -31,6 +31,8 @@ G_BEGIN_DECLS
 #define VK_CODEC_VER_REV(ver) (ver & ((1 << 12) - 1))
 #define VK_CODEC_VERSION(ver) VK_CODEC_VER_MAJ (ver), VK_CODEC_VER_MIN (ver), VK_CODEC_VER_REV (ver)
 
+#define GST_VULKAN_CODEC_BUFFER_MIN_SIZE (1024 * 1024)
+
 typedef struct _GstVulkanVideoFunctions GstVulkanVideoFunctions;
 typedef struct _GstVulkanVideoSession GstVulkanVideoSession;
 
