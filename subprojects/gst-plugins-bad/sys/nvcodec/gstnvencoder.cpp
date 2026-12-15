@@ -1658,7 +1658,8 @@ gst_nv_encoder_prepare_task_input_cuda (GstNvEncoder * self,
           return GST_FLOW_ERROR;
         }
 
-        gst_nv_enc_task_set_resource (task, gl_data.out_buf, resource);
+        if (!gst_nv_enc_task_set_resource (task, gl_data.out_buf, resource))
+          return GST_FLOW_ERROR;
 
         return GST_FLOW_OK;
       } else {
@@ -1708,7 +1709,8 @@ gst_nv_encoder_prepare_task_input_cuda (GstNvEncoder * self,
         return GST_FLOW_ERROR;
       }
 
-      gst_nv_enc_task_set_resource (task, copy, resource);
+      if (!gst_nv_enc_task_set_resource (task, copy, resource))
+        return GST_FLOW_ERROR;
 
       return GST_FLOW_OK;
     }
@@ -1743,7 +1745,6 @@ gst_nv_encoder_prepare_task_input_cuda (GstNvEncoder * self,
     if (!gst_video_frame_map (&in_frame, info, buffer,
             (GstMapFlags) (GST_MAP_READ | GST_MAP_CUDA))) {
       GST_ERROR_OBJECT (self, "Couldn't map input buffer");
-      gst_buffer_unref (copy);
       return GST_FLOW_ERROR;
     }
 
@@ -1772,6 +1773,7 @@ gst_nv_encoder_prepare_task_input_cuda (GstNvEncoder * self,
 
     if (!copy) {
       GST_ERROR_OBJECT (self, "Couldn't allocate internal buffer");
+      gst_video_frame_unmap (&in_frame);
       return GST_FLOW_ERROR;
     }
 
@@ -1855,7 +1857,8 @@ gst_nv_encoder_prepare_task_input_cuda (GstNvEncoder * self,
     gst_cuda_memory_sync (cmem);
   }
 
-  gst_nv_enc_task_set_resource (task, buffer, resource);
+  if (!gst_nv_enc_task_set_resource (task, buffer, resource))
+    return GST_FLOW_ERROR;
 
   return GST_FLOW_OK;
 }
@@ -2076,7 +2079,8 @@ gst_nv_encoder_prepare_task_input_d3d11 (GstNvEncoder * self,
     return GST_FLOW_ERROR;
   }
 
-  gst_nv_enc_task_set_resource (task, upload_buffer, resource);
+  if (!gst_nv_enc_task_set_resource (task, upload_buffer, resource))
+    return GST_FLOW_ERROR;
 
   return GST_FLOW_OK;
 }
