@@ -2480,8 +2480,11 @@ gst_soup_http_src_read_buffer (GstSoupHTTPSrc * src, GstBuffer ** outbuf)
             "Read %" G_GSIZE_FORMAT " bytes after end of range", res.nbytes);
     }
   } else {
+    gboolean is_head = src->msg
+        && _soup_message_get_method (src->msg) == SOUP_METHOD_HEAD;
+
     gst_buffer_unref (*outbuf);
-    if (src->have_size && src->read_position < src->content_size) {
+    if (!is_head && src->have_size && src->read_position < src->content_size) {
       /* Maybe the server disconnected, retry */
       ret = GST_FLOW_CUSTOM_ERROR;
     } else {

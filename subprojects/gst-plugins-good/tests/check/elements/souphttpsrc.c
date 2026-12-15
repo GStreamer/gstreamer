@@ -72,6 +72,8 @@ gboolean redirect = TRUE;
 
 static const char **cookies = NULL;
 
+static const char *http_method = NULL;
+
 /* Variables for authentication tests */
 static const char *user_id = NULL;
 static const char *user_pw = NULL;
@@ -183,6 +185,8 @@ run_test (gboolean use_https, const gchar * path, gint expected)
   g_object_set (src, "automatic-redirect", redirect, NULL);
   if (cookies != NULL)
     g_object_set (src, "cookies", cookies, NULL);
+  if (http_method != NULL)
+    g_object_set (src, "method", http_method, NULL);
   g_object_set (sink, "signal-handoffs", TRUE, NULL);
   g_signal_connect (sink, "preroll-handoff", G_CALLBACK (handoff_cb), &buf);
 
@@ -299,6 +303,19 @@ GST_END_TEST;
 GST_START_TEST (test_https)
 {
   fail_unless (run_test (TRUE, "/", 0));
+}
+
+GST_END_TEST;
+
+/* The server answers a HEAD request with a Content-Length and no body */
+GST_START_TEST (test_head_reaches_eos)
+{
+  gboolean res;
+
+  http_method = "HEAD";
+  res = run_test (FALSE, "/", 0);
+  http_method = NULL;
+  fail_unless (res);
 }
 
 GST_END_TEST;
@@ -499,6 +516,7 @@ souphttpsrc_suite (void)
   tcase_add_test (tc_chain, test_redirect_no);
   tcase_add_test (tc_chain, test_not_found);
   tcase_add_test (tc_chain, test_forbidden);
+  tcase_add_test (tc_chain, test_head_reaches_eos);
   tcase_add_test (tc_chain, test_cookies);
   tcase_add_test (tc_chain, test_good_user_basic_auth);
   tcase_add_test (tc_chain, test_bad_user_basic_auth);
