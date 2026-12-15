@@ -100,7 +100,7 @@ gst_dicetv_set_info (GstVideoFilter * vfilter, GstCaps * incaps,
   g_free (filter->dicemap);
   filter->dicemap =
       (guint8 *) g_malloc (GST_VIDEO_INFO_WIDTH (in_info) *
-      GST_VIDEO_INFO_WIDTH (in_info));
+      GST_VIDEO_INFO_HEIGHT (in_info));
   gst_dicetv_create_map (filter, in_info);
 
   return TRUE;
