@@ -47,11 +47,11 @@ clock.
 
 ## Buffer running-time
 
-To calculate a buffer running-time, we need a buffer timestamp and the
-SEGMENT event that preceded the buffer. First we can convert the SEGMENT
-event into a `GstSegment` object and then we can use the
-`gst_segment_to_running_time ()` function to perform the calculation of
-the buffer running-time.
+To calculate a buffer running-time, we need a buffer timestamp (e.g. PTS
+or DTS) and the SEGMENT event that preceded the buffer. First we can
+convert the SEGMENT event into a `GstSegment` structure and then we can
+use the `gst_segment_to_running_time ()` function to perform the
+calculation of the buffer running-time.
 
 Synchronization is now a matter of making sure that a buffer with a
 certain running-time is played when the clock reaches the same
@@ -86,11 +86,19 @@ event in such a way that the running-time of the buffer matches exactly
 the running-time of the pipeline clock when the first byte in the buffer
 was captured.
 
-### Parser/Decoder/Encoder elements
+### Parser/Decoder elements
 
 Parser/Decoder elements must use the incoming timestamps and transfer
 those to the resulting output buffers. They are allowed to interpolate
 or reconstruct timestamps on missing input buffers when they can.
+
+### Encoder elements
+
+Encoders might add an offset to the buffer timestamps to handle reordered
+frames and negative DTS that can't be expressed otherwise, as timestamps
+in GStreamer are always positive values. The SEGMENT is adjusted by the
+same offset, so the resulting running time stays the same.
+For example `x264enc` adds a 1000 hour offset.
 
 ### Demuxer elements
 
