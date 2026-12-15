@@ -70,6 +70,32 @@ make_h264_encoded_caps (void)
       "alignment", G_TYPE_STRING, "au", NULL);
 }
 
+static void
+make_h264_decode_profile (GstVulkanVideoProfile * profile)
+{
+  GstCaps *caps = make_h264_caps ("high");
+
+  fail_unless (gst_vulkan_video_profile_from_caps (profile, caps,
+          GST_VULKAN_VIDEO_OPERATION_DECODE));
+  gst_caps_unref (caps);
+}
+
+static gboolean
+have_h264_decode (void)
+{
+  GstVulkanVideoProfile profile = { 0 };
+  GstVulkanVideoCapabilities caps;
+  GError *error = NULL;
+  gboolean ret;
+
+  make_h264_decode_profile (&profile);
+  ret = gst_vulkan_video_get_capabilities (device->physical_device, &profile,
+      &caps, &error);
+  g_clear_error (&error);
+
+  return ret;
+}
+
 static GstBufferPool *
 make_configured_pool (GstCaps * caps, VkBufferUsageFlags usage)
 {
@@ -205,6 +231,114 @@ GST_START_TEST (test_config_reconfigure)
 
 GST_END_TEST;
 
+GST_START_TEST (test_alloc_decode_profile)
+{
+  GstVulkanVideoProfile profile = { 0 };
+  GstBufferPool *pool;
+  GstBuffer *buffer = NULL;
+  GstCaps *caps;
+
+  if (!have_h264_decode ())
+    return;
+
+  make_h264_decode_profile (&profile);
+  caps = gst_vulkan_video_profile_to_caps (&profile);
+  fail_unless (caps != NULL);
+
+  pool = make_configured_pool (caps, VK_BUFFER_USAGE_VIDEO_DECODE_SRC_BIT_KHR);
+  fail_unless (gst_buffer_pool_set_active (pool, TRUE));
+  fail_unless (gst_buffer_pool_acquire_buffer (pool, &buffer, NULL) ==
+      GST_FLOW_OK);
+  fail_unless_equals_int (gst_buffer_n_memory (buffer), 1);
+  fail_unless (gst_is_vulkan_buffer_memory (gst_buffer_peek_memory (buffer,
+              0)));
+  fail_unless_equals_int (gst_buffer_get_size (buffer),
+      GST_VULKAN_CODEC_BUFFER_MIN_SIZE);
+
+  gst_buffer_unref (buffer);
+  fail_unless (gst_buffer_pool_set_active (pool, FALSE));
+  gst_object_unref (pool);
+  gst_caps_unref (caps);
+}
+
+GST_END_TEST;
+
+GST_START_TEST (test_alloc_encoded_after_profile)
+{
+  GstVulkanVideoProfile profile = { 0 };
+  GstBufferPool *pool;
+  GstStructure *config;
+  GstBuffer *buffer = NULL;
+  GstCaps *profile_caps, *caps;
+
+  make_h264_decode_profile (&profile);
+  profile_caps = gst_vulkan_video_profile_to_caps (&profile);
+  fail_unless (profile_caps != NULL);
+
+  pool = make_configured_pool (profile_caps,
+      VK_BUFFER_USAGE_VIDEO_DECODE_SRC_BIT_KHR);
+
+  caps = make_h264_encoded_caps ();
+  config = gst_buffer_pool_get_config (pool);
+  gst_buffer_pool_config_set_params (config, caps, 4096, 0, 0);
+  gst_vulkan_buffer_pool_config_set_allocation_params (config,
+      VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+  fail_unless (gst_buffer_pool_set_config (pool, config));
+  fail_unless (gst_buffer_pool_set_active (pool, TRUE));
+  fail_unless (gst_buffer_pool_acquire_buffer (pool, &buffer, NULL) ==
+      GST_FLOW_OK);
+  fail_unless_equals_int (gst_buffer_n_memory (buffer), 1);
+  fail_unless_equals_int (gst_buffer_get_size (buffer), 4096);
+
+  gst_buffer_unref (buffer);
+  fail_unless (gst_buffer_pool_set_active (pool, FALSE));
+  gst_object_unref (pool);
+  gst_caps_unref (caps);
+  gst_caps_unref (profile_caps);
+}
+
+GST_END_TEST;
+
+GST_START_TEST (test_alloc_after_failed_reconfig)
+{
+  GstCaps *caps = make_h264_caps ("high");
+  GstCaps *encoded_caps;
+  GstBufferPool *pool;
+  GstStructure *config;
+  GstBuffer *buffer = NULL;
+
+  if (!have_h264_decode ()) {
+    gst_caps_unref (caps);
+    return;
+  }
+
+  pool = make_configured_pool (caps, VK_BUFFER_USAGE_VIDEO_DECODE_SRC_BIT_KHR);
+
+  encoded_caps = make_h264_encoded_caps ();
+  config = gst_buffer_pool_get_config (pool);
+  gst_buffer_pool_config_set_params (config, encoded_caps, 4096, 0, 0);
+  gst_vulkan_buffer_pool_config_set_allocation_params (config,
+      VK_BUFFER_USAGE_VIDEO_DECODE_SRC_BIT_KHR,
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+  fail_if (gst_buffer_pool_set_config (pool, config));
+
+  /* the previous profile configuration must survive the rejected one */
+  fail_unless (gst_buffer_pool_set_active (pool, TRUE));
+  fail_unless (gst_buffer_pool_acquire_buffer (pool, &buffer, NULL) ==
+      GST_FLOW_OK);
+  fail_unless_equals_int (gst_buffer_get_size (buffer),
+      GST_VULKAN_CODEC_BUFFER_MIN_SIZE);
+
+  gst_buffer_unref (buffer);
+  fail_unless (gst_buffer_pool_set_active (pool, FALSE));
+  gst_object_unref (pool);
+  gst_caps_unref (encoded_caps);
+  gst_caps_unref (caps);
+}
+
+GST_END_TEST;
+
 static Suite *
 vkbufferpool_suite (void)
 {
@@ -226,6 +360,9 @@ vkbufferpool_suite (void)
     tcase_add_test (tc_basic, test_config_unexpected_video_usage);
     tcase_add_test (tc_basic, test_config_profile_invalid_caps);
     tcase_add_test (tc_basic, test_config_reconfigure);
+    tcase_add_test (tc_basic, test_alloc_decode_profile);
+    tcase_add_test (tc_basic, test_alloc_encoded_after_profile);
+    tcase_add_test (tc_basic, test_alloc_after_failed_reconfig);
   }
 
   return s;

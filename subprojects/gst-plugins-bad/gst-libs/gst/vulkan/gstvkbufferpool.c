@@ -305,6 +305,42 @@ gst_vulkan_buffer_pool_alloc (GstBufferPool * pool, GstBuffer ** buffer,
   if (!(buf = gst_buffer_new ())) {
     goto no_buffer;
   }
+#if GST_VULKAN_HAVE_VIDEO_EXTENSIONS
+  if (priv->usage & VK_VIDEO_BUFFER_USAGE_MASK) {
+    /* *INDENT-OFF* */
+    VkVideoProfileListInfoKHR profile_list = {
+      .sType = VK_STRUCTURE_TYPE_VIDEO_PROFILE_LIST_INFO_KHR,
+      .profileCount = 1,
+      .pProfiles = &priv->video_profile.profile,
+    };
+    VkBufferCreateInfo buffer_info = {
+      .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+      .pNext = &profile_list,
+      .size = priv->alloc_sizes[0],
+      .usage = priv->usage,
+      .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+    };
+    /* *INDENT-ON* */
+
+    mem = gst_vulkan_buffer_memory_alloc_with_buffer_info (vk_pool->device,
+        &buffer_info, priv->mem_props);
+    if (!mem) {
+      gst_buffer_unref (buf);
+      goto mem_create_failed;
+    }
+
+    gst_buffer_append_memory (buf, mem);
+    *buffer = buf;
+
+    return GST_FLOW_OK;
+  }
+#endif
+
+  if (priv->v_info.finfo == NULL) {
+    gst_buffer_unref (buf);
+    goto no_caps;
+  }
+
   if (GST_VIDEO_INFO_FORMAT (&priv->v_info) != GST_VIDEO_FORMAT_ENCODED)
     num_planes = GST_VIDEO_INFO_N_PLANES (&priv->v_info);
   else
@@ -338,6 +374,11 @@ gst_vulkan_buffer_pool_alloc (GstBufferPool * pool, GstBuffer ** buffer,
 no_buffer:
   {
     GST_WARNING_OBJECT (pool, "can't create image");
+    return GST_FLOW_ERROR;
+  }
+no_caps:
+  {
+    GST_WARNING_OBJECT (pool, "no valid pool configuration");
     return GST_FLOW_ERROR;
   }
 mem_create_failed:
