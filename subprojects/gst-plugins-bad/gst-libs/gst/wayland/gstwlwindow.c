@@ -426,20 +426,6 @@ gst_wl_window_ensure_fullscreen_for_output (GstWlWindow * self,
     g_object_unref (output);
 }
 
-/**
- * gst_wl_window_ensure_fullscreen:
- * @self: A #GstWlWindow
- * @fullscreen: %TRUE to set fullscreen, %FALSE to unset it
- *
- * Same as gst_wl_window_ensure_fullscreen_for_output() without specifying an
- * output.
- */
-void
-gst_wl_window_ensure_fullscreen (GstWlWindow * self, gboolean fullscreen)
-{
-  gst_wl_window_ensure_fullscreen_for_output (self, fullscreen, NULL);
-}
-
 GstWlWindow *
 gst_wl_window_new_toplevel_full (GstWlDisplay * display,
     const GstVideoInfo * info, gboolean fullscreen, const gchar * output_name)
