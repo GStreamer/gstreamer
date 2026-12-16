@@ -96,7 +96,7 @@ gst_navigationtest_get_property (GObject * object, guint prop_id,
       g_value_set_boolean (value, navtest->display_mouse);
       break;
     case PROP_DISPLAY_TOUCH:
-      g_value_set_boolean (value, navtest->display_mouse);
+      g_value_set_boolean (value, navtest->display_touch);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
