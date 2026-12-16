@@ -1184,9 +1184,12 @@ gst_h264_reorder_bump_dpb (GstH264Reorder * self,
 {
   while (gst_h264_dpb_needs_bump (self->dpb,
           current_picture, GST_H264_DPB_BUMP_NORMAL_LATENCY)) {
+    gint prev_size = gst_h264_dpb_get_size (self->dpb);
     GstH264Picture *to_output = gst_h264_dpb_bump (self->dpb, FALSE);
 
     if (!to_output) {
+      if (gst_h264_dpb_get_size (self->dpb) < prev_size)
+        continue;
       GST_WARNING_OBJECT (self, "Bumping is needed but no picture to output");
       break;
     }
