@@ -1046,14 +1046,12 @@ gst_wl_display_get_fullscreen_shell_v1 (GstWlDisplay * self)
   return priv->fullscreen_shell;
 }
 
-/**
+/*
  * gst_wl_display_get_viewporter:
  * @self: a #GstWlDisplay
  *
  * Returns: (transfer none) (nullable): The wp_viewporter global, or %NULL
  *     if the compositor does not support it
- *
- * Since: 1.30
  */
 struct wp_viewporter *
 gst_wl_display_get_viewporter (GstWlDisplay * self)
@@ -1061,6 +1059,22 @@ gst_wl_display_get_viewporter (GstWlDisplay * self)
   GstWlDisplayPrivate *priv = gst_wl_display_get_instance_private (self);
 
   return priv->viewporter;
+}
+
+/**
+ * gst_wl_display_has_viewporter:
+ * @self: a #GstWlDisplay
+ *
+ * Checks if the compositor supports the wp_viewporter protocol.
+ *
+ * Returns: %TRUE if the wp_viewporter protocol is supported
+ *
+ * Since: 1.30
+ */
+gboolean
+gst_wl_display_has_viewporter (GstWlDisplay * self)
+{
+  return gst_wl_display_get_viewporter (self) != NULL;
 }
 
 /*

@@ -74,7 +74,7 @@ gboolean gst_wl_display_check_format_for_dmabuf (GstWlDisplay * self,
     const GstVideoInfoDmaDrm *drm_info);
 
 GST_WL_API
-struct wp_viewporter *gst_wl_display_get_viewporter (GstWlDisplay * self);
+gboolean gst_wl_display_has_viewporter (GstWlDisplay * self);
 
 GST_WL_API
 void gst_wl_display_fill_shm_format_list (GstWlDisplay *self, GValue *format_list);

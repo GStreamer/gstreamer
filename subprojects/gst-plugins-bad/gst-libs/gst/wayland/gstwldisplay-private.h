@@ -45,6 +45,8 @@ struct xdg_wm_base *gst_wl_display_get_xdg_wm_base (GstWlDisplay * self);
 
 struct zwp_fullscreen_shell_v1 *gst_wl_display_get_fullscreen_shell_v1 (GstWlDisplay * self);
 
+struct wp_viewporter *gst_wl_display_get_viewporter (GstWlDisplay * self);
+
 struct wl_shm *gst_wl_display_get_shm (GstWlDisplay * self);
 
 struct zwp_linux_dmabuf_v1 *gst_wl_display_get_dmabuf_v1 (GstWlDisplay * self);

@@ -1401,7 +1401,7 @@ gst_wl_window_update_borders (GstWlWindow * self)
   struct wl_buffer *wlbuf;
   struct wp_single_pixel_buffer_manager_v1 *single_pixel;
 
-  if (gst_wl_display_get_viewporter (priv->display)) {
+  if (gst_wl_display_has_viewporter (priv->display)) {
     wp_viewport_set_destination (priv->area_viewport,
         priv->render_rectangle.w, priv->render_rectangle.h);
 
@@ -1412,7 +1412,7 @@ gst_wl_window_update_borders (GstWlWindow * self)
     }
   }
 
-  if (gst_wl_display_get_viewporter (priv->display)) {
+  if (gst_wl_display_has_viewporter (priv->display)) {
     width = height = 1;
   } else {
     width = priv->render_rectangle.w;

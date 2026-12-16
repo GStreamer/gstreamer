@@ -838,7 +838,7 @@ gst_wayland_sink_propose_allocation (GstBaseSink * bsink, GstQuery * query)
 
   gst_query_add_allocation_meta (query, GST_VIDEO_META_API_TYPE, NULL);
 
-  if (gst_wl_display_get_viewporter (self->display))
+  if (gst_wl_display_has_viewporter (self->display))
     gst_query_add_allocation_meta (query, GST_VIDEO_CROP_META_API_TYPE, NULL);
 
   gst_clear_object (&allocator);
