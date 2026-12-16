@@ -166,6 +166,11 @@ if build_gir
         libs_doc_gi_conf += {'va': join_paths(meson.global_source_root(), 'girs', 'GstVa-1.0.gir')}
     endif
 
+    if get_variable('wayland_gir', []).length() > 0
+        libs_doc_gi_conf += {'wayland': wayland_gir[0].full_path()}
+        libs_doc_depends += [wayland_gir[0]]
+    endif
+
     if gstvulkan_dep.found()
         libs_doc_gi_conf += {'vulkan': vulkan_gir[0].full_path()}
         libs_doc_depends += [vulkan_gir[0]]

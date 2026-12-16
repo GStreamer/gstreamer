@@ -112,7 +112,7 @@ if use_wayland
   )
 
   pkg_name = 'gstreamer-wayland-1.0'
-  gst_libraries += [[pkg_name, {'lib': gstwayland}]]
+  library_def = {'lib': gstwayland}
   pkgconfig.generate(gstwayland,
     libraries : [gst_dep, gstvideo_dep],
     variables : pkgconfig_variables,
@@ -128,4 +128,33 @@ if use_wayland
 
   install_headers(wl_headers, subdir: 'gstreamer-1.0/gst/wayland')
   meson.override_dependency(pkg_name, gstwayland_dep)
+
+  doc_sources = []
+  foreach s: wl_sources + wl_headers
+    doc_sources += s.full_path()
+  endforeach
+
+  libs_sources += { 'wayland': pathsep.join(doc_sources) }
+
+  if build_gir
+    gir = {
+      'sources' : wl_sources + wl_headers,
+      'namespace' : 'GstWl',
+      'nsversion' : api_version,
+      'identifier_prefix' : 'Gst',
+      'symbol_prefix' : 'gst',
+      'export_packages' : pkg_name,
+      'includes' : ['Gst-1.0', 'GstVideo-1.0'],
+      'install' : true,
+      'extra_args' : gir_init_section + ['-DGST_USE_UNSTABLE_API'],
+      'dependencies' : [gst_dep, gstvideo_dep, wl_client_dep],
+    }
+    library_def += {'gir': [gir]}
+    if not static_build
+      wayland_gir = gnome.generate_gir(gstwayland, kwargs: gir)
+      library_def += {'gir_targets':  library_def.get('gir_targets', []) + [wayland_gir]}
+    endif
+  endif
+
+  gst_libraries += [[pkg_name, library_def]]
 endif
