@@ -305,8 +305,11 @@ incoming_command_cb (GSocket * socket, GIOCondition cond, gpointer user_data)
   client = g_hash_table_lookup (self->clients, socket);
 
   if (client == NULL) {
-    GST_ERROR_OBJECT (self, "Received data from unknown client");
-    goto on_error;
+    /* Client was already removed from another thread while this callback was
+     * waiting on GST_OBJECT_LOCK. */
+    GST_DEBUG_OBJECT (self, "Client already disconnected");
+    GST_OBJECT_UNLOCK (self);
+    return G_SOURCE_REMOVE;
   }
 
   if (!gst_unix_fd_receive_command (socket, NULL, &command, NULL, &payload,
@@ -406,8 +409,16 @@ new_client_cb (GSocket * socket, GIOCondition cond, gpointer user_data)
   guint8 *payload = caps_to_payload (self->caps, &payload_size);
   if (!gst_unix_fd_send_command (client_socket, COMMAND_TYPE_CAPS, NULL,
           payload, payload_size, &error)) {
-    GST_ERROR_OBJECT (self, "Failed to send caps to new client %p: %s", client,
-        error->message);
+    if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_BROKEN_PIPE) ||
+        g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CONNECTION_CLOSED) ||
+        g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CLOSED)) {
+      GST_DEBUG_OBJECT (self,
+          "New client %p disconnected while sending caps: %s", client,
+          error->message);
+    } else {
+      GST_ERROR_OBJECT (self, "Failed to send caps to new client %p: %s",
+          client, error->message);
+    }
     g_hash_table_remove (self->clients, client_socket);
     g_clear_error (&error);
   }
@@ -527,8 +538,16 @@ send_command_to_all (GstUnixFdSink * self, CommandType type, GUnixFDList * fds,
           (gpointer) & client)) {
     if (!gst_unix_fd_send_command (socket, type, fds, payload, payload_size,
             &error)) {
-      GST_ERROR_OBJECT (self, "Failed to send command %d to client %p: %s",
-          type, client, error->message);
+      if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_BROKEN_PIPE) ||
+          g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CONNECTION_CLOSED) ||
+          g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CLOSED)) {
+        GST_DEBUG_OBJECT (self,
+            "Client %p disconnected while sending command %d: %s",
+            client, type, error->message);
+      } else {
+        GST_ERROR_OBJECT (self, "Failed to send command %d to client %p: %s",
+            type, client, error->message);
+      }
       g_clear_error (&error);
       g_hash_table_iter_remove (&iter);
       client_removed = TRUE;
