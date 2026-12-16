@@ -41,6 +41,14 @@ these operations:
   effectively a request for the project to take over future maintenance of the
   code, so it's important that it's a good fit for the project.
 
+- Please don't use phrases like "according to `<LLM>` ..." or "`<LLM>` says
+  ...", or share the output of an LLM verbatim unless someone specifically
+  asks for it. When you communicate with a fellow developer about a topic,
+  they expect to hear your own thoughts, even if those thoughts are based on
+  your own interactions with an LLM. The person on the other side of the
+  conversation could consult an LLM themselves if they wanted to, and will
+  most likely not appreciate you being a mere proxy in the middle.
+
 [user-verification]: https://gitlab.freedesktop.org/freedesktop/freedesktop/issues/new?issuable_template=User%20verification
 
 ## How to File Issues and Request for Enhancements
