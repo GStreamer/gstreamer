@@ -63,6 +63,7 @@ typedef struct _GstNvCodecCudaVTable
 {
   gboolean loaded;
   gboolean have_virtual_alloc;
+  gboolean have_library;
   gboolean have_stream_ordered_alloc;
   gboolean have_ext_interop;
 
@@ -140,6 +141,15 @@ typedef struct _GstNvCodecCudaVTable
   CUresult (CUDAAPI * CuModuleUnload) (CUmodule module);
   CUresult (CUDAAPI * CuModuleGetFunction) (CUfunction * hfunc,
       CUmodule hmod, const char *name);
+  CUresult (CUDAAPI * CuLibraryLoadData) (GstCudaLibraryHandle * library,
+      const void *code, void *jitOptions, void **jitOptionsValues,
+      unsigned int numJitOptions, void *libraryOptions,
+      void **libraryOptionValues, unsigned int numLibraryOptions);
+  CUresult (CUDAAPI * CuLibraryUnload) (GstCudaLibraryHandle library);
+  CUresult (CUDAAPI * CuLibraryGetKernel) (GstCudaKernelHandle * pKernel,
+      GstCudaLibraryHandle library, const char *name);
+  CUresult (CUDAAPI * CuKernelGetFunction) (CUfunction * pFunc,
+      GstCudaKernelHandle kernel);
   CUresult (CUDAAPI * CuTexObjectCreate) (CUtexObject * pTexObject,
       const CUDA_RESOURCE_DESC * pResDesc, const CUDA_TEXTURE_DESC * pTexDesc,
       const CUDA_RESOURCE_VIEW_DESC * pResViewDesc);
@@ -273,6 +283,21 @@ typedef struct _GstNvCodecCudaVTable
 /* *INDENT-ON* */
 
 static GstNvCodecCudaVTable gst_cuda_vtable = { 0, };
+
+static void
+gst_cuda_load_library_symbols (GModule * module)
+{
+  GstNvCodecCudaVTable *vtable = &gst_cuda_vtable;
+
+  LOAD_OPTIONAL_SYMBOL (cuLibraryLoadData, CuLibraryLoadData);
+  LOAD_OPTIONAL_SYMBOL (cuLibraryUnload, CuLibraryUnload);
+  LOAD_OPTIONAL_SYMBOL (cuLibraryGetKernel, CuLibraryGetKernel);
+  LOAD_OPTIONAL_SYMBOL (cuKernelGetFunction, CuKernelGetFunction);
+
+  GST_INFO ("CUDA library API symbols are loaded");
+
+  vtable->have_library = TRUE;
+}
 
 static void
 gst_cuda_load_optional_symbols (GModule * module)
@@ -464,6 +489,7 @@ gst_cuda_load_library_once_func (void)
   gst_cuda_load_optional_symbols (module);
   gst_cuda_load_stream_ordered_alloc_symbols (module);
   gst_cuda_load_ext_interop_symbols (module);
+  gst_cuda_load_library_symbols (module);
 }
 
 /**
@@ -507,6 +533,14 @@ gst_cuda_external_resource_interop_symbol_loaded (void)
   gst_cuda_load_library ();
 
   return gst_cuda_vtable.have_ext_interop;
+}
+
+gboolean
+gst_cuda_library_symbol_loaded (void)
+{
+  gst_cuda_load_library ();
+
+  return gst_cuda_vtable.have_library;
 }
 
 CUresult CUDAAPI
@@ -877,6 +911,48 @@ CuModuleGetFunction (CUfunction * hfunc, CUmodule hmod, const char *name)
   g_assert (gst_cuda_vtable.CuModuleGetFunction != nullptr);
 
   return gst_cuda_vtable.CuModuleGetFunction (hfunc, hmod, name);
+}
+
+CUresult CUDAAPI
+GstCuLibraryLoadData (GstCudaLibraryHandle * library, const void *code,
+    void *jitOptions, void **jitOptionsValues, unsigned int numJitOptions,
+    void *libraryOptions, void **libraryOptionValues,
+    unsigned int numLibraryOptions)
+{
+  if (!gst_cuda_vtable.CuLibraryLoadData)
+    return CUDA_ERROR_NOT_SUPPORTED;
+
+  return gst_cuda_vtable.CuLibraryLoadData (library, code, jitOptions,
+      jitOptionsValues, numJitOptions, libraryOptions, libraryOptionValues,
+      numLibraryOptions);
+}
+
+CUresult CUDAAPI
+GstCuLibraryUnload (GstCudaLibraryHandle library)
+{
+  if (!gst_cuda_vtable.CuLibraryUnload)
+    return CUDA_ERROR_NOT_SUPPORTED;
+
+  return gst_cuda_vtable.CuLibraryUnload (library);
+}
+
+CUresult CUDAAPI
+GstCuLibraryGetKernel (GstCudaKernelHandle * pKernel,
+    GstCudaLibraryHandle library, const char *name)
+{
+  if (!gst_cuda_vtable.CuLibraryGetKernel)
+    return CUDA_ERROR_NOT_SUPPORTED;
+
+  return gst_cuda_vtable.CuLibraryGetKernel (pKernel, library, name);
+}
+
+CUresult CUDAAPI
+GstCuKernelGetFunction (CUfunction * pFunc, GstCudaKernelHandle kernel)
+{
+  if (!gst_cuda_vtable.CuKernelGetFunction)
+    return CUDA_ERROR_NOT_SUPPORTED;
+
+  return gst_cuda_vtable.CuKernelGetFunction (pFunc, kernel);
 }
 
 CUresult CUDAAPI

@@ -20,6 +20,7 @@
 #pragma once
 
 #include <gst/gst.h>
+#include <gst/cuda/cuda-gst.h>
 
 G_BEGIN_DECLS
 
@@ -28,5 +29,30 @@ gboolean      gst_cuda_virtual_memory_symbol_loaded (void);
 gboolean      gst_cuda_stream_ordered_symbol_loaded (void);
 
 gboolean      gst_cuda_external_resource_interop_symbol_loaded (void);
+
+gboolean      gst_cuda_library_symbol_loaded (void);
+
+/* Private CUDA 12.0+ library API wrappers (opaque handles avoid requiring
+ * CUDA 12 SDK headers in public cuda-gst.h). */
+typedef void * GstCudaLibraryHandle;
+typedef void * GstCudaKernelHandle;
+
+CUresult CUDAAPI GstCuLibraryLoadData   (GstCudaLibraryHandle * library,
+                                         const void * code,
+                                         void * jitOptions,
+                                         void ** jitOptionsValues,
+                                         unsigned int numJitOptions,
+                                         void * libraryOptions,
+                                         void ** libraryOptionValues,
+                                         unsigned int numLibraryOptions);
+
+CUresult CUDAAPI GstCuLibraryUnload     (GstCudaLibraryHandle library);
+
+CUresult CUDAAPI GstCuLibraryGetKernel  (GstCudaKernelHandle * pKernel,
+                                         GstCudaLibraryHandle library,
+                                         const char * name);
+
+CUresult CUDAAPI GstCuKernelGetFunction (CUfunction * pFunc,
+                                         GstCudaKernelHandle kernel);
 
 G_END_DECLS

@@ -23,6 +23,7 @@
 
 #include <gst/cuda/gstcuda.h>
 #include <gst/cuda/gstcuda-private.h>
+#include "gstcudaloader-private.h"
 #include <gst/cuda/gstcudanvrtc-private.h>
 #include <string.h>
 #include <mutex>
@@ -40,6 +41,10 @@ static std::unordered_map<std::string, const char *> g_precompiled_ptx_table;
 
 static std::unordered_map<std::string, const char *> g_cubin_table;
 static std::unordered_map<std::string, const char *> g_ptx_table;
+/* Bounded process-lifetime cache of context-independent CUDA 12+ libraries
+ * (matching g_cubin_table/g_ptx_table) so converter disposal never triggers
+ * context-wide cuModuleUnload synchronization. */
+static std::unordered_map<std::string, GstCudaLibraryHandle> g_library_table;
 static std::mutex g_kernel_table_lock;
 /* *INDENT-ON* */
 
@@ -1307,6 +1312,101 @@ convert_info_gray_to_yuv (const GstVideoInfo * gray, GstVideoInfo * yuv)
 }
 
 static gboolean
+gst_cuda_converter_resolve_library_func (GstCudaConverter * self,
+    GstCudaLibraryHandle lib, const char *func_name, CUfunction * out_func)
+{
+  GstCudaKernelHandle kernel = nullptr;
+  CUresult ret = GstCuLibraryGetKernel (&kernel, lib, func_name);
+  if (!gst_cuda_result (ret)) {
+    GST_WARNING_OBJECT (self, "Could not get kernel %s from CUDA library",
+        func_name);
+    return FALSE;
+  }
+
+  /* Uses the currently pushed CUDA context. */
+  ret = GstCuKernelGetFunction (out_func, kernel);
+  if (!gst_cuda_result (ret)) {
+    GST_WARNING_OBJECT (self, "Could not get function %s for current context",
+        func_name);
+    *out_func = nullptr;
+    return FALSE;
+  }
+
+  return TRUE;
+}
+
+static gboolean
+gst_cuda_converter_lookup_cached_library_func (GstCudaConverter * self,
+    const std::string & cache_key, const char *func_name, CUfunction * out_func)
+{
+  GstCudaLibraryHandle lib = nullptr;
+  {
+    std::lock_guard < std::mutex > lk (g_kernel_table_lock);
+    auto it = g_library_table.find (cache_key);
+    if (it == g_library_table.end ())
+      return FALSE;
+    lib = it->second;
+  }
+
+  return gst_cuda_converter_resolve_library_func (self, lib, func_name,
+      out_func);
+}
+
+static gboolean
+gst_cuda_converter_load_library_func (GstCudaConverter * self,
+    const std::string & cache_key, const char *program,
+    const char *func_name, CUfunction * out_func)
+{
+  if (!program)
+    return FALSE;
+
+  GstCudaLibraryHandle loaded = nullptr;
+  CUresult ret = GstCuLibraryLoadData (&loaded, program, nullptr, nullptr, 0,
+      nullptr, nullptr, 0);
+  if (ret != CUDA_SUCCESS) {
+    GST_WARNING_OBJECT (self, "Could not load CUDA library for %s (err=%d)",
+        cache_key.c_str (), (int) ret);
+    return FALSE;
+  }
+
+  /* Validate kernel + function resolution before publishing into the cache so
+   * a broken binary never poisons fallback to CUBIN/PTX. */
+  if (!gst_cuda_converter_resolve_library_func (self, loaded, func_name,
+          out_func)) {
+    CUresult unload_ret = GstCuLibraryUnload (loaded);
+    if (unload_ret != CUDA_SUCCESS) {
+      GST_WARNING_OBJECT (self,
+          "Failed to unload invalid CUDA library (err=%d)", (int) unload_ret);
+    }
+    return FALSE;
+  }
+
+  GstCudaLibraryHandle lib = nullptr;
+  GstCudaLibraryHandle duplicate = nullptr;
+  {
+    std::lock_guard < std::mutex > lk (g_kernel_table_lock);
+    auto res = g_library_table.emplace (cache_key, loaded);
+    lib = res.first->second;
+    if (!res.second)
+      duplicate = loaded;
+  }
+
+  if (duplicate) {
+    CUresult unload_ret = GstCuLibraryUnload (duplicate);
+    if (unload_ret != CUDA_SUCCESS) {
+      GST_WARNING_OBJECT (self,
+          "Failed to unload duplicate CUDA library (err=%d)", (int) unload_ret);
+    }
+    if (!gst_cuda_converter_resolve_library_func (self, lib, func_name,
+            out_func)) {
+      return FALSE;
+    }
+  }
+
+  return TRUE;
+}
+
+static gboolean
 gst_cuda_converter_setup (GstCudaConverter * self)
 {
   GstCudaConverterPrivate *priv = self->priv;
@@ -1629,130 +1729,62 @@ gst_cuda_converter_setup (GstCudaConverter * self)
   guint cuda_device;
   g_object_get (self->context, "cuda-device-id", &cuda_device, nullptr);
 
+  const gboolean use_library = gst_cuda_library_symbol_loaded ();
   std::string kernel_name = "GstCudaConverterMain_" +
       std::string (priv->texture_fmt->sample_func) + "_" + output_name;
-
-  auto precompiled = g_precompiled_ptx_table.find (kernel_name);
-  if (precompiled != g_precompiled_ptx_table.end ())
-    program = precompiled->second;
+  std::string main_lib_key =
+      kernel_name + "_device_" + std::to_string (cuda_device);
 
   if (!gst_cuda_context_push (self->context)) {
     GST_ERROR_OBJECT (self, "Couldn't push context");
     return FALSE;
   }
 
-  if (program) {
-    GST_DEBUG_OBJECT (self, "Precompiled PTX available");
-    ret = CuModuleLoadData (&priv->main_module, program);
-    if (ret != CUDA_SUCCESS) {
-      GST_WARNING_OBJECT (self, "Could not load module from precompiled PTX");
-      priv->main_module = nullptr;
-      program = nullptr;
-    }
-  }
-
-  if (!program) {
-    std::string sampler_define = std::string ("-DSAMPLER=Sample") +
-        std::string (priv->texture_fmt->sample_func);
-    std::string output_define = std::string ("-DOUTPUT=Output") + output_name;
-    const gchar *opts[2] = { sampler_define.c_str (), output_define.c_str () };
-    std::string cubin_kernel_name =
-        kernel_name + "_device_" + std::to_string (cuda_device);
-
-    {
-      std::lock_guard < std::mutex > lk (g_kernel_table_lock);
-      auto cubin = g_cubin_table.find (cubin_kernel_name);
-      if (cubin == g_cubin_table.end ()) {
-        GST_DEBUG_OBJECT (self, "Building CUBIN");
-        program =
-            gst_cuda_nvrtc_compile_cubin_with_option (GstCudaConverterMain_str,
-            cuda_device, opts, 2);
-        if (program)
-          g_cubin_table[cubin_kernel_name] = program;
-      } else {
-        GST_DEBUG_OBJECT (self, "Found cached CUBIN");
-        program = cubin->second;
-      }
-    }
-
-    if (program) {
-      GST_DEBUG_OBJECT (self, "Loading CUBIN module");
-      ret = CuModuleLoadData (&priv->main_module, program);
-      if (ret != CUDA_SUCCESS) {
-        GST_WARNING_OBJECT (self, "Could not load module from cached CUBIN");
-        program = nullptr;
-        priv->main_module = nullptr;
-      }
-    }
-
-    if (!program) {
-      std::lock_guard < std::mutex > lk (g_kernel_table_lock);
-      auto ptx = g_ptx_table.find (kernel_name);
-      if (ptx == g_ptx_table.end ()) {
-        GST_DEBUG_OBJECT (self, "Building PTX");
-        program = gst_cuda_nvrtc_compile_with_option (GstCudaConverterMain_str,
-            opts, 2);
-        if (program)
-          g_ptx_table[kernel_name] = program;
-      } else {
-        GST_DEBUG_OBJECT (self, "Found cached PTX");
-        program = ptx->second;
-      }
-    }
-
-    if (program && !priv->main_module) {
-      GST_DEBUG_OBJECT (self, "Loading PTX module");
-      ret = CuModuleLoadData (&priv->main_module, program);
-      if (ret != CUDA_SUCCESS) {
-        GST_ERROR_OBJECT (self, "Could not load module from PTX");
-        program = nullptr;
-        priv->main_module = nullptr;
-      }
-    }
-  }
-
-  if (!priv->main_module) {
-    GST_ERROR_OBJECT (self, "Couldn't load module");
-    gst_cuda_context_pop (nullptr);
-    return FALSE;
-  }
-
-  ret = CuModuleGetFunction (&priv->main_func,
-      priv->main_module, "GstCudaConverterMain");
-  if (!gst_cuda_result (ret)) {
-    GST_ERROR_OBJECT (self, "Could not get main function");
-    gst_cuda_context_pop (nullptr);
-    return FALSE;
-  }
-
-  /* Allocates intermediate memory for texture */
-  if (!unpack_name.empty ()) {
-    program = nullptr;
-    const std::string unpack_module_name = "GstCudaConverterUnpack";
-    auto precompiled = g_precompiled_ptx_table.find (unpack_module_name);
-    if (precompiled != g_precompiled_ptx_table.end ()) {
+  if (!use_library ||
+      !gst_cuda_converter_lookup_cached_library_func (self, main_lib_key,
+          "GstCudaConverterMain", &priv->main_func)) {
+    auto precompiled = g_precompiled_ptx_table.find (kernel_name);
+    if (precompiled != g_precompiled_ptx_table.end ())
       program = precompiled->second;
 
+    if (program) {
       GST_DEBUG_OBJECT (self, "Precompiled PTX available");
-      ret = CuModuleLoadData (&priv->unpack_module, program);
-      if (ret != CUDA_SUCCESS) {
-        GST_WARNING_OBJECT (self, "Could not load module from precompiled PTX");
-        priv->unpack_module = nullptr;
-        program = nullptr;
+      if (use_library) {
+        if (!gst_cuda_converter_load_library_func (self, main_lib_key, program,
+                "GstCudaConverterMain", &priv->main_func)) {
+          GST_WARNING_OBJECT (self,
+              "Could not load library from precompiled PTX");
+          priv->main_func = nullptr;
+          program = nullptr;
+        }
+      } else {
+        ret = CuModuleLoadData (&priv->main_module, program);
+        if (ret != CUDA_SUCCESS) {
+          GST_WARNING_OBJECT (self,
+              "Could not load module from precompiled PTX");
+          priv->main_module = nullptr;
+          program = nullptr;
+        }
       }
     }
 
     if (!program) {
+      std::string sampler_define = std::string ("-DSAMPLER=Sample") +
+          std::string (priv->texture_fmt->sample_func);
+      std::string output_define = std::string ("-DOUTPUT=Output") + output_name;
+      const gchar *opts[2] =
+          { sampler_define.c_str (), output_define.c_str () };
       std::string cubin_kernel_name =
-          unpack_module_name + "_device_" + std::to_string (cuda_device);
+          kernel_name + "_device_" + std::to_string (cuda_device);
 
       {
         std::lock_guard < std::mutex > lk (g_kernel_table_lock);
         auto cubin = g_cubin_table.find (cubin_kernel_name);
         if (cubin == g_cubin_table.end ()) {
           GST_DEBUG_OBJECT (self, "Building CUBIN");
-          program = gst_cuda_nvrtc_compile_cubin (GstCudaConverterUnpack_str,
-              cuda_device);
+          program =
+              gst_cuda_nvrtc_compile_cubin_with_option
+              (GstCudaConverterMain_str, cuda_device, opts, 2);
           if (program)
             g_cubin_table[cubin_kernel_name] = program;
         } else {
@@ -1763,51 +1795,198 @@ gst_cuda_converter_setup (GstCudaConverter * self)
 
       if (program) {
         GST_DEBUG_OBJECT (self, "Loading CUBIN module");
-        ret = CuModuleLoadData (&priv->unpack_module, program);
-        if (ret != CUDA_SUCCESS) {
-          GST_WARNING_OBJECT (self, "Could not load module from CUBIN");
-          program = nullptr;
-          priv->unpack_module = nullptr;
+        if (use_library) {
+          if (!gst_cuda_converter_load_library_func (self, main_lib_key,
+                  program, "GstCudaConverterMain", &priv->main_func)) {
+            GST_WARNING_OBJECT (self,
+                "Could not load library from cached CUBIN");
+            program = nullptr;
+            priv->main_func = nullptr;
+          }
+        } else {
+          ret = CuModuleLoadData (&priv->main_module, program);
+          if (ret != CUDA_SUCCESS) {
+            GST_WARNING_OBJECT (self,
+                "Could not load module from cached CUBIN");
+            program = nullptr;
+            priv->main_module = nullptr;
+          }
         }
       }
 
       if (!program) {
         std::lock_guard < std::mutex > lk (g_kernel_table_lock);
-        auto ptx = g_ptx_table.find (unpack_module_name);
+        auto ptx = g_ptx_table.find (kernel_name);
         if (ptx == g_ptx_table.end ()) {
           GST_DEBUG_OBJECT (self, "Building PTX");
-          program = gst_cuda_nvrtc_compile (GstCudaConverterUnpack_str);
+          program =
+              gst_cuda_nvrtc_compile_with_option (GstCudaConverterMain_str,
+              opts, 2);
           if (program)
-            g_ptx_table[unpack_module_name] = program;
+            g_ptx_table[kernel_name] = program;
         } else {
           GST_DEBUG_OBJECT (self, "Found cached PTX");
           program = ptx->second;
         }
       }
 
-      if (program && !priv->unpack_module) {
-        GST_DEBUG_OBJECT (self, "PTX CUBIN module");
-        ret = CuModuleLoadData (&priv->unpack_module, program);
-        if (ret != CUDA_SUCCESS) {
-          GST_ERROR_OBJECT (self, "Could not load module from PTX");
-          program = nullptr;
-          priv->unpack_module = nullptr;
+      if (program && !priv->main_module && !priv->main_func) {
+        GST_DEBUG_OBJECT (self, "Loading PTX module");
+        if (use_library) {
+          if (!gst_cuda_converter_load_library_func (self, main_lib_key,
+                  program, "GstCudaConverterMain", &priv->main_func)) {
+            GST_ERROR_OBJECT (self, "Could not load library from PTX");
+            program = nullptr;
+            priv->main_func = nullptr;
+          }
+        } else {
+          ret = CuModuleLoadData (&priv->main_module, program);
+          if (ret != CUDA_SUCCESS) {
+            GST_ERROR_OBJECT (self, "Could not load module from PTX");
+            program = nullptr;
+            priv->main_module = nullptr;
+          }
         }
       }
     }
 
-    if (!priv->unpack_module) {
-      GST_ERROR_OBJECT (self, "Couldn't load unpack module");
-      gst_cuda_context_pop (nullptr);
-      return FALSE;
-    }
+    if (!priv->main_func) {
+      if (!priv->main_module) {
+        GST_ERROR_OBJECT (self, "Couldn't load module");
+        gst_cuda_context_pop (nullptr);
+        return FALSE;
+      }
 
-    ret = CuModuleGetFunction (&priv->unpack_func,
-        priv->unpack_module, unpack_name.c_str ());
-    if (!gst_cuda_result (ret)) {
-      GST_ERROR_OBJECT (self, "Could not get unpack function");
-      gst_cuda_context_pop (nullptr);
-      return FALSE;
+      ret = CuModuleGetFunction (&priv->main_func,
+          priv->main_module, "GstCudaConverterMain");
+      if (!gst_cuda_result (ret)) {
+        GST_ERROR_OBJECT (self, "Could not get main function");
+        gst_cuda_context_pop (nullptr);
+        return FALSE;
+      }
+    }
+  }
+
+  /* Allocates intermediate memory for texture */
+  if (!unpack_name.empty ()) {
+    program = nullptr;
+    const std::string unpack_module_name = "GstCudaConverterUnpack";
+    const std::string unpack_lib_key =
+        unpack_module_name + "_device_" + std::to_string (cuda_device);
+    if (!use_library ||
+        !gst_cuda_converter_lookup_cached_library_func (self, unpack_lib_key,
+            unpack_name.c_str (), &priv->unpack_func)) {
+      auto precompiled = g_precompiled_ptx_table.find (unpack_module_name);
+      if (precompiled != g_precompiled_ptx_table.end ()) {
+        program = precompiled->second;
+
+        GST_DEBUG_OBJECT (self, "Precompiled PTX available");
+        if (use_library) {
+          if (!gst_cuda_converter_load_library_func (self, unpack_lib_key,
+                  program, unpack_name.c_str (), &priv->unpack_func)) {
+            GST_WARNING_OBJECT (self,
+                "Could not load library from precompiled PTX");
+            priv->unpack_func = nullptr;
+            program = nullptr;
+          }
+        } else {
+          ret = CuModuleLoadData (&priv->unpack_module, program);
+          if (ret != CUDA_SUCCESS) {
+            GST_WARNING_OBJECT (self,
+                "Could not load module from precompiled PTX");
+            priv->unpack_module = nullptr;
+            program = nullptr;
+          }
+        }
+      }
+
+      if (!program) {
+        std::string cubin_kernel_name =
+            unpack_module_name + "_device_" + std::to_string (cuda_device);
+
+        {
+          std::lock_guard < std::mutex > lk (g_kernel_table_lock);
+          auto cubin = g_cubin_table.find (cubin_kernel_name);
+          if (cubin == g_cubin_table.end ()) {
+            GST_DEBUG_OBJECT (self, "Building CUBIN");
+            program = gst_cuda_nvrtc_compile_cubin (GstCudaConverterUnpack_str,
+                cuda_device);
+            if (program)
+              g_cubin_table[cubin_kernel_name] = program;
+          } else {
+            GST_DEBUG_OBJECT (self, "Found cached CUBIN");
+            program = cubin->second;
+          }
+        }
+
+        if (program) {
+          GST_DEBUG_OBJECT (self, "Loading CUBIN module");
+          if (use_library) {
+            if (!gst_cuda_converter_load_library_func (self, unpack_lib_key,
+                    program, unpack_name.c_str (), &priv->unpack_func)) {
+              GST_WARNING_OBJECT (self, "Could not load library from CUBIN");
+              program = nullptr;
+              priv->unpack_func = nullptr;
+            }
+          } else {
+            ret = CuModuleLoadData (&priv->unpack_module, program);
+            if (ret != CUDA_SUCCESS) {
+              GST_WARNING_OBJECT (self, "Could not load module from CUBIN");
+              program = nullptr;
+              priv->unpack_module = nullptr;
+            }
+          }
+        }
+
+        if (!program) {
+          std::lock_guard < std::mutex > lk (g_kernel_table_lock);
+          auto ptx = g_ptx_table.find (unpack_module_name);
+          if (ptx == g_ptx_table.end ()) {
+            GST_DEBUG_OBJECT (self, "Building PTX");
+            program = gst_cuda_nvrtc_compile (GstCudaConverterUnpack_str);
+            if (program)
+              g_ptx_table[unpack_module_name] = program;
+          } else {
+            GST_DEBUG_OBJECT (self, "Found cached PTX");
+            program = ptx->second;
+          }
+        }
+
+        if (program && !priv->unpack_module && !priv->unpack_func) {
+          GST_DEBUG_OBJECT (self, "PTX CUBIN module");
+          if (use_library) {
+            if (!gst_cuda_converter_load_library_func (self, unpack_lib_key,
+                    program, unpack_name.c_str (), &priv->unpack_func)) {
+              GST_ERROR_OBJECT (self, "Could not load library from PTX");
+              program = nullptr;
+              priv->unpack_func = nullptr;
+            }
+          } else {
+            ret = CuModuleLoadData (&priv->unpack_module, program);
+            if (ret != CUDA_SUCCESS) {
+              GST_ERROR_OBJECT (self, "Could not load module from PTX");
+              program = nullptr;
+              priv->unpack_module = nullptr;
+            }
+          }
+        }
+      }
+
+      if (!priv->unpack_func) {
+        if (!priv->unpack_module) {
+          GST_ERROR_OBJECT (self, "Couldn't load unpack module");
+          gst_cuda_context_pop (nullptr);
+          return FALSE;
+        }
+
+        ret = CuModuleGetFunction (&priv->unpack_func,
+            priv->unpack_module, unpack_name.c_str ());
+        if (!gst_cuda_result (ret)) {
+          GST_ERROR_OBJECT (self, "Could not get unpack function");
+          gst_cuda_context_pop (nullptr);
+          return FALSE;
+        }
+      }
     }
   }
 
