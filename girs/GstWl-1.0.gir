@@ -1,0 +1,544 @@
+<!-- This file was automatically generated from C sources - DO NOT EDIT!
+To affect the contents of this file, edit the original C definitions,
+and/or use gtk-doc annotations.  -->
+<repository xmlns="http://www.gtk.org/introspection/core/1.0" xmlns:c="http://www.gtk.org/introspection/c/1.0" xmlns:doc="http://www.gtk.org/introspection/doc/1.0" xmlns:glib="http://www.gtk.org/introspection/glib/1.0" version="1.2">
+  <include name="Gst" version="1.0"/>
+  <include name="GstVideo" version="1.0"/>
+  <package name="gstreamer-wayland-1.0"/>
+  <doc:format name="unknown"/>
+  <namespace name="GstWl" version="1.0" shared-library="libgstwayland-1.0.so.0" c:identifier-prefixes="Gst" c:symbol-prefixes="gst">
+    <constant name="WL_DISPLAY_HANDLE_CONTEXT_TYPE" value="GstWaylandDisplayHandleContextType" c:type="GST_WL_DISPLAY_HANDLE_CONTEXT_TYPE" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.h">The type of #GstContext used to pass the wl_display pointer
+from the application to the sink</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.h"/>
+      <type name="utf8" c:type="gchar*"/>
+    </constant>
+    <constant name="WL_DISPLAY_HANDLE_LEGACY_CONTEXT_TYPE" value="GstWlDisplayHandleContextType" c:type="GST_WL_DISPLAY_HANDLE_LEGACY_CONTEXT_TYPE" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.h">Legacy type name of the Wayland display handle #GstContext, used
+for implementing backward compatibility</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.h"/>
+      <type name="utf8" c:type="gchar*"/>
+    </constant>
+    <constant name="WL_VIDEO_FORMATS" value="{ BGR10A2_LE, RGB10A2_LE, AYUV, RGBA, ARGB, BGRA, ABGR, BGR10x2_LE, RGB10x2_LE, P010_10LE, NV12_10LE40, Y444, v308, RGBx, xRGB, BGRx, xBGR, RGB, BGR, Y42B, NV16, NV61, YUY2, YVYU, UYVY, I420, YV12, NV12, NV21, Y41B, YUV9, YVU9, BGR16, RGB16 }" c:type="GST_WL_VIDEO_FORMATS" version="1.24">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlvideoformat.h">A list of supported video formats for use in cap templates.</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlvideoformat.h"/>
+      <type name="utf8" c:type="gchar*"/>
+    </constant>
+    <class name="WlDisplay" c:symbol-prefix="wl_display" c:type="GstWlDisplay" version="1.30" parent="Gst.Object" glib:type-name="GstWlDisplay" glib:get-type="gst_wl_display_get_type" glib:type-struct="WlDisplayClass">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.h">A Wayland display, wrapping a wl_display event loop.</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.h"/>
+      <constructor name="new" c:identifier="gst_wl_display_new" version="1.30" throws="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">Connect to a new Wayland display and wrap it into a new #GstWlDisplay.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.h"/>
+        <return-value transfer-ownership="full" nullable="1">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">A new #GstWlDisplay or %NULL on error</doc>
+          <type name="WlDisplay" c:type="GstWlDisplay*"/>
+        </return-value>
+        <parameters>
+          <parameter name="name" transfer-ownership="none" nullable="1" allow-none="1">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">The name of the Wayland display to connect to, or
+    %NULL for the default display</doc>
+            <type name="utf8" c:type="const gchar*"/>
+          </parameter>
+        </parameters>
+      </constructor>
+      <constructor name="new_existing" c:identifier="gst_wl_display_new_existing" version="1.30" throws="1">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">Wrap an existing wl_display into a new #GstWlDisplay. Two roundtrips
+are performed to discover the global objects; the compositor and
+wl_shm globals are required. The event thread dispatching the display
+events is started.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.h"/>
+        <return-value transfer-ownership="full" nullable="1">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">A new #GstWlDisplay or %NULL on error</doc>
+          <type name="WlDisplay" c:type="GstWlDisplay*"/>
+        </return-value>
+        <parameters>
+          <parameter name="display" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">a wl_display to wrap, must outlive the
+    returned #GstWlDisplay unless @take_ownership is %TRUE</doc>
+            <type name="gpointer" c:type="wl_display*"/>
+          </parameter>
+          <parameter name="take_ownership" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">%TRUE to take ownership of @display and destroy it
+    when the #GstWlDisplay is finalized</doc>
+            <type name="gboolean" c:type="gboolean"/>
+          </parameter>
+        </parameters>
+      </constructor>
+      <function name="handle_context_get_handle" c:identifier="gst_wl_display_handle_context_get_handle" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.c">Get the Wayland display handle stored in a Wayland display handle
+#GstContext. For backward compatibility, contexts using the legacy
+"handle" field name are also supported.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.h"/>
+        <return-value transfer-ownership="none" nullable="1">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.c">The #wl_display carried by
+    @context, or %NULL if the context does not carry one</doc>
+          <type name="gpointer" c:type="wl_display*"/>
+        </return-value>
+        <parameters>
+          <parameter name="context" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.c">A #GstContext</doc>
+            <type name="Gst.Context" c:type="GstContext*"/>
+          </parameter>
+        </parameters>
+      </function>
+      <function name="handle_context_new" c:identifier="gst_wl_display_handle_context_new" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.c">Create a new #GstContext holding the native Wayland display handle.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.h"/>
+        <return-value transfer-ownership="full">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.c">A new #GstContext carrying @display</doc>
+          <type name="Gst.Context" c:type="GstContext*"/>
+        </return-value>
+        <parameters>
+          <parameter name="display" transfer-ownership="none" nullable="1" allow-none="1">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.c">a wl_display</doc>
+            <type name="gpointer" c:type="wl_display*"/>
+          </parameter>
+        </parameters>
+      </function>
+      <method name="check_format_for_dmabuf" c:identifier="gst_wl_display_check_format_for_dmabuf" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">Check whether the format described by @drm_info is supported as a
+linux-dmabuf format by the compositor.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.h"/>
+        <return-value transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">%TRUE if the format is supported by the compositor, %FALSE otherwise</doc>
+          <type name="gboolean" c:type="gboolean"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">a #GstWlDisplay</doc>
+            <type name="WlDisplay" c:type="GstWlDisplay*"/>
+          </instance-parameter>
+          <parameter name="drm_info" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">a #GstVideoInfoDmaDrm describing the video format</doc>
+            <type name="GstVideo.VideoInfoDmaDrm" c:type="const GstVideoInfoDmaDrm*"/>
+          </parameter>
+        </parameters>
+      </method>
+      <method name="check_format_for_shm" c:identifier="gst_wl_display_check_format_for_shm" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">Check whether the format described by @video_info is supported as a
+wl_shm format by the compositor.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.h"/>
+        <return-value transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">%TRUE if the format is supported by the compositor, %FALSE otherwise</doc>
+          <type name="gboolean" c:type="gboolean"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">a #GstWlDisplay</doc>
+            <type name="WlDisplay" c:type="GstWlDisplay*"/>
+          </instance-parameter>
+          <parameter name="video_info" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">a #GstVideoInfo describing the video format</doc>
+            <type name="GstVideo.VideoInfo" c:type="const GstVideoInfo*"/>
+          </parameter>
+        </parameters>
+      </method>
+      <method name="fill_dmabuf_format_list" c:identifier="gst_wl_display_fill_dmabuf_format_list" version="1.26">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">Append supported DRM formats to a given list, suitable for use with the "drm-format" caps value.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.h"/>
+        <return-value transfer-ownership="none">
+          <type name="none" c:type="void"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">A #GstWlDisplay</doc>
+            <type name="WlDisplay" c:type="GstWlDisplay*"/>
+          </instance-parameter>
+          <parameter name="format_list" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">A #GValue of type #GST_TYPE_LIST</doc>
+            <type name="GObject.Value" c:type="GValue*"/>
+          </parameter>
+        </parameters>
+      </method>
+      <method name="fill_shm_format_list" c:identifier="gst_wl_display_fill_shm_format_list" version="1.26">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">Append supported SHM formats to a given list, suitable for use with the "format" caps value.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.h"/>
+        <return-value transfer-ownership="none">
+          <type name="none" c:type="void"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">A #GstWlDisplay</doc>
+            <type name="WlDisplay" c:type="GstWlDisplay*"/>
+          </instance-parameter>
+          <parameter name="format_list" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">A #GValue of type #GST_TYPE_LIST</doc>
+            <type name="GObject.Value" c:type="GValue*"/>
+          </parameter>
+        </parameters>
+      </method>
+      <method name="has_own_display" c:identifier="gst_wl_display_has_own_display" version="1.30">
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.h"/>
+        <return-value transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">%TRUE if the #GstWlDisplay owns its wl_display and will
+    destroy it on finalization</doc>
+          <type name="gboolean" c:type="gboolean"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">a #GstWlDisplay</doc>
+            <type name="WlDisplay" c:type="GstWlDisplay*"/>
+          </instance-parameter>
+        </parameters>
+      </method>
+      <method name="has_viewporter" c:identifier="gst_wl_display_has_viewporter" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">Checks if the compositor supports the wp_viewporter protocol.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.h"/>
+        <return-value transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">%TRUE if the wp_viewporter protocol is supported</doc>
+          <type name="gboolean" c:type="gboolean"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">a #GstWlDisplay</doc>
+            <type name="WlDisplay" c:type="GstWlDisplay*"/>
+          </instance-parameter>
+        </parameters>
+      </method>
+      <method name="set_navigation" c:identifier="gst_wl_display_set_navigation" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">Sets the #GstNavigation implementation that will receive input events
+from the wl_seat associated with @self. The implementation is
+referenced for the duration of the connection; passing %NULL stops
+delivering input events.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.h"/>
+        <return-value transfer-ownership="none">
+          <type name="none" c:type="void"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">a #GstWlDisplay</doc>
+            <type name="WlDisplay" c:type="GstWlDisplay*"/>
+          </instance-parameter>
+          <parameter name="navigation" transfer-ownership="none" nullable="1" allow-none="1">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.c">a #GstNavigation implementation that will
+receive input events, or %NULL to stop delivering input events</doc>
+            <type name="GstVideo.Navigation" c:type="GstNavigation*"/>
+          </parameter>
+        </parameters>
+      </method>
+      <field name="parent_instance">
+        <type name="Gst.Object" c:type="GstObject"/>
+      </field>
+    </class>
+    <record name="WlDisplayClass" c:type="GstWlDisplayClass" glib:is-gtype-struct-for="WlDisplay">
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwldisplay.h"/>
+      <field name="parent_class">
+        <type name="Gst.ObjectClass" c:type="GstObjectClass"/>
+      </field>
+    </record>
+    <class name="WlVideoBufferPool" c:symbol-prefix="wl_video_buffer_pool" c:type="GstWlVideoBufferPool" version="1.30" parent="GstVideo.VideoBufferPool" glib:type-name="GstWlVideoBufferPool" glib:get-type="gst_wl_video_buffer_pool_get_type" glib:type-struct="WlVideoBufferPoolClass">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlvideobufferpool.h">A #GstVideoBufferPool subclass for Wayland buffer pools.</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlvideobufferpool.h"/>
+      <constructor name="new" c:identifier="gst_wl_video_buffer_pool_new" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlvideobufferpool.c">Create a new #GstBufferPool for use with Wayland windows. The pool is
+a #GstVideoBufferPool subclass that drops the %GST_BUFFER_POOL_OPTION_VIDEO_ALIGNMENT
+option and supports the #GstDRMDumbAllocator.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlvideobufferpool.h"/>
+        <return-value transfer-ownership="full">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlvideobufferpool.c">A new #GstBufferPool</doc>
+          <type name="Gst.BufferPool" c:type="GstBufferPool*"/>
+        </return-value>
+      </constructor>
+    </class>
+    <record name="WlVideoBufferPoolClass" c:type="GstWlVideoBufferPoolClass" glib:is-gtype-struct-for="WlVideoBufferPool">
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlvideobufferpool.h"/>
+      <field name="parent_class">
+        <type name="GstVideo.VideoBufferPoolClass" c:type="GstVideoBufferPoolClass"/>
+      </field>
+    </record>
+    <class name="WlWindow" c:symbol-prefix="wl_window" c:type="GstWlWindow" version="1.30" parent="Gst.Object" glib:type-name="GstWlWindow" glib:get-type="gst_wl_window_get_type" glib:type-struct="WlWindowClass">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h">A Wayland window rendering video.</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+      <constructor name="new_in_surface" c:identifier="gst_wl_window_new_in_surface" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">Create a new #GstWlWindow whose area surface is embedded as a subsurface
+of @parent. Input events on the embedded surface are disabled. @parent is
+committed, and must outlive the returned window.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+        <return-value transfer-ownership="full">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">A new #GstWlWindow</doc>
+          <type name="WlWindow" c:type="GstWlWindow*"/>
+        </return-value>
+        <parameters>
+          <parameter name="display" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">A #GstWlDisplay</doc>
+            <type name="WlDisplay" c:type="GstWlDisplay*"/>
+          </parameter>
+          <parameter name="parent" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">a wl_surface to embed in</doc>
+            <type name="gpointer" c:type="wl_surface*"/>
+          </parameter>
+        </parameters>
+      </constructor>
+      <constructor name="new_toplevel_full" c:identifier="gst_wl_window_new_toplevel_full" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">Create a new top-level #GstWlWindow. The xdg-shell protocol is
+preferred; when it is not available, the zwp_fullscreen_shell_v1
+protocol is used as a fallback. For xdg-shell windows, this function
+waits up to 5 seconds for the compositor configure event.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+        <return-value transfer-ownership="full" nullable="1">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">A new #GstWlWindow, or %NULL on
+    error</doc>
+          <type name="WlWindow" c:type="GstWlWindow*"/>
+        </return-value>
+        <parameters>
+          <parameter name="display" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">A #GstWlDisplay</doc>
+            <type name="WlDisplay" c:type="GstWlDisplay*"/>
+          </parameter>
+          <parameter name="info" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">a #GstVideoInfo describing the video to render</doc>
+            <type name="GstVideo.VideoInfo" c:type="const GstVideoInfo*"/>
+          </parameter>
+          <parameter name="fullscreen" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">%TRUE to create the window fullscreen</doc>
+            <type name="gboolean" c:type="gboolean"/>
+          </parameter>
+          <parameter name="output_name" transfer-ownership="none" nullable="1" allow-none="1">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">The name of the output to fullscreen
+    to, or %NULL to let the compositor decide</doc>
+            <type name="utf8" c:type="const gchar*"/>
+          </parameter>
+        </parameters>
+      </constructor>
+      <method name="ensure_fullscreen_for_output" c:identifier="gst_wl_window_ensure_fullscreen_for_output" version="1.28">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">Ensure the window fullscreen state matches the desired state. If a
+output_name is provided, and this output exists, the window will be set to
+fullscreen on that screen. Otherwise the compositor will decide.
+
+This is only valid for toplevel windows, see gst_wl_window_is_toplevel().</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+        <return-value transfer-ownership="none">
+          <type name="none" c:type="void"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">A #GstWlWindow</doc>
+            <type name="WlWindow" c:type="GstWlWindow*"/>
+          </instance-parameter>
+          <parameter name="fullscreen" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">%TRUE to set fullscreen, %FALSE to unset it</doc>
+            <type name="gboolean" c:type="gboolean"/>
+          </parameter>
+          <parameter name="output_name" transfer-ownership="none" nullable="1" allow-none="1">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">The name of the wl_output to fullscreen to</doc>
+            <type name="utf8" c:type="const gchar*"/>
+          </parameter>
+        </parameters>
+      </method>
+      <method name="flush" c:identifier="gst_wl_window_flush" version="1.28">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">Releases and drops the currently staged buffer associated with the window,
+if one exists. This function is thread-safe and will set the staged buffer
+pointer to NULL after unreferencing it.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+        <return-value transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">%TRUE if flush successful, %FALSE otherwise.</doc>
+          <type name="gboolean" c:type="gboolean"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">a #GstWlWindow</doc>
+            <type name="WlWindow" c:type="GstWlWindow*"/>
+          </instance-parameter>
+        </parameters>
+      </method>
+      <method name="get_subsurface" c:identifier="gst_wl_window_get_subsurface" version="1.30">
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+        <return-value transfer-ownership="none" nullable="1">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">The wl_subsurface of the window
+    area surface, or %NULL for top-level windows</doc>
+          <type name="gpointer" c:type="wl_subsurface*"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">a #GstWlWindow</doc>
+            <type name="WlWindow" c:type="GstWlWindow*"/>
+          </instance-parameter>
+        </parameters>
+      </method>
+      <method name="has_render_rectangle" c:identifier="gst_wl_window_has_render_rectangle" version="1.30">
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+        <return-value transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">%TRUE if a render rectangle with a non-zero size has been set</doc>
+          <type name="gboolean" c:type="gboolean"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">a #GstWlWindow</doc>
+            <type name="WlWindow" c:type="GstWlWindow*"/>
+          </instance-parameter>
+        </parameters>
+      </method>
+      <method name="is_toplevel" c:identifier="gst_wl_window_is_toplevel" version="1.30">
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+        <return-value transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">%TRUE if the window is a top-level window</doc>
+          <type name="gboolean" c:type="gboolean"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">a #GstWlWindow</doc>
+            <type name="WlWindow" c:type="GstWlWindow*"/>
+          </instance-parameter>
+        </parameters>
+      </method>
+      <method name="render" c:identifier="gst_wl_window_render" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">Renders @buffer on the Wayland surface managed by @self. If the buffer
+does not yet have an associated wl_buffer, one is created automatically
+using the source info previously set with gst_wl_window_set_source_info().
+Passing %NULL clears the surface.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+        <return-value transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">a #GstFlowReturn &#8212; %GST_FLOW_OK on success,
+  %GST_BASE_SINK_FLOW_DROPPED if a previously staged frame was dropped
+  (replaced), or %GST_FLOW_ERROR on failure.</doc>
+          <type name="Gst.FlowReturn" c:type="GstFlowReturn"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">a #GstWlWindow</doc>
+            <type name="WlWindow" c:type="GstWlWindow*"/>
+          </instance-parameter>
+          <parameter name="buffer" transfer-ownership="none" nullable="1" allow-none="1">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">the #GstBuffer to render, or %NULL to clear the surface</doc>
+            <type name="Gst.Buffer" c:type="GstBuffer*"/>
+          </parameter>
+        </parameters>
+      </method>
+      <method name="set_force_aspect_ratio" c:identifier="gst_wl_window_set_force_aspect_ratio" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">Set whether the video aspect ratio must be preserved when updating
+the window geometry.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+        <return-value transfer-ownership="none">
+          <type name="none" c:type="void"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">a #GstWlWindow</doc>
+            <type name="WlWindow" c:type="GstWlWindow*"/>
+          </instance-parameter>
+          <parameter name="force_aspect_ratio" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">%TRUE to preserve the video aspect ratio</doc>
+            <type name="gboolean" c:type="gboolean"/>
+          </parameter>
+        </parameters>
+      </method>
+      <method name="set_render_rectangle" c:identifier="gst_wl_window_set_render_rectangle" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">Set the rectangle in which the video is rendered on the window area
+surface, and update the window geometry accordingly.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+        <return-value transfer-ownership="none">
+          <type name="none" c:type="void"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">a #GstWlWindow</doc>
+            <type name="WlWindow" c:type="GstWlWindow*"/>
+          </instance-parameter>
+          <parameter name="x" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">x coordinate of the render rectangle</doc>
+            <type name="gint" c:type="gint"/>
+          </parameter>
+          <parameter name="y" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">y coordinate of the render rectangle</doc>
+            <type name="gint" c:type="gint"/>
+          </parameter>
+          <parameter name="w" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">width of the render rectangle</doc>
+            <type name="gint" c:type="gint"/>
+          </parameter>
+          <parameter name="h" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">height of the render rectangle</doc>
+            <type name="gint" c:type="gint"/>
+          </parameter>
+        </parameters>
+      </method>
+      <method name="set_rotate_method" c:identifier="gst_wl_window_set_rotate_method" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">Set the buffer transformation to apply to the rendered video, and
+update the window geometry accordingly.</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+        <return-value transfer-ownership="none">
+          <type name="none" c:type="void"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">a #GstWlWindow</doc>
+            <type name="WlWindow" c:type="GstWlWindow*"/>
+          </instance-parameter>
+          <parameter name="rotate_method" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">a #GstVideoOrientationMethod</doc>
+            <type name="GstVideo.VideoOrientationMethod" c:type="GstVideoOrientationMethod"/>
+          </parameter>
+        </parameters>
+      </method>
+      <method name="set_source_info" c:identifier="gst_wl_window_set_source_info" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">Configures the source video format on @self so that
+gst_wl_window_render() can import buffers internally. This should be
+called whenever the stream format changes (i.e. from set_caps).</doc>
+        <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+        <return-value transfer-ownership="none">
+          <type name="none" c:type="void"/>
+        </return-value>
+        <parameters>
+          <instance-parameter name="self" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">a #GstWlWindow</doc>
+            <type name="WlWindow" c:type="GstWlWindow*"/>
+          </instance-parameter>
+          <parameter name="drm_info" transfer-ownership="none" nullable="1" allow-none="1">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">DRM format info for DMABuf import</doc>
+            <type name="GstVideo.VideoInfoDmaDrm" c:type="const GstVideoInfoDmaDrm*"/>
+          </parameter>
+          <parameter name="video_info" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">the #GstVideoInfo describing the incoming video</doc>
+            <type name="GstVideo.VideoInfo" c:type="const GstVideoInfo*"/>
+          </parameter>
+          <parameter name="caps" transfer-ownership="none">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">the negotiated #GstCaps</doc>
+            <type name="Gst.Caps" c:type="GstCaps*"/>
+          </parameter>
+          <parameter name="drm_device" transfer-ownership="none" nullable="1" allow-none="1">
+            <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.c">DRM device path for dumb buffer allocation</doc>
+            <type name="utf8" c:type="const gchar*"/>
+          </parameter>
+        </parameters>
+      </method>
+      <field name="parent_instance">
+        <type name="Gst.Object" c:type="GstObject"/>
+      </field>
+      <glib:signal name="closed" when="last" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h">The "closed" signal</doc>
+        <return-value transfer-ownership="none">
+          <type name="none" c:type="void"/>
+        </return-value>
+      </glib:signal>
+      <glib:signal name="map" when="last" version="1.30">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h">The "map" signal</doc>
+        <return-value transfer-ownership="none">
+          <type name="none" c:type="void"/>
+        </return-value>
+      </glib:signal>
+    </class>
+    <record name="WlWindowClass" c:type="GstWlWindowClass" glib:is-gtype-struct-for="WlWindow">
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlwindow.h"/>
+      <field name="parent_class">
+        <type name="Gst.ObjectClass" c:type="GstObjectClass"/>
+      </field>
+    </record>
+    <function name="is_wl_display_handle_need_context_message" c:identifier="gst_is_wl_display_handle_need_context_message" version="1.30">
+      <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.c">Check whether @msg is a #GST_MESSAGE_NEED_CONTEXT message asking
+for a Wayland display handle context.</doc>
+      <source-position filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.h"/>
+      <return-value transfer-ownership="none">
+        <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.c">%TRUE if @msg is a need-context message for the Wayland
+    display handle, %FALSE otherwise</doc>
+        <type name="gboolean" c:type="gboolean"/>
+      </return-value>
+      <parameters>
+        <parameter name="msg" transfer-ownership="none">
+          <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/wayland/gstwlcontext.c">A #GstMessage</doc>
+          <type name="Gst.Message" c:type="GstMessage*"/>
+        </parameter>
+      </parameters>
+    </function>
+  </namespace>
+</repository>
