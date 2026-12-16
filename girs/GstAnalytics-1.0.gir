@@ -4754,6 +4754,9 @@ to a float32 variant when the tensor's data type calls for one.</doc>
     </function>
     <function name="buffer_add_analytics_relation_meta" c:identifier="gst_buffer_add_analytics_relation_meta" version="1.24">
       <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/analytics/gstanalyticsmeta.c">Attach a analysis-results-meta-relation  meta (#GstAnalyticsRelationMeta)to @buffer.
+If a #GstAnalyticsRelationMeta is already attached to the buffer, a pointer to it
+will be returned instead. At most one #GstAnalyticsRelationMeta can exist on
+a buffer at any given time.
 
 A #GstAnalyticsRelationMeta is a metadata describing relation between other
 analysis meta. It's more efficient to use #gst_buffer_add_analytics_relation_meta_full
@@ -4772,6 +4775,9 @@ and providing the maximum number of analysis meta that will attached to a buffer
     </function>
     <function name="buffer_add_analytics_relation_meta_full" c:identifier="gst_buffer_add_analytics_relation_meta_full" version="1.24">
       <doc xml:space="preserve" filename="../subprojects/gst-plugins-bad/gst-libs/gst/analytics/gstanalyticsmeta.c">Attache a analysis-results relation-meta (#GstAnalyticsRelationMeta) to @buffer.
+If a #GstAnalyticsRelationMeta is already attached to the buffer, a pointer to it
+will be returned instead. At most one #GstAnalyticsRelationMeta can exist on
+a buffer at any given time.
 
 A #GstAnalyticsRelationMeta is a metadata describing relation between other
 analysis meta.</doc>

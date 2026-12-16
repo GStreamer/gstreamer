@@ -969,6 +969,9 @@ gst_analytics_relation_meta_exist (const GstAnalyticsRelationMeta * rmeta,
  * @buffer: (transfer none): a #GstBuffer
  *
  * Attach a analysis-results-meta-relation  meta (#GstAnalyticsRelationMeta)to @buffer.
+ * If a #GstAnalyticsRelationMeta is already attached to the buffer, a pointer to it
+ * will be returned instead. At most one #GstAnalyticsRelationMeta can exist on
+ * a buffer at any given time.
  *
  * A #GstAnalyticsRelationMeta is a metadata describing relation between other
  * analysis meta. It's more efficient to use #gst_buffer_add_analytics_relation_meta_full
@@ -990,6 +993,9 @@ gst_buffer_add_analytics_relation_meta (GstBuffer * buffer)
  * @init_params: Initialization parameters
  *
  * Attache a analysis-results relation-meta (#GstAnalyticsRelationMeta) to @buffer.
+ * If a #GstAnalyticsRelationMeta is already attached to the buffer, a pointer to it
+ * will be returned instead. At most one #GstAnalyticsRelationMeta can exist on
+ * a buffer at any given time.
  *
  * A #GstAnalyticsRelationMeta is a metadata describing relation between other
  * analysis meta.
