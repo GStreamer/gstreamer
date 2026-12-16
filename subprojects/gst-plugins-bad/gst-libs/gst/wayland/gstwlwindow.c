@@ -386,7 +386,7 @@ gst_wl_window_new_internal (GstWlDisplay * display)
  * gst_wl_window_ensure_fullscreen_for_output:
  * @self: A #GstWlWindow
  * @fullscreen: %TRUE to set fullscreen, %FALSE to unset it
- * @output_nane: (nullable): The name of the wl_output to fullscreen to
+ * @output_name: (nullable): The name of the wl_output to fullscreen to
  *
  * Ensure the window fullscreen state matches the desired state. If a
  * output_name is provided, and this output exists, the window will be set to
@@ -1561,7 +1561,7 @@ output_transform_from_orientation_method (GstVideoOrientationMethod method)
 /**
  * gst_wl_window_set_rotate_method:
  * @self: a #GstWlWindow
- * @method: a #GstVideoOrientationMethod
+ * @rotate_method: a #GstVideoOrientationMethod
  *
  * Set the buffer transformation to apply to the rendered video, and
  * update the window geometry accordingly.
@@ -1570,11 +1570,12 @@ output_transform_from_orientation_method (GstVideoOrientationMethod method)
  */
 void
 gst_wl_window_set_rotate_method (GstWlWindow * self,
-    GstVideoOrientationMethod method)
+    GstVideoOrientationMethod rotate_method)
 {
   GstWlWindowPrivate *priv = gst_wl_window_get_instance_private (self);
 
-  priv->buffer_transform = output_transform_from_orientation_method (method);
+  priv->buffer_transform =
+      output_transform_from_orientation_method (rotate_method);
 
   gst_wl_window_update_geometry (self);
 }
