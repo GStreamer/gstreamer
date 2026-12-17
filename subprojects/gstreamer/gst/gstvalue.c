@@ -5053,62 +5053,37 @@ gst_value_is_subset_list (const GValue * value1, const GValue * value2)
 static gboolean
 gst_value_is_subset_array_array (const GValue * val_sub, const GValue * val_sup)
 {
-  /* Check if each element of the subset is within the subset while
-   * respecting order. Not all element of superset has to be present in
-   * subset. If at least one element in val_sub is a subset of the corresponding
-   * element in val_sup, and other elements of val_sub are equal to
-   * corresponding elements of val_sup then val_sub is still a subset of val_sup
-   */
-
+  /* Check if both arrays have the same length and each element of val_sub is
+   * equal to or a subset of the corresponding element in val_sup. */
   GstValueList *superset = VALUE_LIST_ARRAY (val_sup);
   GstValueList *subset = VALUE_LIST_ARRAY (val_sub);
-  gint it1, it2, len1, len2;
-  gboolean is_subset, is_equal = FALSE;
+  guint idx;
   gsize subset_count = 0;
-  gsize equal_count = 0;
 
-  len2 = superset->len;
-  len1 = subset->len;
-  is_subset = len1 <= len2;
-
-  for (it1 = 0, it2 = 0; (is_subset || is_equal) && it1 < len1; it1++, it2++) {
-    const GValue *child1 = &subset->fields[it1];
-    const GValue *child2 = &superset->fields[it2];
-
-    is_equal = gst_value_compare (child1, child2) == GST_VALUE_EQUAL;
-    if (is_equal)
-      equal_count++;
-    else if ((is_subset = gst_value_is_subset (child1, child2)))
-      subset_count++;
-    else if (subset_count == 0 && equal_count == 0) {
-      /* try to find an element in superset that is a superset of subset[it1] */
-      for (it2 = it2 + 1; it2 < len2 && it2 + len1 <= len2; it2++) {
-        child2 = &superset->fields[it2];
-        if (gst_value_compare (child1, child2) == GST_VALUE_EQUAL) {
-          is_equal = TRUE;
-          equal_count++;
-          break;
-        } else if ((is_subset = gst_value_is_subset (child1, child2))) {
-          subset_count++;
-          break;
-        }
-      }
-    }
-  }
-
-  if (is_equal || is_subset) {
-    if (gst_value_is_fixed (val_sup) && gst_value_is_fixed (val_sub)) {
-      /* With two fixed array we don't allow both array to be equal for
-       * consistency with other is_subset operation on other fixed values */
-      return subset_count > 0;
-    } else {
-
-      /* For un-fixed value we consider equal value to be a subset */
-      return TRUE;
-    }
-  } else {
+  if (subset->len != superset->len)
     return FALSE;
+
+  for (idx = 0; idx < subset->len; idx++) {
+    const GValue *child1 = &subset->fields[idx];
+    const GValue *child2 = &superset->fields[idx];
+
+    if (gst_value_compare (child1, child2) == GST_VALUE_EQUAL)
+      continue;
+
+    if (!gst_value_is_subset (child1, child2))
+      return FALSE;
+
+    subset_count++;
   }
+
+  if (gst_value_is_fixed (val_sup) && gst_value_is_fixed (val_sub)) {
+    /* With two fixed arrays we don't allow both arrays to be equal for
+     * consistency with other is_subset operations on other fixed values */
+    return subset_count > 0;
+  }
+
+  /* For un-fixed values we consider equal values to be a subset */
+  return TRUE;
 }
 
 
