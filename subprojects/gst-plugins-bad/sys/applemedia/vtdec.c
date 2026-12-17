@@ -437,7 +437,8 @@ static gboolean compute_hevc_reorder_queue_size (GstVtdec * vtdec,
 static gboolean gst_vtdec_hevc_codec_data_has_alpha (GstVtdec * vtdec,
     GstBuffer * codec_data);
 static gboolean gst_vtdec_compute_reorder_queue_size (GstVtdec * vtdec,
-    CMVideoCodecType cm_format, GstBuffer * codec_data);
+    CMVideoCodecType cm_format, GstBuffer * codec_data,
+    int *reorder_queue_size);
 static gboolean gst_vtdec_check_vp9_support (GstVtdec * vtdec);
 static gboolean gst_vtdec_build_vp9_vpcc_from_caps (GstVtdec * vtdec,
     GstCaps * caps);
@@ -1290,6 +1291,8 @@ static gboolean
 gst_vtdec_set_format (GstVideoDecoder * decoder, GstVideoCodecState * state)
 {
   gboolean negotiate_now = TRUE;
+  gboolean ret;
+  int reorder_queue_size = 0;
   GstStructure *structure;
   CMVideoCodecType cm_format = VTDEC_CM_FORMAT_NONE;
   CMFormatDescriptionRef format_description = NULL;
@@ -1383,13 +1386,10 @@ gst_vtdec_set_format (GstVideoDecoder * decoder, GstVideoCodecState * state)
 
   if (negotiate_now &&
       !gst_vtdec_compute_reorder_queue_size (vtdec, cm_format,
-          state->codec_data)) {
+          state->codec_data, &reorder_queue_size)) {
     GST_INFO_OBJECT (vtdec, "Failed to compute reorder queue size");
     return FALSE;
   }
-
-  if (negotiate_now)
-    gst_vtdec_set_latency (vtdec);
 
   if (state->codec_data) {
     format_description = create_format_description_from_codec_data (vtdec,
@@ -1408,7 +1408,17 @@ gst_vtdec_set_format (GstVideoDecoder * decoder, GstVideoCodecState * state)
 
   g_atomic_int_set (&vtdec->require_reset, FALSE);
 
-  return negotiate_now ? gst_vtdec_negotiate (decoder) : TRUE;
+  if (!negotiate_now)
+    return TRUE;
+
+  ret = gst_vtdec_negotiate (decoder);
+
+  g_mutex_lock (&vtdec->queue_mutex);
+  vtdec->reorder_queue_size = reorder_queue_size;
+  g_mutex_unlock (&vtdec->queue_mutex);
+  gst_vtdec_set_latency (vtdec);
+
+  return ret;
 }
 
 static gboolean
@@ -1566,6 +1576,9 @@ gst_vtdec_handle_frame (GstVideoDecoder * decoder, GstVideoCodecFrame * frame)
   /* Check if we need to extract AV1 sequence header for delayed initialization */
   if (vtdec->av1_needs_sequence_header && vtdec->session == NULL) {
     if (gst_vtdec_handle_av1_sequence_header (vtdec, frame)) {
+      int reorder_queue_size = 0;
+      gboolean negotiated;
+
       GST_INFO_OBJECT (vtdec,
           "Successfully initialized AV1 decoder with sequence header");
       vtdec->av1_needs_sequence_header = FALSE;
@@ -1585,19 +1598,24 @@ gst_vtdec_handle_frame (GstVideoDecoder * decoder, GstVideoCodecFrame * frame)
         goto drop;
       }
 
-      /* Compute reorder queue size and set latency for AV1 */
+      /* Compute reorder queue size for AV1 */
       if (!gst_vtdec_compute_reorder_queue_size (vtdec, vtdec->cm_format,
-              vtdec->input_state->codec_data)) {
+              vtdec->input_state->codec_data, &reorder_queue_size)) {
         GST_ERROR_OBJECT (vtdec,
             "Failed to compute reorder queue size for AV1");
         ret = GST_FLOW_NOT_NEGOTIATED;
         goto drop;
       }
 
+      /* Now negotiate with the complete format description */
+      negotiated = gst_vtdec_negotiate (decoder);
+
+      g_mutex_lock (&vtdec->queue_mutex);
+      vtdec->reorder_queue_size = reorder_queue_size;
+      g_mutex_unlock (&vtdec->queue_mutex);
       gst_vtdec_set_latency (vtdec);
 
-      /* Now negotiate with the complete format description */
-      if (!gst_vtdec_negotiate (decoder)) {
+      if (!negotiated) {
         GST_ERROR_OBJECT (vtdec,
             "Failed to negotiate after AV1 sequence header");
         ret = GST_FLOW_NOT_NEGOTIATED;
@@ -2319,27 +2337,27 @@ get_dpb_max_mb_s_from_level (GstVtdec * vtdec, int level)
 
 static gboolean
 gst_vtdec_compute_reorder_queue_size (GstVtdec * vtdec,
-    CMVideoCodecType cm_format, GstBuffer * codec_data)
+    CMVideoCodecType cm_format, GstBuffer * codec_data, int *reorder_queue_size)
 {
   if (cm_format == kCMVideoCodecType_H264) {
     if (!compute_h264_reorder_queue_size (vtdec, codec_data,
-            &vtdec->reorder_queue_size)) {
+            reorder_queue_size)) {
       return FALSE;
     }
   } else if (cm_format == kCMVideoCodecType_HEVC
       || cm_format == kCMVideoCodecType_HEVCWithAlpha) {
     if (!compute_hevc_reorder_queue_size (vtdec, codec_data,
-            &vtdec->reorder_queue_size)) {
+            reorder_queue_size)) {
       return FALSE;
     }
   } else if (cm_format == kCMVideoCodecType_AV1) {
-    vtdec->reorder_queue_size = GST_AV1_NUM_REF_FRAMES;
+    *reorder_queue_size = GST_AV1_NUM_REF_FRAMES;
   } else {
-    vtdec->reorder_queue_size = 0;
+    *reorder_queue_size = 0;
   }
 
   GST_DEBUG_OBJECT (vtdec, "Calculated reorder queue size: %d",
-      vtdec->reorder_queue_size);
+      *reorder_queue_size);
   return TRUE;
 }
 
