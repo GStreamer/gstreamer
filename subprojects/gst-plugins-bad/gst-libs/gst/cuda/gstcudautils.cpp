@@ -1108,7 +1108,17 @@ gst_cuda_buffer_copy_internal (GstBuffer * dst_buf,
     }
   }
 
-  gst_cuda_result (CuStreamSynchronize (stream));
+  if (!gst_cuda_result (CuStreamSynchronize (stream)) &&
+      dst_type == GST_CUDA_BUFFER_COPY_NVMM) {
+    ret = FALSE;
+  }
+
+#ifdef HAVE_CUDA_NVMM
+  if (ret && dst_type == GST_CUDA_BUFFER_COPY_NVMM) {
+    NvBufSurface *surface = (NvBufSurface *) dst_map.data;
+    surface->numFilled = 1;
+  }
+#endif
 
 out:
 #ifdef HAVE_CUDA_NVMM_JETSON
@@ -1435,7 +1445,18 @@ gl_copy_thread_func (GstGLContext * gl_context, GLCopyData * data)
   data->ret = TRUE;
 
 out:
-  gst_cuda_result (CuStreamSynchronize (stream));
+  if (!gst_cuda_result (CuStreamSynchronize (stream)) && data->pbo_to_cuda &&
+      data->copy_type == GST_CUDA_BUFFER_COPY_NVMM) {
+    data->ret = FALSE;
+  }
+
+#ifdef HAVE_CUDA_NVMM
+  if (data->ret && data->pbo_to_cuda &&
+      data->copy_type == GST_CUDA_BUFFER_COPY_NVMM) {
+    NvBufSurface *surface = (NvBufSurface *) cuda_map_info.data;
+    surface->numFilled = 1;
+  }
+#endif
 
 #ifdef HAVE_CUDA_NVMM_JETSON
   gst_cuda_graphics_resource_unregister (nvSurfaceArrayResource);
