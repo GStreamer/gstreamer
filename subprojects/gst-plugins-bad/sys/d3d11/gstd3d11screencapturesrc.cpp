@@ -1405,6 +1405,8 @@ again:
 
 out:
   gst_clear_object (&clock);
+  if (ret != GST_FLOW_OK)
+    gst_clear_buffer (&buffer);
   *buf = buffer;
 
   return ret;
