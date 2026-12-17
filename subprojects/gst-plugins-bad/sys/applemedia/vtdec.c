@@ -2294,7 +2294,7 @@ gst_vtdec_drain_decoder (GstVideoDecoder * decoder, gboolean flush)
 }
 
 static int
-get_dpb_max_mb_s_from_level (GstVtdec * vtdec, int level)
+get_dpb_max_mb_s_from_level (int level)
 {
   switch (level) {
     case 10:
@@ -2330,7 +2330,6 @@ get_dpb_max_mb_s_from_level (GstVtdec * vtdec, int level)
     case 62:
       return 696320;
     default:
-      GST_ERROR_OBJECT (vtdec, "unknown level %d", level);
       return -1;
   }
 }
@@ -2365,12 +2364,19 @@ static gboolean
 parse_h264_decoder_config_record (GstVtdec * vtdec, GstBuffer * codec_data,
     GstH264DecoderConfigRecord ** config)
 {
-  GstH264NalParser *parser = gst_h264_nal_parser_new ();
+  GstH264NalParser *parser;
   GstMapInfo map;
   gboolean ret = TRUE;
 
-  gst_buffer_map (codec_data, &map, GST_MAP_READ);
+  if (!codec_data || !gst_buffer_map (codec_data, &map, GST_MAP_READ))
+    return FALSE;
 
+  if (map.size == 0) {
+    gst_buffer_unmap (codec_data, &map);
+    return FALSE;
+  }
+
+  parser = gst_h264_nal_parser_new ();
   if (gst_h264_parser_parse_decoder_config_record (parser, map.data, map.size,
           config) != GST_H264_PARSER_OK) {
     GST_WARNING_OBJECT (vtdec, "Failed to parse codec-data");
@@ -2388,6 +2394,7 @@ get_h264_reorder_queue_size_from_sps (GstVtdec * vtdec, GstH264NalUnit * nalu,
 {
   GstH264ParserResult result;
   GstH264SPS sps;
+  gboolean has_bitstream_restriction;
   gint width_mb, height_mb;
   gint max_dpb_frames, max_dpb_size, max_dpb_mbs;
 
@@ -2397,23 +2404,24 @@ get_h264_reorder_queue_size_from_sps (GstVtdec * vtdec, GstH264NalUnit * nalu,
     return FALSE;
   }
 
-  max_dpb_mbs = get_dpb_max_mb_s_from_level (vtdec, sps.level_idc);
+  max_dpb_mbs = get_dpb_max_mb_s_from_level (sps.level_idc);
   if (max_dpb_mbs == -1) {
-    GST_ELEMENT_ERROR (vtdec, STREAM, DECODE, (NULL),
-        ("invalid level found in SPS, could not compute max_dpb_mbs"));
-    gst_h264_sps_clear (&sps);
-    return FALSE;
+    GST_WARNING_OBJECT (vtdec,
+        "Unknown level %d in SPS, falling back to max queue size",
+        sps.level_idc);
+    max_dpb_frames = GST_VTDEC_REORDER_QUEUE_MAX_SIZE;
+  } else {
+    /* This formula is specified in sections A.3.1.h and A.3.2.f of the 2009
+     * edition of the standard */
+    width_mb = sps.width / 16;
+    height_mb = sps.height / 16;
+    max_dpb_frames = MIN (max_dpb_mbs / (width_mb * height_mb),
+        GST_VTDEC_REORDER_QUEUE_MAX_SIZE);
   }
 
-  /* This formula is specified in sections A.3.1.h and A.3.2.f of the 2009
-   * edition of the standard */
-  width_mb = sps.width / 16;
-  height_mb = sps.height / 16;
-  max_dpb_frames = MIN (max_dpb_mbs / (width_mb * height_mb),
-      GST_VTDEC_REORDER_QUEUE_MAX_SIZE);
-
-  if (sps.vui_parameters_present_flag
-      && sps.vui_parameters.bitstream_restriction_flag)
+  has_bitstream_restriction = sps.vui_parameters_present_flag
+      && sps.vui_parameters.bitstream_restriction_flag;
+  if (has_bitstream_restriction)
     max_dpb_frames = MAX (1, sps.vui_parameters.max_dec_frame_buffering);
 
   /* Some non-conforming H264 streams may request a number of frames
@@ -2428,6 +2436,32 @@ get_h264_reorder_queue_size_from_sps (GstVtdec * vtdec, GstH264NalUnit * nalu,
   }
 
   *reorder_queue_size = max_dpb_size;
+  if (sps.pic_order_cnt_type == 2) {
+    *reorder_queue_size = 0;
+  } else if (has_bitstream_restriction) {
+    if (sps.vui_parameters.num_reorder_frames > (guint) max_dpb_size) {
+      GST_WARNING_OBJECT (vtdec,
+          "num_reorder_frames (%u) is larger than DPB size (%d), clamping",
+          sps.vui_parameters.num_reorder_frames, max_dpb_size);
+      *reorder_queue_size = max_dpb_size;
+    } else {
+      *reorder_queue_size = sps.vui_parameters.num_reorder_frames;
+    }
+  } else if (sps.constraint_set3_flag) {
+    /* H.264 E.2.1: intra-only profiles imply num_reorder_frames == 0 */
+    switch (sps.profile_idc) {
+      case 44:
+      case 86:
+      case 100:
+      case 110:
+      case 122:
+      case 244:
+        *reorder_queue_size = 0;
+        break;
+      default:
+        break;
+    }
+  }
 
   gst_h264_sps_clear (&sps);
   return TRUE;
