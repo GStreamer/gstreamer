@@ -2479,30 +2479,108 @@ out:
 }
 
 static gboolean
+parse_h265_decoder_config_record (GstVtdec * vtdec, GstH265Parser * parser,
+    GstBuffer * codec_data, GstH265DecoderConfigRecord ** config)
+{
+  GstMapInfo map;
+  gboolean ret = TRUE;
+
+  if (!codec_data || !gst_buffer_map (codec_data, &map, GST_MAP_READ))
+    return FALSE;
+
+  if (map.size == 0) {
+    gst_buffer_unmap (codec_data, &map);
+    return FALSE;
+  }
+
+  if (gst_h265_parser_parse_decoder_config_record (parser, map.data, map.size,
+          config) != GST_H265_PARSER_OK) {
+    GST_WARNING_OBJECT (vtdec, "Failed to parse HEVC codec-data");
+    ret = FALSE;
+  }
+
+  gst_buffer_unmap (codec_data, &map);
+  return ret;
+}
+
+static gboolean
 compute_hevc_reorder_queue_size (GstVtdec * vtdec,
     GstBuffer * codec_data, int *length)
 {
-  /* This value should be level dependent (table A.8)
-   * but let's assume the maximum possible one for simplicity. */
-  const gint max_luma_ps = 35651584;
-  const gint max_dpb_pic_buf = 6;
-  gint max_reorder_queue_size, pic_size_samples_y;
+  int reorder_queue_size = 0;
+  GstH265DecoderConfigRecord *config = NULL;
+  GstH265Parser *parser;
+  gboolean found = FALSE;
+  guint i, j;
 
-  if (vtdec->video_info.width == 0 || vtdec->video_info.height == 0)
-    return FALSE;
+  *length = 0;
 
-  /* A.4.2 */
-  pic_size_samples_y = vtdec->video_info.width * vtdec->video_info.height;
-  if (pic_size_samples_y <= (max_luma_ps >> 2))
-    max_reorder_queue_size = max_dpb_pic_buf * 4;
-  else if (pic_size_samples_y <= (max_luma_ps >> 1))
-    max_reorder_queue_size = max_dpb_pic_buf * 2;
-  else if (pic_size_samples_y <= ((3 * max_luma_ps) >> 2))
-    max_reorder_queue_size = (max_dpb_pic_buf * 4) / 3;
-  else
-    max_reorder_queue_size = max_dpb_pic_buf;
+  parser = gst_h265_parser_new ();
+  if (parse_h265_decoder_config_record (vtdec, parser, codec_data, &config)) {
+    for (i = 0; i < config->nalu_array->len; i++) {
+      GstH265DecoderConfigRecordNalUnitArray *array =
+          &g_array_index (config->nalu_array,
+          GstH265DecoderConfigRecordNalUnitArray, i);
 
-  *length = MIN (max_reorder_queue_size, GST_VTDEC_REORDER_QUEUE_MAX_SIZE);
+      if (array->nal_unit_type != GST_H265_NAL_SPS)
+        continue;
+
+      for (j = 0; j < array->nalu->len; j++) {
+        GstH265ParserResult result;
+        GstH265NalUnit *nalu;
+        GstH265SPS sps;
+
+        nalu = &g_array_index (array->nalu, GstH265NalUnit, j);
+        if (nalu->layer_id != 0)
+          continue;
+
+        result = gst_h265_parser_parse_sps (parser, nalu, &sps, TRUE);
+        if (result != GST_H265_PARSER_OK) {
+          /* Retry without VUI in case VUI parameters are malformed */
+          result = gst_h265_parser_parse_sps (parser, nalu, &sps, FALSE);
+        }
+        if (result != GST_H265_PARSER_OK) {
+          GST_WARNING_OBJECT (vtdec, "Failed to parse HEVC SPS, result %d",
+              result);
+          continue;
+        }
+
+        found = TRUE;
+        reorder_queue_size = MAX (reorder_queue_size,
+            sps.max_num_reorder_pics[sps.max_sub_layers_minus1]);
+      }
+    }
+
+    gst_h265_decoder_config_record_free (config);
+  }
+  gst_h265_parser_free (parser);
+
+  if (!found) {
+    /* This value should be level dependent (table A.8)
+     * but let's assume the maximum possible one for simplicity. */
+    const int max_luma_ps = 35651584;
+    const int max_dpb_pic_buf = 6;
+    int pic_size_samples_y;
+
+    GST_DEBUG_OBJECT (vtdec,
+        "No usable HEVC SPS in codec_data, using fallback table");
+
+    if (vtdec->video_info.width == 0 || vtdec->video_info.height == 0)
+      return FALSE;
+
+    /* A.4.2 */
+    pic_size_samples_y = vtdec->video_info.width * vtdec->video_info.height;
+    if (pic_size_samples_y <= (max_luma_ps >> 2))
+      reorder_queue_size = max_dpb_pic_buf * 4;
+    else if (pic_size_samples_y <= (max_luma_ps >> 1))
+      reorder_queue_size = max_dpb_pic_buf * 2;
+    else if (pic_size_samples_y <= ((3 * max_luma_ps) >> 2))
+      reorder_queue_size = (max_dpb_pic_buf * 4) / 3;
+    else
+      reorder_queue_size = max_dpb_pic_buf;
+  }
+
+  *length = MIN (reorder_queue_size, GST_VTDEC_REORDER_QUEUE_MAX_SIZE);
   return TRUE;
 }
 
