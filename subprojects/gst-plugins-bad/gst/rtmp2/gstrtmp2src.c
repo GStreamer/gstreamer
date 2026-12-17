@@ -26,7 +26,7 @@
  * <refsect2>
  * <title>Example launch line</title>
  * |[
- * gst-launch -v rtmp2src location=rtmp://somehost/someurl ! decodebin ! fakesink
+ * gst-launch-1.0 -v rtmp2src location=rtmp://somehost/someurl ! decodebin ! fakesink
  * ]|
  * Open an RTMP location and pass its content to fakesink. Note that stream
  * keys are configured via the the location URL.
