@@ -605,9 +605,9 @@ gst_h264_encoder_generate_gop_structure_internal (GstH264Encoder * self)
         priv->gop.params.num_bframes > 0 ? priv->gop.ref_num_list1 : 0);
 
     priv->gop.max_dec_frame_buffering = MIN (16,
-        MAX (priv->gop.num_ref_frames + 1, priv->gop.params.b_pyramid
+        priv->gop.params.b_pyramid
         ? priv->gop.params.highest_pyramid_level + 2 + 1
-        : priv->gop.num_reorder_frames + 1));
+        : priv->gop.num_ref_frames + 1);
 
     priv->gop.max_num_ref_frames = priv->gop.max_dec_frame_buffering - 1;
   }

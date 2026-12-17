@@ -349,6 +349,32 @@ GST_START_TEST (test_idr_period_one_lowers_b_frames)
 
 GST_END_TEST;
 
+GST_START_TEST (test_b_pyramid_dpb_size)
+{
+  GstHarness *h;
+
+  downgrade_b_frames = FALSE;
+  num_parameters = 0;
+  num_encoded = 0;
+
+  max_num_refs_list0 = 16;
+  h = new_test_harness ();
+  g_object_set (h->element, "idr-period", 32, "b-frames", 3, "b-pyramid",
+      TRUE, "num-ref-frames", 16, NULL);
+  gst_harness_set_src_caps_str (h, "video/x-raw, format = (string) NV12, "
+      "width = (int) 320, height = (int) 240, framerate = (fraction) 30/1");
+
+  push_test_frame (h, 0);
+
+  fail_unless_equals_int (last_sps.num_ref_frames, 3);
+  fail_unless_equals_int (last_sps.vui_parameters.max_dec_frame_buffering, 4);
+
+  gst_harness_teardown (h);
+  max_num_refs_list0 = 2;
+}
+
+GST_END_TEST;
+
 static Suite *
 gsth264encoder_suite (void)
 {
@@ -359,6 +385,7 @@ gsth264encoder_suite (void)
   tcase_add_test (tc_chain, test_drain_incomplete_mini_gop);
   tcase_add_test (tc_chain, test_ref_list_modification_list1);
   tcase_add_test (tc_chain, test_idr_period_one_lowers_b_frames);
+  tcase_add_test (tc_chain, test_b_pyramid_dpb_size);
 
   return s;
 }
