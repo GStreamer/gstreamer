@@ -1229,7 +1229,7 @@ _frame_num_desc_compare (const GstH264EncoderFrame ** a,
 
 static void
 _update_ref_pic_list_modification (GstH264SliceHdr * slice_hdr, GArray * list,
-    gboolean is_asc)
+    guint list_num, gboolean is_asc)
 {
   GArray *list_by_pic_num;
   guint modified, i;
@@ -1244,14 +1244,14 @@ _update_ref_pic_list_modification (GstH264SliceHdr * slice_hdr, GArray * list,
     g_array_sort (list_by_pic_num, (GCompareFunc) _frame_num_desc_compare);
 
   modified = 0;
-  for (i = 0; i < list->len; i++) {
+  for (i = 0; i < list_num; i++) {
     GstH264EncoderFrame *frame_poc =
         g_array_index (list, GstH264EncoderFrame *, i);
     GstH264EncoderFrame *frame_framenum =
         g_array_index (list_by_pic_num, GstH264EncoderFrame *, i);
 
     if (frame_poc->poc != frame_framenum->poc)
-      modified++;
+      modified = i + 1;
   }
 
   g_array_unref (list_by_pic_num);
@@ -1320,7 +1320,8 @@ _ref_list_need_reorder (GArray * list, gboolean is_asc)
 
 static void
 gst_h264_encoder_slicehdr_init (GstH264Encoder * self,
-    GstH264EncoderFrame * frame, GstH264SliceHdr * slice_hdr)
+    GstH264EncoderFrame * frame, GstH264SliceHdr * slice_hdr,
+    guint list0_num, guint list1_num)
 {
   GstH264EncoderPrivate *priv = _GET_PRIV (self);
 
@@ -1403,20 +1404,23 @@ gst_h264_encoder_slicehdr_init (GstH264Encoder * self,
 
   if (GST_H26X_GOP_IS (&frame->gop, B) || GST_H26X_GOP_IS (&frame->gop, P)) {
     slice_hdr->num_ref_idx_active_override_flag =
-        priv->ref_list0->len > 0 || priv->ref_list1->len > 0;
+        list0_num > 0 || list1_num > 0;
 
-    slice_hdr->num_ref_idx_l0_active_minus1 =
-        priv->ref_list0->len > 0 ? priv->ref_list0->len - 1 : 0;
+    slice_hdr->num_ref_idx_l0_active_minus1 = list0_num > 0 ? list0_num - 1 : 0;
 
     if (GST_H26X_GOP_IS (&frame->gop, B)) {
       slice_hdr->num_ref_idx_l1_active_minus1 =
-          priv->ref_list1->len > 0 ? priv->ref_list1->len - 1 : 0;
+          list1_num > 0 ? list1_num - 1 : 0;
     }
   }
 
   /* Reorder the ref lists if needed. */
   if (_ref_list_need_reorder (priv->ref_list0, FALSE))
-    _update_ref_pic_list_modification (slice_hdr, priv->ref_list0, FALSE);
+    _update_ref_pic_list_modification (slice_hdr, priv->ref_list0,
+        list0_num, FALSE);
+  if (_ref_list_need_reorder (priv->ref_list1, TRUE))
+    _update_ref_pic_list_modification (slice_hdr, priv->ref_list1,
+        list1_num, TRUE);
 
   /* Mark the unused reference explicitly which this frame replaces. */
   if (frame->unused_for_reference_pic_num >= 0)
@@ -1522,6 +1526,7 @@ gst_h264_encoder_encode_frame_with_ref_lists (GstH264Encoder * self,
   GstH264EncoderFrame *h264_frame;
   GArray *list0, *list1;
   GstH264SliceHdr slice_hdr;
+  guint list0_num, list1_num;
   gint i;
 
   g_return_val_if_fail (frame != NULL, GST_FLOW_ERROR);
@@ -1557,9 +1562,6 @@ gst_h264_encoder_encode_frame_with_ref_lists (GstH264Encoder * self,
 
     /* reorder to select the nearest forward frames. */
     g_array_sort (list0, (GCompareFunc) _poc_desc_compare);
-
-    if (list0->len > priv->gop.ref_num_list0)
-      g_array_set_size (list0, priv->gop.ref_num_list0);
   }
 
   if (GST_H26X_GOP_IS (&h264_frame->gop, B)) {
@@ -1581,14 +1583,16 @@ gst_h264_encoder_encode_frame_with_ref_lists (GstH264Encoder * self,
 
     /* reorder to select the nearest backward frames. */
     g_array_sort (list1, (GCompareFunc) _poc_asc_compare);
-
-    if (list1->len > priv->gop.ref_num_list1)
-      g_array_set_size (list1, priv->gop.ref_num_list1);
   }
 
-  g_assert (list0->len + list1->len <= priv->gop.num_ref_frames);
+  list0_num = MIN (list0->len, priv->gop.ref_num_list0);
+  list1_num = MIN (list1->len, priv->gop.ref_num_list1);
+  g_assert (list0_num + list1_num <= priv->gop.num_ref_frames);
 
-  gst_h264_encoder_slicehdr_init (self, h264_frame, &slice_hdr);
+  gst_h264_encoder_slicehdr_init (self, h264_frame, &slice_hdr, list0_num,
+      list1_num);
+  g_array_set_size (list0, list0_num);
+  g_array_set_size (list1, list1_num);
 
   g_assert (klass->encode_frame);
   return klass->encode_frame (self, frame, h264_frame, &slice_hdr, list0,
