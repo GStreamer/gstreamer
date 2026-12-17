@@ -692,6 +692,29 @@ GST_START_TEST (test_getcaps_main_444_profile)
 
 GST_END_TEST;
 
+/* Regression test: with a single-frame IDR period all pictures are IDR, so
+ * B frames must be disabled instead of rejecting the GOP configuration. */
+GST_START_TEST (test_idr_period_one_lowers_b_frames)
+{
+  GstHarness *h;
+  guint i;
+
+  num_captures = 0;
+  g_object_set (test_encoder, "idr-period", 1, "b-frames", 3, "b-pyramid",
+      TRUE, NULL);
+
+  h = push_frames_and_drain (4);
+
+  fail_unless_equals_int (gst_h265_encoder_get_num_b_frames
+      (GST_H265_ENCODER (test_encoder)), 0);
+  for (i = 0; i < num_captures; i++)
+    fail_unless_equals_int (captures[i].slice_type, GST_H265_I_SLICE);
+
+  gst_harness_teardown (h);
+}
+
+GST_END_TEST;
+
 /* Test suite */
 static Suite *
 gsth265encoder_suite (void)
@@ -707,6 +730,7 @@ gsth265encoder_suite (void)
   tcase_add_test (tc_chain, test_reorder_b_pyramid);
   tcase_add_test (tc_chain, test_i_frames_ref_lists);
   tcase_add_test (tc_chain, test_intra_only_ref_lists);
+  tcase_add_test (tc_chain, test_idr_period_one_lowers_b_frames);
   tcase_add_test (tc_chain, test_getcaps_no_downstream);
   tcase_add_test (tc_chain, test_getcaps_main_profile);
   tcase_add_test (tc_chain, test_getcaps_main_10_profile);
