@@ -395,6 +395,8 @@ gst_wl_window_new_internal (GstWlDisplay * display)
  * output_name is provided, and this output exists, the window will be set to
  * fullscreen on that screen. Otherwise the compositor will decide.
  *
+ * This is only valid for toplevel windows, see gst_wl_window_is_toplevel().
+ *
  * Since: 1.28
  */
 void
@@ -405,8 +407,9 @@ gst_wl_window_ensure_fullscreen_for_output (GstWlWindow * self,
   GstWlOutput *output = NULL;
   struct wl_output *wl_output = NULL;
 
-  g_return_if_fail (self);
+  g_return_if_fail (GST_IS_WL_WINDOW (self));
   priv = gst_wl_window_get_instance_private (self);
+  g_return_if_fail (priv->xdg_toplevel != NULL);
 
   if (!fullscreen) {
     xdg_toplevel_unset_fullscreen (priv->xdg_toplevel);
