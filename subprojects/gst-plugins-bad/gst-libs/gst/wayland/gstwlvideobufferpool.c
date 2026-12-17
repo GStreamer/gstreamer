@@ -256,5 +256,10 @@ gst_wl_video_buffer_pool_init (GstWlVideoBufferPool * self)
 GstBufferPool *
 gst_wl_video_buffer_pool_new (void)
 {
-  return (GstBufferPool *) g_object_new (GST_TYPE_WL_VIDEO_BUFFER_POOL, NULL);
+  GstBufferPool *pool;
+
+  pool = g_object_new (GST_TYPE_WL_VIDEO_BUFFER_POOL, NULL);
+  gst_object_ref_sink (pool);
+
+  return pool;
 }

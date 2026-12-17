@@ -755,6 +755,7 @@ gst_wl_display_new_existing (struct wl_display *display,
   g_return_val_if_fail (display != NULL, NULL);
 
   self = g_object_new (GST_TYPE_WL_DISPLAY, NULL);
+  gst_object_ref_sink (self);
   priv = gst_wl_display_get_instance_private (self);
   priv->display = display;
   priv->display_wrapper = wl_proxy_create_wrapper (display);

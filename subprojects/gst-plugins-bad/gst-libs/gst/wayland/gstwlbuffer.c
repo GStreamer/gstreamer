@@ -198,6 +198,7 @@ gst_buffer_add_wl_buffer (GstBuffer * gstbuffer, struct wl_buffer *wlbuffer,
   GstWlBufferPrivate *priv;
 
   self = g_object_new (GST_TYPE_WL_BUFFER, NULL);
+  gst_object_ref_sink (self);
   priv = gst_wl_buffer_get_instance_private (self);
   priv->current_gstbuffer = gst_buffer_ref (gstbuffer);
   priv->wlbuffer = wlbuffer;

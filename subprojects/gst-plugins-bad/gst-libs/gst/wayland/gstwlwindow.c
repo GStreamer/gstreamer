@@ -347,6 +347,7 @@ gst_wl_window_new_internal (GstWlDisplay * display)
   struct wp_viewporter *viewporter;
 
   self = g_object_new (GST_TYPE_WL_WINDOW, NULL);
+  gst_object_ref_sink (self);
   priv = gst_wl_window_get_instance_private (self);
   priv->display = g_object_ref (display);
   g_cond_init (&priv->configure_cond);
@@ -971,7 +972,6 @@ gst_wl_window_update_pool (GstWlWindow * self, GstAllocator * allocator)
     gst_object_unref (priv->pool);
   }
   priv->pool = gst_wl_video_buffer_pool_new ();
-  gst_object_ref_sink (priv->pool);
 
   config = gst_buffer_pool_get_config (priv->pool);
   gst_buffer_pool_config_set_params (config, priv->src_caps, size, 2, 0);

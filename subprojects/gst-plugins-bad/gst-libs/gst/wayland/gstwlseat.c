@@ -788,6 +788,7 @@ GstWlSeat *
 gst_wl_seat_new (struct wl_seat *seat)
 {
   GstWlSeat *self = GST_WL_SEAT (g_object_new (GST_TYPE_WL_SEAT, NULL));
+  gst_object_ref_sink (self);
 
   self->seat = seat;
   wl_seat_add_listener (seat, &seat_listener, self);
