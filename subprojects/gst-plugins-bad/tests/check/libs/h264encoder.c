@@ -49,6 +49,10 @@ static guint num_encoded;
 static guint max_num_refs_list0 = 2;
 static guint max_num_refs_list1 = 1;
 
+static GstH264SPS last_sps;
+static guint num_parameters;
+static gboolean downgrade_b_frames;
+
 struct RefRecord
 {
   guint num_list0;
@@ -73,6 +77,9 @@ gst_test_h264_encoder_new_sequence (GstH264Encoder * encoder,
   gst_h264_encoder_set_max_num_references (encoder, max_num_refs_list0,
       max_num_refs_list1);
 
+  if (downgrade_b_frames)
+    g_object_set (encoder, "b-frames", 0, "b-pyramid", FALSE, NULL);
+
   out_state = gst_video_encoder_set_output_state (GST_VIDEO_ENCODER (encoder),
       gst_caps_from_string ("video/x-h264, profile = (string) high"), in_state);
   gst_video_codec_state_unref (out_state);
@@ -84,6 +91,9 @@ static GstFlowReturn
 gst_test_h264_encoder_new_parameters (GstH264Encoder * encoder,
     GstH264SPS * sps, GstH264PPS * pps)
 {
+  last_sps = *sps;
+  num_parameters++;
+
   return GST_FLOW_OK;
 }
 
@@ -196,6 +206,15 @@ new_test_harness (void)
   return gst_harness_new ("testh264enc");
 }
 
+static void
+push_test_frame (GstHarness * h, guint frame_number)
+{
+  GstBuffer *buf = gst_harness_create_buffer (h, 320 * 240 * 3 / 2);
+
+  GST_BUFFER_PTS (buf) = frame_number * GST_SECOND / 30;
+  fail_unless_equals_int (gst_harness_push (h, buf), GST_FLOW_OK);
+}
+
 /* At EOS, the B frames of an incomplete mini-GOP are still waiting for their
  * backward reference, so the drain turns the last pending one into a P frame
  * and encodes the remaining ones as B frames referencing it. Only that last
@@ -300,6 +319,36 @@ GST_START_TEST (test_ref_list_modification_list1)
 
 GST_END_TEST;
 
+GST_START_TEST (test_idr_period_one_lowers_b_frames)
+{
+  GstHarness *h;
+  guint i;
+
+  downgrade_b_frames = FALSE;
+  num_parameters = 0;
+  num_encoded = 0;
+
+  h = new_test_harness ();
+  g_object_set (h->element, "idr-period", 1, "b-frames", 3, "b-pyramid",
+      TRUE, NULL);
+  gst_harness_set_src_caps_str (h, "video/x-raw, format = (string) NV12, "
+      "width = (int) 320, height = (int) 240, framerate = (fraction) 30/1");
+
+  for (i = 0; i < 4; i++)
+    push_test_frame (h, i);
+
+  fail_unless_equals_int (gst_h264_encoder_get_num_b_frames (GST_H264_ENCODER
+          (h->element)), 0);
+  fail_unless_equals_int (num_encoded, 4);
+  for (i = 0; i < 4; i++)
+    fail_unless_equals_int (slice_types[i], GST_H264_I_SLICE);
+  fail_unless_equals_int (last_sps.vui_parameters.num_reorder_frames, 0);
+
+  gst_harness_teardown (h);
+}
+
+GST_END_TEST;
+
 static Suite *
 gsth264encoder_suite (void)
 {
@@ -309,6 +358,7 @@ gsth264encoder_suite (void)
   suite_add_tcase (s, tc_chain);
   tcase_add_test (tc_chain, test_drain_incomplete_mini_gop);
   tcase_add_test (tc_chain, test_ref_list_modification_list1);
+  tcase_add_test (tc_chain, test_idr_period_one_lowers_b_frames);
 
   return s;
 }

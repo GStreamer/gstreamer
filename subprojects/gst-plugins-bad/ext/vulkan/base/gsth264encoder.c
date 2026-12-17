@@ -356,14 +356,16 @@ ensure_and_adjust_gop_parameters (GstH264Encoder * self)
       GST_INFO_OBJECT (self, "Lowering the number of num_bframes to %d",
           priv->gop.params.num_bframes);
     }
+  } else if (priv->gop.params.idr_period <= 1) {
+    if (priv->gop.params.num_bframes > 0) {
+      priv->gop.params.num_bframes = 0;
+      GST_INFO_OBJECT (self, "Lowering the number of num_bframes to %d",
+          priv->gop.params.num_bframes);
+    }
   } else {
     /* begin and end should be reference */
-    if (priv->gop.params.num_bframes > priv->gop.params.idr_period - 1 - 1) {
-      if (priv->gop.params.idr_period > 1) {
-        priv->gop.params.num_bframes = priv->gop.params.idr_period - 1 - 1;
-      } else {
-        priv->gop.params.num_bframes = 0;
-      }
+    if (priv->gop.params.num_bframes > priv->gop.params.idr_period - 2) {
+      priv->gop.params.num_bframes = priv->gop.params.idr_period - 2;
       GST_INFO_OBJECT (self, "Lowering the number of num_bframes to %d",
           priv->gop.params.num_bframes);
     }
