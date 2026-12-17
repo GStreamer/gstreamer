@@ -1522,19 +1522,28 @@ gst_wl_window_set_render_rectangle (GstWlWindow * self, gint x, gint y,
 }
 
 /**
- * gst_wl_window_get_render_rectangle:
+ * gst_wl_window_has_render_rectangle:
  * @self: a #GstWlWindow
  *
- * Returns: (transfer none): The current render rectangle
+ * Returns: %TRUE if a render rectangle with a non-zero size has been set
  *
  * Since: 1.30
  */
-const GstVideoRectangle *
-gst_wl_window_get_render_rectangle (GstWlWindow * self)
+gboolean
+gst_wl_window_has_render_rectangle (GstWlWindow * self)
 {
-  GstWlWindowPrivate *priv = gst_wl_window_get_instance_private (self);
+  GstWlWindowPrivate *priv;
+  gboolean ret;
 
-  return &priv->render_rectangle;
+  g_return_val_if_fail (GST_IS_WL_WINDOW (self), FALSE);
+
+  priv = gst_wl_window_get_instance_private (self);
+
+  g_mutex_lock (&priv->window_lock);
+  ret = priv->render_rectangle.w > 0 && priv->render_rectangle.h > 0;
+  g_mutex_unlock (&priv->window_lock);
+
+  return ret;
 }
 
 static enum wl_output_transform

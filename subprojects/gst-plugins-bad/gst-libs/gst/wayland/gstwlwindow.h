@@ -94,7 +94,7 @@ void gst_wl_window_set_render_rectangle (GstWlWindow * self, gint x, gint y,
         gint w, gint h);
 
 GST_WL_API
-const GstVideoRectangle *gst_wl_window_get_render_rectangle (GstWlWindow * self);
+gboolean gst_wl_window_has_render_rectangle (GstWlWindow * self);
 
 GST_WL_API
 void gst_wl_window_set_rotate_method (GstWlWindow               *self,

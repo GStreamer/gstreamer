@@ -889,7 +889,7 @@ gst_wayland_sink_show_frame (GstVideoSink * vsink, GstBuffer * buffer)
   }
 
   /* make sure that the application has called set_render_rectangle() */
-  if (G_UNLIKELY (gst_wl_window_get_render_rectangle (self->window)->w == 0))
+  if (G_UNLIKELY (!gst_wl_window_has_render_rectangle (self->window)))
     goto no_window_size;
 
   if (self->last_buffer) {
