@@ -27,7 +27,7 @@
  * <refsect2>
  * <title>Example launch line</title>
  * |[
- * gst-launch-1.0 -v videotestsrc ! x264enc ! flvmux ! rtmp2sink
+ * gst-launch-1.0 -v videotestsrc ! x264enc ! flvmux ! rtmp2sink \
  *     location=rtmp://server.example.com/live/myStream
  * ]|
  *
