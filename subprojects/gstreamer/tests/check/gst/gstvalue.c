@@ -2862,6 +2862,83 @@ GST_START_TEST (test_value_is_subset_fixed_array)
 
 GST_END_TEST;
 
+static gboolean
+check_array_is_subset (const gchar * set_str, const gchar * superset_str)
+{
+  GstStructure *set, *superset;
+  gboolean ret;
+
+  set = gst_structure_from_string (set_str, NULL);
+  superset = gst_structure_from_string (superset_str, NULL);
+  fail_unless (set != NULL);
+  fail_unless (superset != NULL);
+
+  ret = gst_value_is_subset (gst_structure_get_value (set, "a"),
+      gst_structure_get_value (superset, "a"));
+
+  gst_structure_free (set);
+  gst_structure_free (superset);
+
+  return ret;
+}
+
+/* Test gst_value_is_subset on arrays of equal and different lengths. */
+GST_START_TEST (test_value_is_subset_array_length)
+{
+  GstCaps *set, *superset, *intersection;
+
+  /* Non-fixed, different length */
+  fail_if (check_array_is_subset ("s, a=(int)<<[1,32],265>>",
+          "s, a=(int)<<[1,32],512>,<[1,32],265>>"));
+  fail_if (check_array_is_subset ("s, a=(int)<[1,32]>",
+          "s, a=(int)<[1,32],[1,32]>"));
+  fail_if (check_array_is_subset ("s, a=(int)<[1,32],[1,32]>",
+          "s, a=(int)<[1,32]>"));
+  fail_if (check_array_is_subset ("s, a=(int)<1,[1,10]>",
+          "s, a=(int)<0,1,[1,10]>"));
+  fail_if (check_array_is_subset ("s, a=(int)<1,5>", "s, a=(int)<0,1,[1,10]>"));
+  fail_if (check_array_is_subset ("s, a=(string)<{A}>",
+          "s, a=(string)<{A},{A}>"));
+
+  /* Fixed, different length */
+  fail_if (check_array_is_subset ("s, a=(int)<<1,265>>",
+          "s, a=(int)<<1,512>,<1,265>>"));
+  fail_if (check_array_is_subset ("s, a=(int)<1,2>", "s, a=(int)<0,1,2>"));
+  fail_if (check_array_is_subset ("s, a=(int)<0,1,2>", "s, a=(int)<1,2>"));
+
+  /* Non-fixed, equal length */
+  fail_unless (check_array_is_subset ("s, a=(int)<<[1,32],265>>",
+          "s, a=(int)<<[1,32],[1,1000]>>"));
+  fail_if (check_array_is_subset ("s, a=(int)<<[1,32],[1,1000]>>",
+          "s, a=(int)<<[1,32],265>>"));
+  fail_unless (check_array_is_subset ("s, a=(int)<[1,32],[1,32]>",
+          "s, a=(int)<[1,32],[1,32]>"));
+  fail_unless (check_array_is_subset ("s, a=(string)<{A},{A}>",
+          "s, a=(string)<{A},{A}>"));
+  fail_if (check_array_is_subset ("s, a=(int)<1,[1,10]>",
+          "s, a=(int)<2,[1,10]>"));
+
+  /* Fixed, equal length */
+  fail_unless (check_array_is_subset ("s, a=(int)<1,5>",
+          "s, a=(int)<1,[1,10]>"));
+  fail_if (check_array_is_subset ("s, a=(int)<1,2>", "s, a=(int)<1,2>"));
+  fail_if (check_array_is_subset ("s, a=(int)<1,2>", "s, a=(int)<1,3>"));
+
+  /* Reproducer from issue #5555: is_subset must agree with intersect */
+  set = gst_caps_from_string ("x/y, d=(int)<<[1,32],265>>");
+  superset = gst_caps_from_string ("x/y, d=(int)<<[1,32],512>,<[1,32],265>>");
+  fail_unless (set != NULL);
+  fail_unless (superset != NULL);
+  intersection = gst_caps_intersect (set, superset);
+  fail_unless (gst_caps_is_empty (intersection));
+  fail_if (gst_caps_is_subset (set, superset));
+  gst_caps_unref (intersection);
+  gst_caps_unref (set);
+  gst_caps_unref (superset);
+}
+
+GST_END_TEST;
+
 /* Test gst_value_is_subset on fixed arrays. */
 GST_START_TEST (test_value_set_concat)
 {
@@ -5585,6 +5662,7 @@ gst_value_suite (void)
   tcase_add_test (tc_chain, test_value_is_subset_general_cases);
   tcase_add_test (tc_chain, test_value_is_subset_not_fixed);
   tcase_add_test (tc_chain, test_value_is_subset_fixed_array);
+  tcase_add_test (tc_chain, test_value_is_subset_array_length);
   tcase_add_test (tc_chain, test_value_set_concat);
   tcase_add_test (tc_chain, test_value_union_on_set);
   tcase_add_test (tc_chain, test_date);
