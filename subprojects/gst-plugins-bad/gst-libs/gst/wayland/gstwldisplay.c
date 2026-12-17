@@ -729,7 +729,8 @@ gst_wl_display_new (const gchar * name, GError ** error)
 
 /**
  * gst_wl_display_new_existing:
- * @display: a wl_display to wrap
+ * @display: (not nullable): a wl_display to wrap, must outlive the
+ *     returned #GstWlDisplay unless @take_ownership is %TRUE
  * @take_ownership: %TRUE to take ownership of @display and destroy it
  *     when the #GstWlDisplay is finalized
  * @error: A #GError or %NULL

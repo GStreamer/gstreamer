@@ -576,10 +576,11 @@ gst_wl_window_new_toplevel (GstWlDisplay * display, const GstVideoInfo * info,
 /**
  * gst_wl_window_new_in_surface:
  * @display: A #GstWlDisplay
- * @parent: a wl_surface to embed in
+ * @parent: (not nullable): a wl_surface to embed in
  *
  * Create a new #GstWlWindow whose area surface is embedded as a subsurface
- * of @parent. Input events on the embedded surface are disabled.
+ * of @parent. Input events on the embedded surface are disabled. @parent is
+ * committed, and must outlive the returned window.
  *
  * Returns: (transfer full): A new #GstWlWindow
  *
@@ -591,6 +592,9 @@ gst_wl_window_new_in_surface (GstWlDisplay * display, struct wl_surface *parent)
   GstWlWindow *self;
   GstWlWindowPrivate *priv;
   struct wl_region *region;
+
+  g_return_val_if_fail (GST_IS_WL_DISPLAY (display), NULL);
+  g_return_val_if_fail (parent != NULL, NULL);
 
   self = gst_wl_window_new_internal (display);
   priv = gst_wl_window_get_instance_private (self);
