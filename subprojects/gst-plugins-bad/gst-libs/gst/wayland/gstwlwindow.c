@@ -215,7 +215,9 @@ handle_xdg_surface_configure (void *data, struct xdg_surface *xdg_surface,
   g_mutex_lock (&priv->configure_mutex);
   priv->configured = TRUE;
   g_cond_signal (&priv->configure_cond);
+  g_mutex_lock (&priv->window_lock);
   gst_wl_window_update_geometry (self);
+  g_mutex_unlock (&priv->window_lock);
   g_mutex_unlock (&priv->configure_mutex);
 }
 
@@ -1457,6 +1459,7 @@ gst_wl_window_update_borders (GstWlWindow * self)
   gst_buffer_unref (buf);
 }
 
+/* Must be called with window_lock held */
 static void
 gst_wl_window_update_geometry (GstWlWindow * self)
 {
@@ -1505,16 +1508,17 @@ gst_wl_window_set_render_rectangle (GstWlWindow * self, gint x, gint y,
 {
   GstWlWindowPrivate *priv = gst_wl_window_get_instance_private (self);
 
-  if (priv->render_rectangle.x == x && priv->render_rectangle.y == y &&
-      priv->render_rectangle.w == w && priv->render_rectangle.h == h)
-    return;
+  g_mutex_lock (&priv->window_lock);
+  if (priv->render_rectangle.x != x || priv->render_rectangle.y != y ||
+      priv->render_rectangle.w != w || priv->render_rectangle.h != h) {
+    priv->render_rectangle.x = x;
+    priv->render_rectangle.y = y;
+    priv->render_rectangle.w = w;
+    priv->render_rectangle.h = h;
 
-  priv->render_rectangle.x = x;
-  priv->render_rectangle.y = y;
-  priv->render_rectangle.w = w;
-  priv->render_rectangle.h = h;
-
-  gst_wl_window_update_geometry (self);
+    gst_wl_window_update_geometry (self);
+  }
+  g_mutex_unlock (&priv->window_lock);
 }
 
 /**
@@ -1574,10 +1578,12 @@ gst_wl_window_set_rotate_method (GstWlWindow * self,
 {
   GstWlWindowPrivate *priv = gst_wl_window_get_instance_private (self);
 
+  g_mutex_lock (&priv->window_lock);
   priv->buffer_transform =
       output_transform_from_orientation_method (rotate_method);
 
   gst_wl_window_update_geometry (self);
+  g_mutex_unlock (&priv->window_lock);
 }
 
 enum ImageDescriptionFeedback
@@ -1897,9 +1903,11 @@ gst_wl_window_set_force_aspect_ratio (GstWlWindow * self,
 {
   GstWlWindowPrivate *priv = gst_wl_window_get_instance_private (self);
 
+  g_mutex_lock (&priv->window_lock);
   priv->force_aspect_ratio = force_aspect_ratio;
 
   gst_wl_window_update_geometry (self);
+  g_mutex_unlock (&priv->window_lock);
 }
 
 /**
