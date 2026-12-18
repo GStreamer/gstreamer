@@ -2128,9 +2128,18 @@ restart:
             1, start_frame, end_frame)) {
       GST_ELEMENT_ERROR(self, STREAM, FAILED, (NULL),
                         ("Failed to initialize autocirculate"));
+      g_mutex_lock(&self->queue_lock);
       goto out;
     }
-    self->device->device->AutoCirculateStart(self->channel);
+  }
+
+  // Starting autocirculate only affects the channel of this element, so it
+  // does not need the device lock.
+  if (!self->device->device->AutoCirculateStart(self->channel)) {
+    GST_ELEMENT_ERROR(self, STREAM, FAILED, (NULL),
+                      ("Failed to start autocirculate"));
+    g_mutex_lock(&self->queue_lock);
+    goto out;
   }
 
   gst_clear_object(&clock);
