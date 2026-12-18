@@ -826,7 +826,10 @@ struct _GstCudaConverterPrivate
   gint prev_src_width = 0;
   gint prev_src_height = 0;
 
-  GstCudaStream *stream = nullptr;
+  GstCudaStream *alloc_stream = nullptr;
+  GstCudaStream *last_stream = nullptr;
+  /* A NULL stream can also have pending work */
+  gboolean fallback_pending = FALSE;
 
   /* properties */
   gint dest_x = 0;
@@ -846,7 +849,6 @@ struct _GstCudaConverterPrivate
       GST_CUDA_CONVERTER_ALPHA_MODE_UNSPECIFIED;
 };
 
-static void gst_cuda_converter_dispose (GObject * object);
 static void gst_cuda_converter_finalize (GObject * object);
 static void gst_cuda_converter_set_property (GObject * object, guint prop_id,
     const GValue * value, GParamSpec * pspec);
@@ -862,7 +864,6 @@ gst_cuda_converter_class_init (GstCudaConverterClass * klass)
   auto object_class = G_OBJECT_CLASS (klass);
   auto param_flags = (GParamFlags) (G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
-  object_class->dispose = gst_cuda_converter_dispose;
   object_class->finalize = gst_cuda_converter_finalize;
   object_class->set_property = gst_cuda_converter_set_property;
   object_class->get_property = gst_cuda_converter_get_property;
@@ -923,47 +924,50 @@ gst_cuda_converter_init (GstCudaConverter * self)
   self->priv = new GstCudaConverterPrivate ();
 }
 
-static void
-gst_cuda_converter_dispose (GObject * object)
+/* Called with the converter context current */
+static gboolean
+gst_cuda_converter_drain_fallback (GstCudaConverterPrivate * priv)
 {
-  auto self = GST_CUDA_CONVERTER (object);
-  auto priv = self->priv;
-  auto stream = gst_cuda_stream_get_handle (priv->stream);
+  if (!priv->fallback_pending)
+    return TRUE;
 
-  if (self->context && gst_cuda_context_push (self->context)) {
-    if (stream)
-      CuStreamSynchronize (stream);
+  auto stream = gst_cuda_stream_get_handle (priv->last_stream);
+  if (!gst_cuda_result (CuStreamSynchronize (stream)))
+    return FALSE;
 
-    if (priv->unpack_module) {
-      CuModuleUnload (priv->unpack_module);
-      priv->unpack_module = nullptr;
-    }
-
-    if (priv->main_module) {
-      CuModuleUnload (priv->main_module);
-      priv->main_module = nullptr;
-    }
-
-    gst_cuda_context_pop (nullptr);
-  }
-
-  if (priv->fallback_mem) {
-    gst_memory_unref ((GstMemory *) priv->fallback_mem);
-    priv->fallback_mem = nullptr;
-  }
-
-  gst_clear_cuda_stream (&priv->stream);
-  gst_clear_object (&self->context);
-
-  G_OBJECT_CLASS (parent_class)->dispose (object);
+  /* The allocator already synchronized the allocation. All subsequent
+   * accesses to this memory were submitted on the execution stream */
+  GST_MEMORY_FLAG_UNSET (priv->fallback_mem,
+      GST_CUDA_MEMORY_TRANSFER_NEED_SYNC);
+  priv->fallback_pending = FALSE;
+  return TRUE;
 }
 
 static void
 gst_cuda_converter_finalize (GObject * object)
 {
   auto self = GST_CUDA_CONVERTER (object);
+  auto priv = self->priv;
 
-  delete self->priv;
+  if (self->context && gst_cuda_context_push (self->context)) {
+    gst_cuda_converter_drain_fallback (priv);
+
+    if (priv->unpack_module)
+      CuModuleUnload (priv->unpack_module);
+
+    if (priv->main_module)
+      CuModuleUnload (priv->main_module);
+
+    gst_cuda_context_pop (nullptr);
+  }
+
+  if (priv->fallback_mem)
+    gst_memory_unref ((GstMemory *) priv->fallback_mem);
+
+  gst_clear_cuda_stream (&priv->last_stream);
+  gst_clear_cuda_stream (&priv->alloc_stream);
+  gst_clear_object (&self->context);
+  delete priv;
 
   G_OBJECT_CLASS (parent_class)->finalize (object);
 }
@@ -1939,7 +1943,7 @@ gst_cuda_converter_new (GstCudaContext * context, const GstVideoInfo * in_info,
     use_stream_ordered = default_stream_ordered_alloc_enabled ();
 
   if (use_stream_ordered)
-    priv->stream = gst_cuda_stream_new (context);
+    priv->alloc_stream = gst_cuda_stream_new (context);
 
   if (config)
     gst_cuda_converter_set_config (self, config);
@@ -2073,7 +2077,7 @@ gst_cuda_converter_convert_frame (GstCudaConverter * converter,
   gboolean ret = FALSE;
   CUresult cuda_ret;
   gint width, height;
-  gboolean need_sync = FALSE;
+  gboolean need_fallback = FALSE;
   GstCudaMemory *cmem;
   gint off_x = 0;
   gint off_y = 0;
@@ -2131,18 +2135,19 @@ gst_cuda_converter_convert_frame (GstCudaConverter * converter,
         priv->prev_src_width, priv->prev_src_height,
         cmem->info.width, cmem->info.height);
 
-    priv->prev_src_width = cmem->info.width;
-    priv->prev_src_height = cmem->info.height;
+    if (priv->fallback_mem &&
+        (priv->fallback_mem->info.width != cmem->info.width ||
+            priv->fallback_mem->info.height != cmem->info.height)) {
+      if (!gst_cuda_converter_drain_fallback (priv))
+        goto out;
 
-    if (priv->fallback_mem) {
-      if (priv->fallback_mem->info.width != cmem->info.width ||
-          priv->fallback_mem->info.height != cmem->info.height) {
-        GST_DEBUG_OBJECT (converter, "Releasing previous fallback memory");
-        gst_memory_unref ((GstMemory *) priv->fallback_mem);
-        priv->fallback_mem = nullptr;
-      }
+      GST_DEBUG_OBJECT (converter, "Releasing previous fallback memory");
+      gst_memory_unref ((GstMemory *) priv->fallback_mem);
+      priv->fallback_mem = nullptr;
     }
 
+    priv->prev_src_width = cmem->info.width;
+    priv->prev_src_height = cmem->info.height;
     priv->update_const_buf = TRUE;
   }
 
@@ -2152,72 +2157,65 @@ gst_cuda_converter_convert_frame (GstCudaConverter * converter,
     priv->update_const_buf = FALSE;
   }
 
-  if (priv->unpack_func) {
-    if (!priv->fallback_mem) {
-      gst_video_info_set_format (&priv->texture_info,
-          GST_VIDEO_INFO_FORMAT (&priv->texture_info), cmem->info.width,
-          cmem->info.height);
-      if (priv->stream) {
-        priv->fallback_mem =
-            (GstCudaMemory *) gst_cuda_allocator_alloc_stream_ordered (nullptr,
-            converter->context, priv->stream, &priv->texture_info);
-      } else {
-        priv->fallback_mem =
-            (GstCudaMemory *) gst_cuda_allocator_alloc (nullptr,
-            converter->context, nullptr, &priv->texture_info);
-      }
-
-      if (!priv->fallback_mem) {
-        GST_ERROR_OBJECT (converter, "Couldn't create unpack memory");
-        goto out;
-      }
-    }
-
-    if (!gst_cuda_memory_get_texture (priv->fallback_mem, 0, priv->filter_mode,
-            &texture[0])) {
-      GST_ERROR_OBJECT (converter, "Couldn't get unpack texture");
-      goto out;
-    }
-
-    if (!gst_cuda_converter_unpack_rgb (converter, src_frame, stream_handle))
-      goto out;
-  } else {
-    gboolean need_fallback = FALSE;
+  need_fallback = priv->unpack_func != nullptr;
+  if (!need_fallback) {
     for (i = 0; i < GST_VIDEO_FRAME_N_PLANES (src_frame); i++) {
       if (!gst_cuda_memory_get_texture (cmem,
               i, priv->filter_mode, &texture[i])) {
         need_fallback = TRUE;
-        need_sync = TRUE;
         break;
       }
     }
+  }
 
-    if (need_fallback) {
-      if (!priv->fallback_mem) {
-        GstVideoInfo fallback_info;
-        gst_video_info_set_format (&fallback_info,
-            GST_VIDEO_INFO_FORMAT (&priv->in_info), cmem->info.width,
-            cmem->info.height);
+  if (need_fallback) {
+    if (priv->last_stream != stream) {
+      if (!gst_cuda_converter_drain_fallback (priv))
+        goto out;
 
-        if (priv->stream) {
-          priv->fallback_mem = (GstCudaMemory *)
-              gst_cuda_allocator_alloc_stream_ordered (nullptr,
-              converter->context, priv->stream, &fallback_info);
-        } else {
-          priv->fallback_mem =
-              (GstCudaMemory *) gst_cuda_allocator_alloc (nullptr,
-              converter->context, nullptr, &fallback_info);
-        }
+      gst_clear_cuda_stream (&priv->last_stream);
+      if (stream)
+        priv->last_stream = gst_cuda_stream_ref (stream);
+    }
 
-        if (!priv->fallback_mem) {
-          GST_ERROR_OBJECT (converter, "Couldn't create fallback memory");
-          goto out;
-        }
+    if (!priv->fallback_mem) {
+      GstVideoInfo info;
+      gst_video_info_set_format (&info,
+          GST_VIDEO_INFO_FORMAT (&priv->texture_info), cmem->info.width,
+          cmem->info.height);
+      if (priv->alloc_stream) {
+        priv->fallback_mem =
+            (GstCudaMemory *) gst_cuda_allocator_alloc_stream_ordered (nullptr,
+            converter->context, priv->alloc_stream, &info);
+      } else {
+        priv->fallback_mem =
+            (GstCudaMemory *) gst_cuda_allocator_alloc (nullptr,
+            converter->context, nullptr, &info);
       }
 
+      if (!priv->fallback_mem) {
+        GST_ERROR_OBJECT (converter, "Couldn't create fallback memory");
+        goto out;
+      }
+    }
+
+    if (priv->unpack_func) {
+      if (!gst_cuda_memory_get_texture (priv->fallback_mem, 0,
+              priv->filter_mode, &texture[0])) {
+        GST_ERROR_OBJECT (converter, "Couldn't get unpack texture");
+        goto out;
+      }
+
+      if (!gst_cuda_converter_unpack_rgb (converter, src_frame, stream_handle))
+        goto out;
+
+      priv->fallback_pending = TRUE;
+    } else {
+      /* A copy may have been queued even if a later plane fails */
+      priv->fallback_pending = TRUE;
       if (!gst_cuda_converter_copy_to_fallback (converter,
               src_frame, stream_handle, texture)) {
-        goto out;
+        goto error;
       }
     }
   }
@@ -2235,13 +2233,15 @@ gst_cuda_converter_convert_frame (GstCudaConverter * converter,
 
   if (!gst_cuda_result (cuda_ret)) {
     GST_ERROR_OBJECT (converter, "Couldn't convert frame");
-    goto out;
+    goto error;
   }
 
-  if (need_sync)
-    CuStreamSynchronize (stream_handle);
-
   ret = TRUE;
+  goto out;
+
+error:
+  if (need_fallback)
+    gst_cuda_converter_drain_fallback (priv);
 
 out:
   gst_cuda_context_pop (nullptr);
