@@ -1615,6 +1615,26 @@ gst_vulkan_h265_encoder_new_sequence (GstH265Encoder * encoder,
     ptl->level_idc = H265LevelMap[G_N_ELEMENTS (H265LevelMap) - 1].gst;
     vk_max_level = H265LevelMap[G_N_ELEMENTS (H265LevelMap) - 1].vk;
   }
+
+  /* The final level claim (possibly downgraded by the map fallback above)
+   * must fit the whole stream — picture, sample rate, bitrate and DPB —
+   * otherwise writing a SPS/VPS at that level would produce a
+   * non-conformant bitstream.  Re-derive the minimum fitting level and
+   * require the claim not to go below it. */
+  {
+    const GstH265LevelDescriptor *best;
+
+    best = _pick_level_desc (self, ptl, (guint64) self->rc.bitrate * 1024,
+        &in_state->info, dpb_size);
+    if (!best)
+      return GST_FLOW_ERROR;
+    if ((guint) ptl->level_idc < (guint) best->level_idc) {
+      GST_ERROR_OBJECT (self,
+          "Level %u is below the level %s required by the stream",
+          ptl->level_idc, best->name);
+      return GST_FLOW_ERROR;
+    }
+  }
   skip_start &= self->level_idc == vk_max_level;
 
   /* update quality and rate control since they might changed */

@@ -89,6 +89,10 @@ static const GstH265LevelDescriptor _h265_levels[] = {
   {  "6",     GST_H265_LEVEL_L6,   35651584,    60000,  240000,  600,  22, 20,  1069547520, 60000,  240000, 8, 4 },
   {  "6.1",   GST_H265_LEVEL_L6_1, 35651584,    120000, 480000,  600,  22, 20,  2139095040, 120000, 480000, 8, 4 },
   {  "6.2",   GST_H265_LEVEL_L6_2, 35651584,    240000, 800000,  600,  22, 20,  4278190080, 240000, 800000, 6, 4 },
+  {  "6.3",   GST_H265_LEVEL_L6_3, 80216064,    240000, 1600000, 600,  22, 20,  4812963840ULL, 320000, 1600000, 6, 4 },
+  {  "7",     GST_H265_LEVEL_L7,   142606336,   240000, 1600000, 1800, 44, 40,  4812963840ULL, 320000, 1600000, 6, 4 },
+  {  "7.1",   GST_H265_LEVEL_L7_1, 142606336,   480000, 3200000, 1800, 44, 40,  8556380160ULL, 480000, 3200000, 6, 4 },
+  {  "7.2",   GST_H265_LEVEL_L7_2, 142606336,   960000, 6400000, 1800, 44, 40,  17112760320ULL, 960000, 6400000, 6, 4 },
 };
 
 /* Table A-2 - CPB BR NAL factor + H.10.2.1 (r) */
@@ -4455,6 +4459,15 @@ gst_h265_get_level_descriptor (const GstH265ProfileTierLevel * ptl,
       continue;
     if (tile_cols > level->max_tile_columns)
       continue;
+
+    /* Table A.9 sample-rate constraint */
+    if (GST_VIDEO_INFO_FPS_N (in_info) > 0
+        && GST_VIDEO_INFO_FPS_D (in_info) > 0) {
+      guint64 samples_per_sec = gst_util_uint64_scale (pic_size,
+          GST_VIDEO_INFO_FPS_N (in_info), GST_VIDEO_INFO_FPS_D (in_info));
+      if (samples_per_sec > level->max_luma_sr)
+        continue;
+    }
 
     if (tier_flag)
       max_br = level->max_br_tier_high;

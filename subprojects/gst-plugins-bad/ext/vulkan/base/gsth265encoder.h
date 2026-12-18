@@ -46,7 +46,7 @@ typedef struct _GstH265LevelDescriptor GstH265LevelDescriptor;
  * @max_slice_segments_per_picture: max slice segmentes per picture
  * @max_tile_rows: max tile rows
  * @max_tile_columns:: max tile columns
- * @max_luma_sr: max luma sample rate
+ * @max_luma_sr: max luma sample rate (guint64, levels 6.3 and up overflow guint32)
  * @max_br_tier_main: max bitrate in main tier
  * @max_br_tier_high: max bitrate in high tier
  * @min_cr_main: max compression ratio in main tier
@@ -68,7 +68,7 @@ struct _GstH265LevelDescriptor
   guint32 max_tile_columns;
 
   /* Table A.9. */
-  guint32 max_luma_sr;
+  guint64 max_luma_sr;
   guint32 max_br_tier_main;
   guint32 max_br_tier_high;
   guint32 min_cr_main;
