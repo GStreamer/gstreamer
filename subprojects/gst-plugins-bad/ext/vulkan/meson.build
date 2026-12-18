@@ -117,7 +117,7 @@ gstvulkan_plugin = library('gstvulkan',
   link_args : noseh_link_args,
   include_directories : [configinc],
   kwargs: vulkan_plugin_kwargs,
-  dependencies : [gstvideo_dep, gstbase_dep, gstvulkan_dep, vulkan_dep, gio_dep] + extra_deps,
+  dependencies : [gstvideo_dep, gstbase_dep, gstvulkan_dep, vulkan_dep, gio_dep, gstpbutils_dep] + extra_deps,
   install : true,
   install_dir : plugins_install_dir,
 )

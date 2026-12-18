@@ -35,8 +35,6 @@ typedef struct _GstH264Encoder GstH264Encoder;
 typedef struct _GstH264EncoderClass GstH264EncoderClass;
 typedef struct _GstH264EncoderFrame GstH264EncoderFrame;
 
-typedef struct _GstH264LevelDescriptor GstH264LevelDescriptor;
-
 /**
  * GstH264EncoderProfileVariant:
  *
@@ -58,31 +56,6 @@ typedef enum
   GST_H264_ENCODER_PROFILE_VARIANT_CONSTRAINED,
   GST_H264_ENCODER_PROFILE_VARIANT_PROGRESSIVE,
 } GstH264EncoderProfileVariant;
-
-/**
- * GstH264LevelDescriptor:
- * @name: level identifier string
- * @level_idc: the #GstH264Level
- * @max_mbps: maximum macroblock processing rate (mb/s)
- * @max_fs: maximum frame size (mb)
- * @max_dpb_mps: maximum decoded picture buffer size (mb)
- * @max_br: maximum bitrate (bits/s)
- * @max_cpb: maximum CPB size
- * @min_cr: minimum compression ration
- *
- * Since: 1.30
- */
-struct _GstH264LevelDescriptor
-{
-  const gchar *name;
-  GstH264Level level_idc;
-  guint32 max_mbps;
-  guint32 max_fs;
-  guint32 max_dpb_mbs;
-  guint32 max_br;
-  guint32 max_cpb;
-  guint32 min_cr;
-};
 
 #define GST_TYPE_H264_ENCODER            (gst_h264_encoder_get_type())
 #define GST_H264_ENCODER(obj)            (G_TYPE_CHECK_INSTANCE_CAST((obj), GST_TYPE_H264_ENCODER, GstH264Encoder))
@@ -282,12 +255,6 @@ gboolean             gst_h264_encoder_gop_is_b_pyramid       (GstH264Encoder * s
 
 gboolean             gst_h264_encoder_generate_gop_structure (GstH264Encoder * self,
                                                               guint * dpb_size);
-
-const GstH264LevelDescriptor *gst_h264_get_level_descriptor  (GstH264Profile profile,
-                                                              guint64 bitrate,
-                                                              GstVideoInfo * in_info,
-
-                                                              int max_dec_frame_buffering);
 
 guint                gst_h264_get_cpb_nal_factor             (GstH264Profile profile);
 

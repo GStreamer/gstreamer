@@ -50,6 +50,8 @@
 #include "config.h"
 #endif
 
+#include <gst/pbutils/pbutils.h>
+
 #include "gsth264encoder.h"
 
 /**
@@ -71,31 +73,6 @@ GST_DEBUG_CATEGORY (gst_h264_encoder_debug);
 typedef struct _GstH264EncoderPrivate GstH264EncoderPrivate;
 
 /* *INDENT-OFF* */
-/* Table A-1 - Level limits */
-static const GstH264LevelDescriptor _h264_levels[] = {
-  /* level   idc                  MaxMBPS   MaxFS   MaxDpbMbs MaxBR   MaxCPB  MinCr */
-  { "1",     GST_H264_LEVEL_L1,   1485,     99,     396,      64,     175,    2 },
-  { "1b",    GST_H264_LEVEL_L1B,  1485,     99,     396,      128,    350,    2 },
-  { "1.1",   GST_H264_LEVEL_L1_1, 3000,     396,    900,      192,    500,    2 },
-  { "1.2",   GST_H264_LEVEL_L1_2, 6000,     396,    2376,     384,    1000,   2 },
-  { "1.3",   GST_H264_LEVEL_L1_3, 11880,    396,    2376,     768,    2000,   2 },
-  { "2",     GST_H264_LEVEL_L2,   11880,    396,    2376,     2000,   2000,   2 },
-  { "2.1",   GST_H264_LEVEL_L2_1, 19800,    792,    4752,     4000,   4000,   2 },
-  { "2.2",   GST_H264_LEVEL_L2_2, 20250,    1620,   8100,     4000,   4000,   2 },
-  { "3",     GST_H264_LEVEL_L3,   40500,    1620,   8100,     10000,  10000,  2 },
-  { "3.1",   GST_H264_LEVEL_L3_1, 108000,   3600,   18000,    14000,  14000,  4 },
-  { "3.2",   GST_H264_LEVEL_L3_2, 216000,   5120,   20480,    20000,  20000,  4 },
-  { "4",     GST_H264_LEVEL_L4,   245760,   8192,   32768,    20000,  25000,  4 },
-  { "4.1",   GST_H264_LEVEL_L4_1, 245760,   8192,   32768,    50000,  62500,  2 },
-  { "4.2",   GST_H264_LEVEL_L4_2, 522240,   8704,   34816,    50000,  62500,  2 },
-  { "5",     GST_H264_LEVEL_L5,   589824,   22080,  110400,   135000, 135000, 2 },
-  { "5.1",   GST_H264_LEVEL_L5_1, 983040,   36864,  184320,   240000, 240000, 2 },
-  { "5.2",   GST_H264_LEVEL_L5_2, 2073600,  36864,  184320,   240000, 240000, 2 },
-  { "6",     GST_H264_LEVEL_L6,   4177920,  139264, 696320,   240000, 240000, 2 },
-  { "6.1",   GST_H264_LEVEL_L6_1, 8355840,  139264, 696320,   480000, 480000, 2 },
-  { "6.2",   GST_H264_LEVEL_L6_2, 16711680, 139264, 696320,   800000, 800000, 2 },
-};
-
 /* Table A-2 - CPB BR NAL factor + H.10.2.1 (r) */
 static const struct {
   GstH264Profile profile;
@@ -1800,20 +1777,6 @@ _h264_get_chroma_idc (GstVideoInfo * info)
   return _chroma_from_video_info (info->finfo);
 }
 
-static guint8
-_h264_get_level_idc (const gchar * level)
-{
-  if (!level)
-    return 0;
-
-  for (int i = 0; i < G_N_ELEMENTS (_h264_levels); i++) {
-    if (strcmp (level, _h264_levels[i].name) == 0)
-      return _h264_levels[i].level_idc;
-  }
-
-  return 0;
-}
-
 static GstH264Profile
 gst_h264_encoder_profile_from_string (const char *profile,
     GstH264EncoderProfileVariant * variant)
@@ -1860,7 +1823,8 @@ _fill_profile_candidate (const GValue * profile, const GValue * level,
     return FALSE;
 
   candidate->level =
-      level ? _h264_get_level_idc (g_value_get_string (level)) : 0;
+      level ? gst_codec_utils_h264_get_level_idc (g_value_get_string (level)) :
+      0;
   /* kept profile name for logging purposes */
   candidate->profile_name = g_strdup (profile_name);
 
@@ -2436,14 +2400,18 @@ gst_h264_encoder_configure (GstH264Encoder * self)
     return GST_FLOW_ERROR;
 
   if (priv->stream.level == 0) {
-    const GstH264LevelDescriptor *desc;
+    const GstH264LevelLimits *limits;
 
-    desc = gst_h264_get_level_descriptor (priv->stream.profile, 0,
-        &priv->input_state->info, priv->gop.max_dec_frame_buffering);
-    if (!desc)
+    limits = gst_codec_utils_h264_get_level_limits (GST_VIDEO_INFO_WIDTH
+        (&priv->input_state->info), GST_VIDEO_INFO_HEIGHT
+        (&priv->input_state->info), GST_VIDEO_INFO_FPS_N
+        (&priv->input_state->info), GST_VIDEO_INFO_FPS_D
+        (&priv->input_state->info), 0,
+        priv->gop.max_dec_frame_buffering, (guint8) priv->stream.profile);
+    if (!limits)
       return GST_FLOW_ERROR;
 
-    priv->stream.level = desc->level_idc;
+    priv->stream.level = limits->level_idc;
   }
 
   /* after gop generation */
@@ -3351,64 +3319,6 @@ gst_h264_get_cpb_nal_factor (GstH264Profile profile)
 
   /* default to non-high profile */
   return 1200;
-}
-
-/**
- * gst_h264_get_level_descriptor:
- * @profile: (type gint): a #GstH264Profile
- * @bitrate: bit rate in bits per second
- * @in_info: raw stream's #GstVideoInfo
- * @max_dec_frame_buffering: the max size of DPB
- *
- * Returns: #GStH264LevelDescriptor associated with associated with @profile,
- *   @bitrate, framesize and framerate in @in_info, and
- *   @max_dec_frame_buffering. If no descriptor found, it returns %NULL.
- *
- * Since: 1.30
- */
-const GstH264LevelDescriptor *
-gst_h264_get_level_descriptor (GstH264Profile profile, guint64 bitrate,
-    GstVideoInfo * in_info, int max_dec_frame_buffering)
-{
-  guint mbWidth, mbHeight, cpb_factor;
-  guint32 i, picSizeMbs, maxMBPS;
-
-  g_return_val_if_fail (in_info, NULL);
-
-  cpb_factor = gst_h264_get_cpb_nal_factor (profile);
-  mbWidth = GST_ROUND_UP_16 (GST_VIDEO_INFO_WIDTH (in_info)) / 16;
-  mbHeight = GST_ROUND_UP_16 (GST_VIDEO_INFO_HEIGHT (in_info)) / 16;
-
-  picSizeMbs = mbWidth * mbHeight;
-  if (GST_VIDEO_INFO_FPS_N (in_info) > 0 && GST_VIDEO_INFO_FPS_D (in_info) > 0) {
-    maxMBPS = gst_util_uint64_scale_int_ceil (picSizeMbs,
-        GST_VIDEO_INFO_FPS_N (in_info), GST_VIDEO_INFO_FPS_D (in_info));
-  } else {
-    maxMBPS = 16;
-  }
-
-  for (i = 0; i < G_N_ELEMENTS (_h264_levels); i++) {
-    const GstH264LevelDescriptor *level = &_h264_levels[i];
-
-    if (bitrate > (guint64) level->max_br * cpb_factor)
-      continue;
-    if (picSizeMbs > level->max_fs)
-      continue;
-    if (picSizeMbs > 0) {
-      gint max_dpb_frames = MIN (level->max_dpb_mbs / picSizeMbs, 16);
-      if (max_dec_frame_buffering > max_dpb_frames)
-        continue;
-
-      if (maxMBPS > level->max_mbps)
-        continue;
-    }
-
-    return level;
-  }
-
-  GST_ERROR ("Failed to find a suitable level: "
-      "frame is too big or bitrate too high");
-  return NULL;
 }
 
 /* Maximum sizes for common headers (in bits) */

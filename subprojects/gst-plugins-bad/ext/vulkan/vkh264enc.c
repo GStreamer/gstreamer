@@ -54,6 +54,8 @@
 #include "config.h"
 #endif
 
+#include <gst/pbutils/pbutils.h>
+
 #include "vkh264enc.h"
 
 #include <gst/codecparsers/gsth264bitwriter.h>
@@ -863,26 +865,32 @@ gst_vulkan_h264_encoder_new_sequence (GstH264Encoder * encoder,
   }
 
   if (self->rc.bitrate == 0) {
-    const GstH264LevelDescriptor *desc;
+    const GstH264LevelLimits *limits;
 
-    desc = gst_h264_get_level_descriptor (profile, 0, &in_state->info,
-        dpb_size);
-    if (!desc)
+    limits = gst_codec_utils_h264_get_level_limits (GST_VIDEO_INFO_WIDTH
+        (&in_state->info), GST_VIDEO_INFO_HEIGHT (&in_state->info),
+        GST_VIDEO_INFO_FPS_N (&in_state->info), GST_VIDEO_INFO_FPS_D
+        (&in_state->info), 0, dpb_size, (guint8) profile);
+    if (!limits)
       return GST_FLOW_ERROR;
 
     self->rc.bitrate =
-        (desc->max_br / 1024) * (gst_h264_get_cpb_nal_factor (profile) / 1024);
+        (limits->max_br / 1024) * (gst_h264_get_cpb_nal_factor (profile) /
+        1024);
   }
 
   if (*level == 0) {
-    const GstH264LevelDescriptor *desc;
+    const GstH264LevelLimits *limits;
+    guint bitrate = (guint) MIN ((guint64) self->rc.bitrate * 1024, G_MAXUINT);
 
-    desc = gst_h264_get_level_descriptor (profile,
-        (guint64) self->rc.bitrate * 1024, &in_state->info, dpb_size);
-    if (!desc)
+    limits = gst_codec_utils_h264_get_level_limits (GST_VIDEO_INFO_WIDTH
+        (&in_state->info), GST_VIDEO_INFO_HEIGHT (&in_state->info),
+        GST_VIDEO_INFO_FPS_N (&in_state->info), GST_VIDEO_INFO_FPS_D
+        (&in_state->info), bitrate, dpb_size, (guint8) profile);
+    if (!limits)
       return GST_FLOW_ERROR;
 
-    *level = desc->level_idc;
+    *level = limits->level_idc;
   }
 
   vk_max_level = vk_caps.encoder.codec.h264.maxLevelIdc;
