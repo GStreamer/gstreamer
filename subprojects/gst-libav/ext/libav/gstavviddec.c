@@ -2224,7 +2224,12 @@ gst_ffmpegviddec_video_frame (GstFFMpegVidDec * ffmpegdec,
     while (l) {
       GstVideoCodecFrame *tmp = l->data;
 
-      if (tmp == output_frame)
+      /* ffmpeg produces decoded frames in presentation order, so we must
+       * stop culling once we find one with a later PTS. */
+      if (old && (tmp == output_frame
+              || (GST_CLOCK_TIME_IS_VALID (output_frame->pts)
+                  && GST_CLOCK_TIME_IS_VALID (tmp->pts)
+                  && tmp->pts >= output_frame->pts)))
         old = FALSE;
 
       if (old && GST_VIDEO_CODEC_FRAME_IS_DECODE_ONLY (tmp)) {
