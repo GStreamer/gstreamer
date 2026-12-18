@@ -147,6 +147,9 @@ struct GstD3D11WinRTCaptureInner
   ComPtr < IDirect3D11CaptureFramePool > pool;
   ComPtr < IGraphicsCaptureSession > session;
   ComPtr < IDirect3D11CaptureFrame > last_frame;
+  RECT client_rect = { 0, };
+  RECT bound_rect = { 0, };
+  POINT client_pos = { 0, };
 
   bool closed = false;
 };
@@ -1009,6 +1012,16 @@ again:
       GST_ERROR_OBJECT (self, "Could not get client rect");
       return GST_FLOW_ERROR;
     }
+
+    /* A minimized window has no client area, so keep the last one */
+    if (IsIconic (self->window_handle)) {
+      client_rect = inner->client_rect;
+      bound_rect = inner->bound_rect;
+      client_pos = inner->client_pos;
+    }
+    inner->client_rect = client_rect;
+    inner->bound_rect = bound_rect;
+    inner->client_pos = client_pos;
 
     width = client_rect.right - client_rect.left;
     height = client_rect.bottom - client_rect.top;
