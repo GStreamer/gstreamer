@@ -49,6 +49,8 @@
 #include "config.h"
 #endif
 
+#include <gst/pbutils/pbutils.h>
+
 #include "gsth265encoder.h"
 
 /**
@@ -2042,20 +2044,6 @@ _h265_get_chroma_idc (GstVideoInfo * info)
   return _chroma_idc_from_finfo (info->finfo);
 }
 
-static guint8
-_h265_get_level_idc (const gchar * level)
-{
-  if (!level)
-    return 0;
-
-  for (int i = 0; i < G_N_ELEMENTS (_h265_levels); i++) {
-    if (strcmp (level, _h265_levels[i].name) == 0)
-      return _h265_levels[i].level_idc;
-  }
-
-  return 0;
-}
-
 /* *INDENT-OFF* */
 /* TODO: merge with _h265_profiles */
 static const struct {
@@ -2158,7 +2146,7 @@ _fill_profile_candidate (const GValue * profile, const GValue * level,
     return FALSE;
 
   candidate->level = level && G_VALUE_HOLDS_STRING (level) ?
-      _h265_get_level_idc (g_value_get_string (level)) : 0;
+      gst_codec_utils_h265_get_level_idc (g_value_get_string (level)) : 0;
   candidate->profile_name = g_strdup (profile_name);
   return TRUE;
 }
