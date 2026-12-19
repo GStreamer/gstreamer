@@ -177,6 +177,7 @@ gst_tcp_client_sink_render (GstBaseSink * bsink, GstBuffer * buf)
 {
   GstTCPClientSink *sink;
   GstMapInfo map;
+  GCancellable *cancellable;
   gsize written = 0;
   gssize rret;
   GError *err = NULL;
@@ -190,15 +191,21 @@ gst_tcp_client_sink_render (GstBaseSink * bsink, GstBuffer * buf)
   GST_LOG_OBJECT (sink, "writing %" G_GSIZE_FORMAT " bytes for buffer data",
       map.size);
 
+  /* unlock_stop() may replace the cancellable concurrently */
+  GST_OBJECT_LOCK (sink);
+  cancellable = g_object_ref (sink->cancellable);
+  GST_OBJECT_UNLOCK (sink);
+
   /* write buffer data */
   while (written < map.size) {
     rret =
         g_socket_send (sink->socket, (gchar *) map.data + written,
-        map.size - written, sink->cancellable, &err);
+        map.size - written, cancellable, &err);
     if (rret < 0)
       goto write_error;
     written += rret;
   }
+  g_object_unref (cancellable);
   gst_buffer_unmap (buf, &map);
 
   sink->data_written += written;
@@ -220,6 +227,7 @@ write_error:
               written, map.size, err->message));
       ret = GST_FLOW_ERROR;
     }
+    g_object_unref (cancellable);
     gst_buffer_unmap (buf, &map);
     g_clear_error (&err);
     return ret;
@@ -407,7 +415,9 @@ gst_tcp_client_sink_unlock (GstBaseSink * bsink)
   GstTCPClientSink *sink = GST_TCP_CLIENT_SINK (bsink);
 
   GST_DEBUG_OBJECT (sink, "set to flushing");
+  GST_OBJECT_LOCK (sink);
   g_cancellable_cancel (sink->cancellable);
+  GST_OBJECT_UNLOCK (sink);
 
   return TRUE;
 }
@@ -419,8 +429,10 @@ gst_tcp_client_sink_unlock_stop (GstBaseSink * bsink)
   GstTCPClientSink *sink = GST_TCP_CLIENT_SINK (bsink);
 
   GST_DEBUG_OBJECT (sink, "unset flushing");
+  GST_OBJECT_LOCK (sink);
   g_object_unref (sink->cancellable);
   sink->cancellable = g_cancellable_new ();
+  GST_OBJECT_UNLOCK (sink);
 
   return TRUE;
 }

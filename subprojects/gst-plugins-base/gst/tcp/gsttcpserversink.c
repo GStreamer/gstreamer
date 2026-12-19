@@ -157,11 +157,16 @@ gst_tcp_server_sink_handle_server_read (GstTCPServerSink * sink)
 {
   GstMultiSinkHandle handle;
   GSocket *client_socket;
+  GCancellable *cancellable;
   GError *err = NULL;
 
   /* wait on server socket for connections */
-  client_socket =
-      g_socket_accept (sink->server_socket, sink->element.cancellable, &err);
+  CLIENTS_LOCK (GST_MULTI_HANDLE_SINK (sink));
+  cancellable = g_object_ref (sink->element.cancellable);
+  CLIENTS_UNLOCK (GST_MULTI_HANDLE_SINK (sink));
+
+  client_socket = g_socket_accept (sink->server_socket, cancellable, &err);
+  g_object_unref (cancellable);
   if (!client_socket)
     goto accept_failed;
 

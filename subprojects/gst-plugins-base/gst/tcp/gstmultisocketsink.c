@@ -1271,7 +1271,9 @@ gst_multi_socket_sink_unlock (GstBaseSink * bsink)
   sink = GST_MULTI_SOCKET_SINK (bsink);
 
   GST_DEBUG_OBJECT (sink, "set to flushing");
+  CLIENTS_LOCK (GST_MULTI_HANDLE_SINK (sink));
   g_cancellable_cancel (sink->cancellable);
+  CLIENTS_UNLOCK (GST_MULTI_HANDLE_SINK (sink));
   if (sink->main_context)
     g_main_context_wakeup (sink->main_context);
 
@@ -1287,8 +1289,11 @@ gst_multi_socket_sink_unlock_stop (GstBaseSink * bsink)
   sink = GST_MULTI_SOCKET_SINK (bsink);
 
   GST_DEBUG_OBJECT (sink, "unset flushing");
+  /* the socket thread uses the cancellable with the clients lock held */
+  CLIENTS_LOCK (GST_MULTI_HANDLE_SINK (sink));
   g_object_unref (sink->cancellable);
   sink->cancellable = g_cancellable_new ();
+  CLIENTS_UNLOCK (GST_MULTI_HANDLE_SINK (sink));
 
   return TRUE;
 }
