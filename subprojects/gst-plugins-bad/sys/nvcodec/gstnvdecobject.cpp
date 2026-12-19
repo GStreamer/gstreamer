@@ -507,11 +507,12 @@ gst_nv_dec_object_export_surface (GstNvDecObject * object,
       priv->cond.wait (lk);
     } while (true);
 
-    output = (GstNvDecOutput *)
-        gst_cuda_memory_get_user_data (GST_CUDA_MEMORY_CAST (mem));
-    if (output->seq_num != object->seq_num) {
-      GST_DEBUG_OBJECT (object,
-          "output belongs to previous sequence, need new memory");
+    auto cmem = GST_CUDA_MEMORY_CAST (mem);
+    output = (GstNvDecOutput *) gst_cuda_memory_get_user_data (cmem);
+    if (output->seq_num != object->seq_num ||
+        gst_cuda_memory_get_stream (cmem) != stream) {
+      GST_DEBUG_OBJECT (object, "Sequence or CUDA stream changed, "
+          "need new memory");
       gst_memory_unref (mem);
       mem = nullptr;
     }
