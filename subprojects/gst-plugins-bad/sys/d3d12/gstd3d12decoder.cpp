@@ -849,13 +849,13 @@ gst_d3d12_decoder_configure (GstD3D12Decoder * decoder,
     return GST_FLOW_ERROR;
   }
 
-  GstD3D12DeviceDecoderLockGuard dlk (decoder->device);
-
   GstD3D12Format device_format;
   auto priv = decoder->priv;
   HRESULT hr;
 
   gst_d3d12_decoder_drain (decoder, videodec);
+
+  GstD3D12DeviceDecoderLockGuard dlk (decoder->device);
   gst_d3d12_decoder_clear_session (&priv->session);
 
   if (!gst_d3d12_device_get_format (decoder->device,
