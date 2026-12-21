@@ -95,6 +95,65 @@ GST_START_TEST (test_field_switch)
 
 GST_END_TEST;
 
+static void
+check_odd_height_field_switch (guint width, guint height)
+{
+  const gchar *caps_fmt =
+      "video/x-raw,interlace-mode=interleaved,field-order=%s,format=AYUV,width=%u,height=%u,framerate=1/1";
+  GstHarness *h;
+  GstBuffer *buffer, *out_buffer;
+  gchar *sink_caps, *src_caps;
+  gsize row_size = width * 4;
+  gsize size = row_size * height;
+  guint8 *data;
+  guint i, j, k;
+
+  h = gst_harness_new ("interlace");
+
+  gst_harness_set (h, "interlace", "field-pattern", 1, "top-field-first", TRUE,
+      NULL);
+  sink_caps = g_strdup_printf (caps_fmt, "top-field-first", width, height);
+  src_caps = g_strdup_printf (caps_fmt, "bottom-field-first", width, height);
+  gst_harness_set_sink_caps_str (h, sink_caps);
+  gst_harness_set_src_caps_str (h, src_caps);
+  g_free (sink_caps);
+  g_free (src_caps);
+
+  for (i = 0; i < 2; i++) {
+    buffer = gst_harness_create_buffer (h, size);
+    for (j = 0; j < height; j++)
+      gst_buffer_memset (buffer, j * row_size, ((i + 1) << 4) + j, row_size);
+    fail_unless_equals_int (gst_harness_push (h, buffer), GST_FLOW_OK);
+  }
+
+  out_buffer = gst_harness_pull (h);
+  data = g_malloc (size);
+  gst_buffer_extract (out_buffer, 0, data, size);
+  for (j = 0; j < height; j++) {
+    guint8 expected;
+
+    if (j == height - 1)
+      expected = 0;
+    else
+      expected = (j & 1) ? 0x20 + j - 1 : 0x10 + j + 1;
+
+    for (k = 0; k < row_size; k++)
+      fail_unless_equals_int (data[j * row_size + k], expected);
+  }
+  g_free (data);
+  gst_buffer_unref (out_buffer);
+
+  gst_harness_teardown (h);
+}
+
+GST_START_TEST (test_odd_height_field_switch)
+{
+  check_odd_height_field_switch (1, 3);
+  check_odd_height_field_switch (3, 5);
+}
+
+GST_END_TEST;
+
 GST_START_TEST (test_framerate_2_2)
 {
   GstHarness *h;
@@ -357,6 +416,7 @@ interlace_suite (void)
   tcase_add_test (tc_chain, test_passthrough);
   tcase_add_test (tc_chain, test_reject_passthrough_mixed);
   tcase_add_test (tc_chain, test_field_switch);
+  tcase_add_test (tc_chain, test_odd_height_field_switch);
   tcase_add_test (tc_chain, test_framerate_2_2);
   tcase_add_test (tc_chain, test_framerate_1_1);
   tcase_add_test (tc_chain, test_framerate_3_2);

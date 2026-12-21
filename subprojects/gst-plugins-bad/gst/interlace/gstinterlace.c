@@ -1100,7 +1100,7 @@ copy_fields (GstInterlace * interlace, GstBuffer * dest, GstBuffer * src,
   n_planes = GST_VIDEO_FRAME_N_PLANES (&dframe);
 
   for (i = 0; i < n_planes; i++) {
-    gint cheight, cwidth;
+    gint cheight, cwidth, sheight, src_field;
     gint ss, ds;
 
     d = GST_VIDEO_FRAME_PLANE_DATA (&dframe, i);
@@ -1110,19 +1110,20 @@ copy_fields (GstInterlace * interlace, GstBuffer * dest, GstBuffer * src,
     ss = GST_VIDEO_FRAME_PLANE_STRIDE (&sframe, i);
 
     d += field_index * ds;
-    if (!interlace->switch_fields) {
-      s += field_index * ss;
-    } else {
-      s += (field_index ^ 1) * ss;
-    }
 
     cheight = GST_VIDEO_FRAME_COMP_HEIGHT (&dframe, i);
+    sheight = GST_VIDEO_FRAME_COMP_HEIGHT (&sframe, i);
+    src_field = interlace->switch_fields ? (field_index ^ 1) : field_index;
     cwidth = MIN (ABS (ss), ABS (ds));
 
     for (j = field_index; j < cheight; j += 2) {
-      memcpy (d, s, cwidth);
+      /* For odd heights the source field can have fewer rows. */
+      if (src_field >= sheight)
+        memset (d, 0, cwidth);
+      else
+        memcpy (d, s + src_field * ss, cwidth);
       d += ds * 2;
-      s += ss * 2;
+      src_field += 2;
     }
   }
 
@@ -1585,6 +1586,8 @@ gst_interlace_chain (GstPad * pad, GstObject * parent, GstBuffer * buffer)
 error:
   g_clear_pointer (&output_buffer, gst_buffer_unref);
   g_clear_pointer (&output_buffer2, gst_buffer_unref);
+  g_clear_pointer (&interlace->stored_frame, gst_buffer_unref);
+  interlace->stored_fields = 0;
   gst_buffer_unref (buffer);
   return GST_FLOW_ERROR;
 }
