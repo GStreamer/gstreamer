@@ -736,7 +736,6 @@ gst_video_frame_new_and_map (GstVideoInfo * vinfo, GstBuffer * buffer,
   GstVideoFrame *frame = g_malloc0 (sizeof (GstVideoFrame));
   if (!gst_video_frame_map (frame, vinfo, buffer, flags)) {
     g_free (frame);
-    g_return_val_if_reached (NULL);
     return NULL;
   }
   return frame;
@@ -1924,6 +1923,12 @@ restart:
        * correct memory locations */
       outframe =
           gst_video_frame_new_and_map (&self->vinfo_out, outbuf, GST_MAP_WRITE);
+      if (G_UNLIKELY (outframe == NULL)) {
+        GST_ERROR_OBJECT (self, "Failed to map output video frame");
+        gst_buffer_unref (outbuf);
+        outbuf = NULL;
+        return GST_FLOW_ERROR;
+      }
 
       /* do magic calculus */
       gst_deinterlace_method_deinterlace_frame (self->method,
@@ -2085,6 +2090,12 @@ restart:
        * correct memory locations */
       outframe =
           gst_video_frame_new_and_map (&self->vinfo_out, outbuf, GST_MAP_WRITE);
+      if (G_UNLIKELY (outframe == NULL)) {
+        GST_ERROR_OBJECT (self, "Failed to map output video frame");
+        gst_buffer_unref (outbuf);
+        outbuf = NULL;
+        return GST_FLOW_ERROR;
+      }
 
       /* do magic calculus */
       gst_deinterlace_method_deinterlace_frame (self->method,
