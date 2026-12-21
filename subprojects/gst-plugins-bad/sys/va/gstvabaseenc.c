@@ -143,14 +143,28 @@ gst_va_base_enc_close (GstVideoEncoder * venc)
 }
 
 static void
-_release_all_frames (GstVaBaseEnc * base)
+_release_all_frames (GstVaBaseEnc * base, gboolean release_from_encoder)
 {
   GstVideoEncoder *venc = GST_VIDEO_ENCODER (base);
   GList *frames, *l;
 
+  /* GstVaBaseEnc retains the handle_frame() ownership reference on every
+   * unfinished frame until gst_video_encoder_finish_frame() runs. On stop and
+   * dispose we call gst_video_encoder_release_frame() so frames (and their VA
+   * surfaces / buffer pool refs) are destroyed before closing the VA encoder.
+   * On flush we leave the priv->frames reference intact so
+   * GstVideoEncoder::reset(hard=FALSE) flushes frame->events before dropping
+   * the final reference. */
   frames = gst_video_encoder_get_frames (venc);
-  for (l = frames; l; l = l->next)
-    gst_video_encoder_release_frame (venc, (GstVideoCodecFrame *) l->data);
+  for (l = frames; l; l = l->next) {
+    GstVideoCodecFrame *frame = l->data;
+
+    gst_clear_buffer (&frame->output_buffer);
+    if (release_from_encoder)
+      gst_video_encoder_release_frame (venc, frame);
+    else
+      gst_video_codec_frame_unref (frame);
+  }
   g_list_free_full (frames, (GDestroyNotify) gst_video_codec_frame_unref);
 }
 
@@ -160,7 +174,8 @@ gst_va_base_enc_stop (GstVideoEncoder * venc)
   GstVaBaseEnc *base = GST_VA_BASE_ENC (venc);
 
   _flush_all_frames (base);
-  _release_all_frames (base);
+  _release_all_frames (base, TRUE);
+  gst_vec_deque_clear (base->dts_queue);
 
   if (!gst_va_encoder_close (base->encoder)) {
     GST_ERROR_OBJECT (base, "Failed to close the VA encoder");
@@ -935,6 +950,7 @@ gst_va_base_enc_flush (GstVideoEncoder * venc)
   GstVaBaseEnc *base = GST_VA_BASE_ENC (venc);
 
   _flush_all_frames (GST_VA_BASE_ENC (venc));
+  _release_all_frames (GST_VA_BASE_ENC (venc), FALSE);
 
   gst_vec_deque_clear (base->dts_queue);
 
@@ -1086,6 +1102,7 @@ gst_va_base_enc_dispose (GObject * object)
   GstVaBaseEnc *base = GST_VA_BASE_ENC (object);
 
   _flush_all_frames (GST_VA_BASE_ENC (object));
+  _release_all_frames (GST_VA_BASE_ENC (object), TRUE);
   gst_va_base_enc_close (GST_VIDEO_ENCODER (object));
   g_clear_pointer (&base->dts_queue, gst_vec_deque_free);
 
