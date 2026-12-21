@@ -85,6 +85,35 @@ struct GstCudaMemoryTokenData
   GDestroyNotify notify;
 };
 
+struct GstCudaAllocation
+{
+  enum Type
+  {
+    MALLOC,
+    STREAM_ORDERED,
+    WRAPPED,
+    MMAP,
+  };
+
+  Type type = MALLOC;
+  CUdeviceptr data = 0;
+
+  /* Wrapped memory */
+  gpointer user_data = nullptr;
+  GDestroyNotify notify = nullptr;
+
+  /* Virtual memory */
+  gsize max_size = 0;
+  CUmemGenericAllocationHandle handle = 0;
+  CUmemAllocationProp alloc_prop;
+  gboolean exported = FALSE;
+#ifdef G_OS_WIN32
+  HANDLE os_handle = nullptr;
+#else
+  int os_handle = 0;
+#endif
+};
+
 struct _GstCudaMemoryPrivate
 {
   _GstCudaMemoryPrivate ()
@@ -92,22 +121,9 @@ struct _GstCudaMemoryPrivate
     memset (&texture, 0, sizeof (texture));
   }
 
-  GstCudaMemoryAllocMethod alloc_method = GST_CUDA_MEMORY_ALLOC_MALLOC;
-
-  CUdeviceptr data = 0;
+  GstCudaMemory mem = { };
+  GstCudaAllocation alloc;
   void *staging = nullptr;
-
-  /* virtual memory */
-  gsize max_size = 0;
-  CUmemGenericAllocationHandle handle = 0;
-  CUmemAllocationProp alloc_prop;
-  gboolean exported = FALSE;
-
-#ifdef G_OS_WIN32
-  HANDLE os_handle = nullptr;
-#else
-  int os_handle = 0;
-#endif
 
   /* Device allocation layout */
   gsize pitch = 0;
@@ -125,12 +141,8 @@ struct _GstCudaMemoryPrivate
 
   gboolean saw_io = FALSE;
   gboolean from_fixed_pool = FALSE;
-  gboolean stream_ordred_alloc = FALSE;
 
   std::map < gint64, std::unique_ptr < GstCudaMemoryTokenData >> token_map;
-
-  gpointer user_data = nullptr;
-  GDestroyNotify notify = nullptr;
 };
 /* *INDENT-ON* */
 
@@ -318,17 +330,39 @@ gst_cuda_allocator_calculate_layout (GstCudaContext * context,
 }
 
 static GstMemory *
+gst_cuda_memory_new (GstCudaAllocator * allocator, GstCudaContext * context,
+    GstCudaStream * stream, const GstVideoInfo * info,
+    GstCudaMemoryPrivate * priv, guint width_in_bytes, guint alloc_height,
+    gint texture_align)
+{
+  auto mem = &priv->mem;
+  mem->context = (GstCudaContext *) gst_object_ref (context);
+  mem->info = *info;
+  mem->priv = priv;
+
+  priv->pitch = info->stride[0];
+  priv->width_in_bytes = width_in_bytes;
+  priv->height = alloc_height;
+  priv->texture_align = texture_align;
+  if (stream)
+    priv->stream = gst_cuda_stream_ref (stream);
+
+  auto max_size = priv->alloc.max_size ? priv->alloc.max_size : info->size;
+  gst_memory_init (GST_MEMORY_CAST (mem), (GstMemoryFlags) 0,
+      GST_ALLOCATOR_CAST (allocator), nullptr, max_size, 0, 0, info->size);
+
+  return GST_MEMORY_CAST (mem);
+}
+
+static GstMemory *
 gst_cuda_allocator_alloc_internal (GstCudaAllocator * self,
     GstCudaContext * context, GstCudaStream * stream, const GstVideoInfo * info,
     guint width_in_bytes, guint alloc_height, gboolean stream_ordered,
     GstCudaMemoryPool * pool)
 {
-  GstCudaMemoryPrivate *priv;
-  GstCudaMemory *mem;
   CUdeviceptr data;
   gboolean ret = FALSE;
   GstVideoInfo alloc_info;
-  gint texture_align = gst_cuda_context_get_texture_alignment (context);
   auto stream_handle = gst_cuda_stream_get_handle (stream);
 
   if (!gst_cuda_allocator_calculate_layout (context, info, width_in_bytes,
@@ -365,25 +399,46 @@ gst_cuda_allocator_alloc_internal (GstCudaAllocator * self,
     return nullptr;
   }
 
-  mem = g_new0 (GstCudaMemory, 1);
-  mem->context = (GstCudaContext *) gst_object_ref (context);
-  mem->info = alloc_info;
-  mem->priv = priv = new GstCudaMemoryPrivate ();
+  auto priv = new GstCudaMemoryPrivate ();
+  priv->alloc.data = data;
+  if (stream_ordered)
+    priv->alloc.type = GstCudaAllocation::STREAM_ORDERED;
 
-  priv->data = data;
-  priv->pitch = alloc_info.stride[0];
-  priv->width_in_bytes = width_in_bytes;
-  priv->height = alloc_height;
-  priv->texture_align = texture_align;
-  priv->stream_ordred_alloc = stream_ordered;
-  if (stream)
-    priv->stream = gst_cuda_stream_ref (stream);
+  return gst_cuda_memory_new (self, context, stream, &alloc_info, priv,
+      width_in_bytes, alloc_height,
+      gst_cuda_context_get_texture_alignment (context));
+}
 
-  gst_memory_init (GST_MEMORY_CAST (mem), (GstMemoryFlags) 0,
-      GST_ALLOCATOR_CAST (self), nullptr, alloc_info.size, 0, 0,
-      alloc_info.size);
+static void
+gst_cuda_allocation_release (GstCudaAllocation * alloc, GstCudaStream * stream)
+{
+  if (!alloc->data)
+    return;
 
-  return GST_MEMORY_CAST (mem);
+  switch (alloc->type) {
+    case GstCudaAllocation::MALLOC:
+      gst_cuda_result (CuMemFree (alloc->data));
+      break;
+    case GstCudaAllocation::STREAM_ORDERED:
+      gst_cuda_result (CuMemFreeAsync (alloc->data,
+              gst_cuda_stream_get_handle (stream)));
+      break;
+    case GstCudaAllocation::WRAPPED:
+      alloc->notify (alloc->user_data);
+      break;
+    case GstCudaAllocation::MMAP:
+      gst_cuda_result (CuMemUnmap (alloc->data, alloc->max_size));
+      gst_cuda_result (CuMemAddressFree (alloc->data, alloc->max_size));
+      gst_cuda_result (CuMemRelease (alloc->handle));
+      if (alloc->exported) {
+#ifdef G_OS_WIN32
+        CloseHandle (alloc->os_handle);
+#else
+        close (alloc->os_handle);
+#endif
+      }
+      break;
+  }
 }
 
 static void
@@ -409,29 +464,7 @@ gst_cuda_allocator_free (GstAllocator * allocator, GstMemory * memory)
     }
   }
 
-  if (priv->notify) {
-    priv->notify (priv->user_data);
-  } else if (priv->data) {
-    if (priv->alloc_method == GST_CUDA_MEMORY_ALLOC_MMAP) {
-      gst_cuda_result (CuMemUnmap (priv->data, priv->max_size));
-      gst_cuda_result (CuMemAddressFree (priv->data, priv->max_size));
-      gst_cuda_result (CuMemRelease (priv->handle));
-      if (priv->exported) {
-#ifdef G_OS_WIN32
-        CloseHandle (priv->os_handle);
-#else
-        close (priv->os_handle);
-#endif
-      }
-    } else {
-      if (priv->stream_ordred_alloc) {
-        gst_cuda_result (CuMemFreeAsync (priv->data,
-                gst_cuda_stream_get_handle (priv->stream)));
-      } else {
-        gst_cuda_result (CuMemFree (priv->data));
-      }
-    }
-  }
+  gst_cuda_allocation_release (&priv->alloc, priv->stream);
 
   if (priv->staging)
     gst_cuda_result (CuMemFreeHost (priv->staging));
@@ -440,9 +473,7 @@ gst_cuda_allocator_free (GstAllocator * allocator, GstMemory * memory)
   gst_clear_cuda_stream (&priv->stream);
   gst_object_unref (mem->context);
 
-  delete mem->priv;
-
-  g_free (mem);
+  delete priv;
 }
 
 static gboolean
@@ -468,7 +499,7 @@ gst_cuda_memory_upload (GstCudaAllocator * self, GstCudaMemory * mem)
   param.srcPitch = priv->pitch;
 
   param.dstMemoryType = CU_MEMORYTYPE_DEVICE;
-  param.dstDevice = (CUdeviceptr) priv->data;
+  param.dstDevice = (CUdeviceptr) priv->alloc.data;
   param.dstPitch = priv->pitch;
   param.WidthInBytes = priv->width_in_bytes;
   param.Height = priv->height;
@@ -518,7 +549,7 @@ gst_cuda_memory_download (GstCudaAllocator * self, GstCudaMemory * mem)
   }
 
   param.srcMemoryType = CU_MEMORYTYPE_DEVICE;
-  param.srcDevice = (CUdeviceptr) priv->data;
+  param.srcDevice = (CUdeviceptr) priv->alloc.data;
   param.srcPitch = priv->pitch;
 
   param.dstMemoryType = CU_MEMORYTYPE_HOST;
@@ -564,7 +595,7 @@ cuda_mem_map (GstMemory * mem, gsize maxsize, GstMapFlags flags)
         GST_MINI_OBJECT_FLAG_SET (mem, GST_CUDA_MEMORY_TRANSFER_NEED_SYNC);
     }
 
-    return (gpointer) priv->data;
+    return (gpointer) priv->alloc.data;
   }
 
   /* First CPU access, must be downloaded */
@@ -873,7 +904,7 @@ gst_cuda_memory_get_texture (GstCudaMemory * mem, guint plane,
     return TRUE;
   }
 
-  src_ptr = (CUdeviceptr) (((guint8 *) priv->data) + mem->info.offset[plane]);
+  src_ptr = priv->alloc.data + mem->info.offset[plane];
   if (priv->texture_align > 0 && (src_ptr % priv->texture_align) != 0) {
     GST_INFO_OBJECT (alloc, "Plane %d data is not aligned", plane);
     return FALSE;
@@ -950,7 +981,7 @@ gst_cuda_memory_get_user_data (GstCudaMemory * mem)
 {
   g_return_val_if_fail (gst_is_cuda_memory ((GstMemory *) mem), nullptr);
 
-  return mem->priv->user_data;
+  return mem->priv->alloc.user_data;
 }
 
 /**
@@ -1028,7 +1059,10 @@ gst_cuda_memory_get_alloc_method (GstCudaMemory * mem)
   g_return_val_if_fail (gst_is_cuda_memory (GST_MEMORY_CAST (mem)),
       GST_CUDA_MEMORY_ALLOC_UNKNOWN);
 
-  return mem->priv->alloc_method;
+  if (mem->priv->alloc.type == GstCudaAllocation::MMAP)
+    return GST_CUDA_MEMORY_ALLOC_MMAP;
+
+  return GST_CUDA_MEMORY_ALLOC_MALLOC;
 }
 
 /**
@@ -1058,27 +1092,28 @@ gst_cuda_memory_export (GstCudaMemory * mem, gpointer os_handle)
 
   priv = mem->priv;
 
-  if (priv->alloc_method != GST_CUDA_MEMORY_ALLOC_MMAP)
+  auto alloc = &priv->alloc;
+  if (alloc->type != GstCudaAllocation::MMAP)
     return FALSE;
 
-  if (priv->alloc_prop.requestedHandleTypes == CU_MEM_HANDLE_TYPE_NONE)
+  if (alloc->alloc_prop.requestedHandleTypes == CU_MEM_HANDLE_TYPE_NONE)
     return FALSE;
 
   std::lock_guard < std::mutex > lk (priv->lock);
-  if (!priv->exported) {
+  if (!alloc->exported) {
     CUresult ret;
 
-    ret = CuMemExportToShareableHandle ((void *) &priv->os_handle, priv->handle,
-        priv->alloc_prop.requestedHandleTypes, 0);
+    ret = CuMemExportToShareableHandle ((void *) &alloc->os_handle,
+        alloc->handle, alloc->alloc_prop.requestedHandleTypes, 0);
     if (!gst_cuda_result (ret))
       return FALSE;
 
-    priv->exported = TRUE;
+    alloc->exported = TRUE;
   }
 #ifdef G_OS_WIN32
-  *((HANDLE *) os_handle) = priv->os_handle;
+  *((HANDLE *) os_handle) = alloc->os_handle;
 #else
-  *((int *) os_handle) = priv->os_handle;
+  *((int *) os_handle) = alloc->os_handle;
 #endif
 
   return TRUE;
@@ -1287,9 +1322,6 @@ gst_cuda_allocator_alloc_wrapped (GstCudaAllocator * allocator,
     GstCudaContext * context, GstCudaStream * stream, const GstVideoInfo * info,
     CUdeviceptr dev_ptr, gpointer user_data, GDestroyNotify notify)
 {
-  GstCudaMemory *mem;
-  GstCudaMemoryPrivate *priv;
-
   if (!allocator)
     allocator = (GstCudaAllocator *) _gst_cuda_allocator;
 
@@ -1299,26 +1331,20 @@ gst_cuda_allocator_alloc_wrapped (GstCudaAllocator * allocator,
   g_return_val_if_fail (info, nullptr);
   g_return_val_if_fail (dev_ptr, nullptr);
 
-  mem = g_new0 (GstCudaMemory, 1);
-  mem->priv = priv = new GstCudaMemoryPrivate ();
+  auto priv = new GstCudaMemoryPrivate ();
+  priv->alloc.data = dev_ptr;
+  priv->alloc.user_data = user_data;
+  if (notify) {
+    priv->alloc.type = GstCudaAllocation::WRAPPED;
+    priv->alloc.notify = notify;
+  }
 
-  priv->data = dev_ptr;
-  priv->pitch = info->stride[0];
-  priv->width_in_bytes = GST_VIDEO_INFO_COMP_WIDTH (info, 0) *
+  guint width_in_bytes = GST_VIDEO_INFO_COMP_WIDTH (info, 0) *
       GST_VIDEO_INFO_COMP_PSTRIDE (info, 0);
-  priv->height = info->size / priv->pitch;
-  if (stream)
-    priv->stream = gst_cuda_stream_ref (stream);
-  priv->user_data = user_data;
-  priv->notify = notify;
+  guint alloc_height = info->size / (gsize) info->stride[0];
 
-  mem->context = (GstCudaContext *) gst_object_ref (context);
-  mem->info = *info;
-
-  gst_memory_init (GST_MEMORY_CAST (mem), (GstMemoryFlags) 0,
-      GST_ALLOCATOR_CAST (allocator), nullptr, info->size, 0, 0, info->size);
-
-  return GST_MEMORY_CAST (mem);
+  return gst_cuda_memory_new (allocator, context, stream, info, priv,
+      width_in_bytes, alloc_height, 0);
 }
 
 void
@@ -1356,7 +1382,7 @@ gst_cuda_memory_is_stream_ordered (GstMemory * mem)
 
   cmem = GST_CUDA_MEMORY_CAST (mem);
 
-  return cmem->priv->stream_ordred_alloc;
+  return cmem->priv->alloc.type == GstCudaAllocation::STREAM_ORDERED;
 }
 
 /**
@@ -1384,16 +1410,12 @@ gst_cuda_allocator_virtual_alloc (GstCudaAllocator * allocator,
   guint alloc_height;
   guint id = 0;
   size_t granularity;
-  size_t stride;
-  size_t size;
   size_t max_size;
   CUresult ret;
-  gint texture_alignment;
   CUmemGenericAllocationHandle handle;
   CUdeviceptr ptr;
   CUmemAccessDesc access_desc;
   GstCudaMemoryPrivate *priv;
-  GstCudaMemory *mem;
   GstVideoInfo alloc_info;
 
   g_return_val_if_fail (GST_IS_CUDA_CONTEXT (context), nullptr);
@@ -1417,14 +1439,12 @@ gst_cuda_allocator_virtual_alloc (GstCudaAllocator * allocator,
     allocator = (GstCudaAllocator *) _gst_cuda_allocator;
 
   alloc_height = gst_cuda_allocator_calculate_alloc_height (info);
-  texture_alignment = gst_cuda_context_get_texture_alignment (context);
 
   if (!gst_cuda_allocator_calculate_layout (context, info, info->stride[0],
           alloc_height, &alloc_info)) {
     GST_ERROR_OBJECT (context, "Couldn't calculate aligned info");
     return nullptr;
   }
-  stride = alloc_info.stride[0];
 
   if (!gst_cuda_context_push (context))
     return nullptr;
@@ -1435,8 +1455,7 @@ gst_cuda_allocator_virtual_alloc (GstCudaAllocator * allocator,
     goto error;
   }
 
-  size = stride * alloc_height;
-  max_size = do_align (size, granularity);
+  max_size = do_align (alloc_info.size, granularity);
 
   ret = CuMemCreate (&handle, max_size, prop, 0);
   if (!gst_cuda_result (ret)) {
@@ -1474,27 +1493,16 @@ gst_cuda_allocator_virtual_alloc (GstCudaAllocator * allocator,
 
   gst_cuda_context_pop (nullptr);
 
-  mem = g_new0 (GstCudaMemory, 1);
-  mem->context = (GstCudaContext *) gst_object_ref (context);
-  mem->info = alloc_info;
-  mem->priv = priv = new GstCudaMemoryPrivate ();
+  priv = new GstCudaMemoryPrivate ();
+  priv->alloc.data = ptr;
+  priv->alloc.type = GstCudaAllocation::MMAP;
+  priv->alloc.max_size = max_size;
+  priv->alloc.handle = handle;
+  priv->alloc.alloc_prop = *prop;
 
-  priv->data = ptr;
-  priv->pitch = stride;
-  priv->width_in_bytes = info->stride[0];
-  priv->height = alloc_height;
-  priv->texture_align = texture_alignment;
-  if (stream)
-    priv->stream = gst_cuda_stream_ref (stream);
-  priv->alloc_method = GST_CUDA_MEMORY_ALLOC_MMAP;
-  priv->max_size = max_size;
-  priv->handle = handle;
-  priv->alloc_prop = *prop;
-
-  gst_memory_init (GST_MEMORY_CAST (mem), (GstMemoryFlags) 0,
-      GST_ALLOCATOR_CAST (allocator), nullptr, max_size, 0, 0, size);
-
-  return GST_MEMORY_CAST (mem);
+  return gst_cuda_memory_new (allocator, context, stream, &alloc_info, priv,
+      info->stride[0], alloc_height,
+      gst_cuda_context_get_texture_alignment (context));
 
 error:
   gst_cuda_context_pop (nullptr);
