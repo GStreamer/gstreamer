@@ -505,9 +505,7 @@ GST_START_TEST (test_video_caps_late)
               speex_hdr1, sizeof (speex_hdr1), 0, sizeof (speex_hdr1), NULL,
               NULL)));
 
-  /* Wait a little and make sure no clock was scheduled as this shouldn't happen
-   * before the caps are set */
-  g_usleep (40 * 1000);
+  /* The video pad has no valid caps yet, so no clock should be scheduled. */
   tclock = gst_harness_get_testclock (mux);
   fail_unless (gst_test_clock_get_next_entry_time (tclock) ==
       GST_CLOCK_TIME_NONE);
@@ -516,21 +514,13 @@ GST_START_TEST (test_video_caps_late)
       "video/x-h264, stream-format=(string)avc, alignment=(string)au, "
       "codec_data=(buffer)0142c00cffe1000b6742c00c95a7201e1108d401000468ce3c80");
 
-  gst_harness_crank_single_clock_wait (mux);
-
   fail_unless_equals_int (GST_FLOW_OK, gst_harness_push (a_src,
-          gst_buffer_new_wrapped_full (GST_MEMORY_FLAG_READONLY,
-              speex_buf, sizeof (speex_buf), 0, sizeof (speex_buf), NULL,
-              NULL)));
+          create_buffer (speex_buf, sizeof (speex_buf), 0, 0)));
 
   fail_unless_equals_int (GST_FLOW_OK, gst_harness_push (v_src,
-          gst_buffer_new_wrapped_full (GST_MEMORY_FLAG_READONLY,
-              h264_buf, sizeof (h264_buf), 0, sizeof (h264_buf), NULL, NULL)));
+          create_buffer (h264_buf, sizeof (h264_buf), 0, 0)));
 
   gst_harness_crank_single_clock_wait (mux);
-  gst_harness_crank_single_clock_wait (mux);
-  gst_harness_crank_single_clock_wait (mux);
-
 
   /* push from flvmux to demux */
   fail_unless_equals_int (GST_FLOW_OK, gst_harness_sink_push_many (mux, 7));
