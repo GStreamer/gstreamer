@@ -1213,7 +1213,7 @@ gst_flv_mux_create_header (GstFlvMux * mux)
   data[3] = 0x01;               /* Version */
 
   have_audio = mux->audio_pads != NULL
-      && gst_flv_mux_pads_codec_valid (mux->video_pads);
+      && gst_flv_mux_pads_codec_valid (mux->audio_pads);
   have_video = mux->video_pads != NULL
       && gst_flv_mux_pads_codec_valid (mux->video_pads);
 
