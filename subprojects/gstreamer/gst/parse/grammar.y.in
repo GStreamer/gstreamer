@@ -2027,7 +2027,7 @@ priv_gst_parse_launch (const gchar *str, GError **error, GstParseContext *ctx,
     if (err) {
        if(-1==err){
           SET_ERROR (&g, GST_PARSE_ERROR_NO_SUCH_ELEMENT,
-              "No sink-element named \"%s\" - omitting link", l->src.name);
+              "No sink-element named \"%s\" - omitting link", l->sink.name);
        }else{
           /* probably a missing element which we've handled already */
           SET_ERROR (&g, GST_PARSE_ERROR_NO_SUCH_ELEMENT,
