@@ -1079,8 +1079,7 @@ gst_d3d12_encoder_output_loop (GstD3D12Encoder * self)
     if (priv->flushing) {
       GST_DEBUG_OBJECT (self, "We are flushing");
       gst_d3d12_encoder_buffer_unref (output_data.buffer);
-      gst_clear_buffer (&output_data.frame->output_buffer);
-      gst_video_encoder_finish_frame (encoder, output_data.frame);
+      gst_video_encoder_release_frame (encoder, output_data.frame);
     } else if (priv->last_flow == GST_FLOW_OK) {
       ComPtr < ID3D12Resource > resolved_metadata;
       ComPtr < ID3D12Resource > bitstream;
@@ -1101,8 +1100,7 @@ gst_d3d12_encoder_output_loop (GstD3D12Encoder * self)
       if (!resolve_ret) {
         GST_ERROR_OBJECT (self, "Couldn't resolve bitstream buffer");
         priv->last_flow = GST_FLOW_ERROR;
-        gst_clear_buffer (&frame->output_buffer);
-        gst_video_encoder_finish_frame (encoder, frame);
+        gst_video_encoder_release_frame (encoder, frame);
       } else {
         /* TODO: calculate dts in case of bframe is used */
         frame->dts = frame->pts;
@@ -1117,8 +1115,7 @@ gst_d3d12_encoder_output_loop (GstD3D12Encoder * self)
       GST_DEBUG_OBJECT (self, "Dropping framem last flow return was %s",
           gst_flow_get_name (priv->last_flow));
       gst_d3d12_encoder_buffer_unref (output_data.buffer);
-      gst_clear_buffer (&output_data.frame->output_buffer);
-      gst_video_encoder_finish_frame (encoder, output_data.frame);
+      gst_video_encoder_release_frame (encoder, output_data.frame);
     }
   }
 
@@ -1138,24 +1135,26 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
 
   if (!priv->session) {
     GST_ERROR_OBJECT (self, "Encoding session is not configured");
+    gst_video_encoder_release_frame (encoder, frame);
     return GST_FLOW_ERROR;
   }
 
   if (!priv->session->encoder || !priv->session->heap) {
     GST_ERROR_OBJECT (self, "Previous reconfigure failed");
+    gst_video_encoder_release_frame (encoder, frame);
     return GST_FLOW_ERROR;
   }
 
   if (priv->last_flow != GST_FLOW_OK) {
     GST_WARNING_OBJECT (self, "Last flow was %s",
         gst_flow_get_name (priv->last_flow));
-    gst_video_encoder_finish_frame (encoder, frame);
+    gst_video_encoder_release_frame (encoder, frame);
     return priv->last_flow;
   }
 
   auto upload = gst_d3d12_encoder_upload_frame (self, frame->input_buffer);
   if (!upload) {
-    gst_video_encoder_finish_frame (encoder, frame);
+    gst_video_encoder_release_frame (encoder, frame);
     return GST_FLOW_ERROR;
   }
 
@@ -1167,7 +1166,7 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
   if (!gst_d3d12_cmd_alloc_pool_acquire (priv->cmd->ca_pool, &gst_ca)) {
     GST_ERROR_OBJECT (self, "Couldn't acquire command allocator");
     gst_d3d12_fence_data_unref (fence_data);
-    gst_video_encoder_finish_frame (encoder, frame);
+    gst_video_encoder_release_frame (encoder, frame);
     return GST_FLOW_ERROR;
   }
 
@@ -1178,7 +1177,7 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
   if (!gst_d3d12_result (hr, self->device)) {
     GST_ERROR_OBJECT (self, "Couldn't reset command allocator");
     gst_d3d12_fence_data_unref (fence_data);
-    gst_video_encoder_finish_frame (encoder, frame);
+    gst_video_encoder_release_frame (encoder, frame);
     return GST_FLOW_ERROR;
   }
 
@@ -1193,7 +1192,7 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
   if (!gst_d3d12_result (hr, self->device)) {
     GST_ERROR_OBJECT (self, "Couldn't reset command list");
     gst_d3d12_fence_data_unref (fence_data);
-    gst_video_encoder_finish_frame (encoder, frame);
+    gst_video_encoder_release_frame (encoder, frame);
     return GST_FLOW_ERROR;
   }
 
@@ -1210,7 +1209,7 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
           &need_new_session)) {
     GST_ERROR_OBJECT (self, "Start frame failed");
     gst_d3d12_fence_data_unref (fence_data);
-    gst_video_encoder_finish_frame (encoder, frame);
+    gst_video_encoder_release_frame (encoder, frame);
     return GST_FLOW_ERROR;
   }
 
@@ -1235,7 +1234,7 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
     if (!gst_d3d12_result (hr, self->device)) {
       GST_ERROR_OBJECT (self, "Couldn't create encoder");
       gst_d3d12_fence_data_unref (fence_data);
-      gst_video_encoder_finish_frame (encoder, frame);
+      gst_video_encoder_release_frame (encoder, frame);
       return GST_FLOW_ERROR;
     }
 
@@ -1250,7 +1249,7 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
     if (!gst_d3d12_result (hr, self->device)) {
       GST_ERROR_OBJECT (self, "Couldn't create encoder heap");
       gst_d3d12_fence_data_unref (fence_data);
-      gst_video_encoder_finish_frame (encoder, frame);
+      gst_video_encoder_release_frame (encoder, frame);
       return GST_FLOW_ERROR;
     }
   }
@@ -1289,9 +1288,8 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
     GST_ERROR_OBJECT (self, "Couldn't acquire bitstream buffer");
     GST_VIDEO_ENCODER_STREAM_LOCK (self);
     klass->end_frame (self);
-    gst_clear_buffer (&frame->output_buffer);
     gst_d3d12_fence_data_unref (fence_data);
-    gst_video_encoder_finish_frame (encoder, frame);
+    gst_video_encoder_release_frame (encoder, frame);
     return GST_FLOW_ERROR;
   }
   GST_VIDEO_ENCODER_STREAM_LOCK (self);
@@ -1339,8 +1337,7 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
   if (!gst_d3d12_result (hr, self->device)) {
     GST_ERROR_OBJECT (self, "Couldn't close command list");
     gst_d3d12_fence_data_unref (fence_data);
-    gst_clear_buffer (&frame->output_buffer);
-    gst_video_encoder_finish_frame (encoder, frame);
+    gst_video_encoder_release_frame (encoder, frame);
     return GST_FLOW_ERROR;
   }
 
@@ -1357,8 +1354,7 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
   if (!gst_d3d12_result (hr, self->device)) {
     GST_ERROR_OBJECT (self, "Couldn't execute command list");
     gst_d3d12_fence_data_unref (fence_data);
-    gst_clear_buffer (&frame->output_buffer);
-    gst_video_encoder_finish_frame (encoder, frame);
+    gst_video_encoder_release_frame (encoder, frame);
     return GST_FLOW_ERROR;
   }
 
