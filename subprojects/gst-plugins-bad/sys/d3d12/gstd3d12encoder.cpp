@@ -118,6 +118,10 @@ struct GstD3D12EncoderPrivate
     g_clear_pointer (&input_state, gst_video_codec_state_unref);
   }
 
+  guint gop_size = 0;
+  guint64 gop_position = 0;
+  guint64 display_order = 0;
+
   GstD3D12EncoderConfig config = { };
   D3D12_VIDEO_ENCODER_DESC encoder_desc = { };
   D3D12_VIDEO_ENCODER_HEAP_DESC heap_desc = { };
@@ -370,6 +374,7 @@ gst_d3d12_encoder_start (GstVideoEncoder * encoder)
     return FALSE;
   }
 
+  priv->display_order = 0;
   priv->last_flow = GST_FLOW_OK;
 
   return TRUE;
@@ -1226,33 +1231,54 @@ gst_d3d12_encoder_output_loop (GstD3D12Encoder * self)
   return nullptr;
 }
 
-static GstFlowReturn
-gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
-    GstVideoCodecFrame * frame)
+void
+gst_d3d12_encoder_reset_gop (GstD3D12Encoder * encoder, guint gop_size)
 {
-  auto self = GST_D3D12_ENCODER (encoder);
+  auto priv = encoder->priv;
+
+  priv->gop_size = gop_size;
+  priv->gop_position = 0;
+}
+
+static gboolean
+gst_d3d12_encoder_check_needs_new_session (D3D12_VIDEO_ENCODER_SUPPORT_FLAGS
+    support_flags, D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAGS seq_flags)
+{
+  bool rc_updated = (seq_flags &
+      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_RATE_CONTROL_CHANGE) != 0;
+  bool can_rc_update = CHECK_SUPPORT_FLAG (support_flags,
+      RATE_CONTROL_RECONFIGURATION_AVAILABLE);
+  if (rc_updated && !can_rc_update)
+    return TRUE;
+
+  bool layout_updated = (seq_flags &
+      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_SUBREGION_LAYOUT_CHANGE) != 0;
+  bool can_layout_update = CHECK_SUPPORT_FLAG (support_flags,
+      SUBREGION_LAYOUT_RECONFIGURATION_AVAILABLE);
+  if (layout_updated && !can_layout_update)
+    return TRUE;
+
+  bool gop_updated = (seq_flags &
+      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_GOP_SEQUENCE_CHANGE) != 0;
+  bool can_gop_update = CHECK_SUPPORT_FLAG (support_flags,
+      SEQUENCE_GOP_RECONFIGURATION_AVAILABLE);
+  if (gop_updated && !can_gop_update)
+    return TRUE;
+
+  return FALSE;
+}
+
+static GstFlowReturn
+gst_d3d12_encoder_encode_frame (GstD3D12Encoder * self,
+    const GstD3D12EncoderFrame * enc_frame,
+    D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAGS seq_flags,
+    gboolean need_new_session, guint prev_max_subregions)
+{
+  auto encoder = GST_VIDEO_ENCODER (self);
   auto priv = self->priv;
   auto & config = priv->config;
   auto klass = GST_D3D12_ENCODER_GET_CLASS (self);
-
-  if (!priv->session) {
-    GST_ERROR_OBJECT (self, "Encoding session is not configured");
-    gst_video_encoder_release_frame (encoder, frame);
-    return GST_FLOW_ERROR;
-  }
-
-  if (!priv->session->encoder || !priv->session->heap) {
-    GST_ERROR_OBJECT (self, "Previous reconfigure failed");
-    gst_video_encoder_release_frame (encoder, frame);
-    return GST_FLOW_ERROR;
-  }
-
-  if (priv->last_flow != GST_FLOW_OK) {
-    GST_WARNING_OBJECT (self, "Last flow was %s",
-        gst_flow_get_name (priv->last_flow));
-    gst_video_encoder_release_frame (encoder, frame);
-    return priv->last_flow;
-  }
+  auto frame = enc_frame->frame;
 
   auto upload = gst_d3d12_encoder_upload_frame (self, frame->input_buffer);
   if (!upload) {
@@ -1303,12 +1329,10 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
   D3D12_VIDEO_ENCODER_ENCODEFRAME_OUTPUT_ARGUMENTS out_args = { };
   D3D12_VIDEO_ENCODER_RESOLVE_METADATA_INPUT_ARGUMENTS meta_in_args = { };
   D3D12_VIDEO_ENCODER_RESOLVE_METADATA_OUTPUT_ARGUMENTS meta_out_args = { };
-  auto prev_max_subregions = config.max_subregions;
-  gboolean need_new_session = FALSE;
-  if (!klass->start_frame (self, video_device, frame,
-          &in_args.SequenceControlDesc,
-          &in_args.PictureControlDesc, &out_args.ReconstructedPicture, &config,
-          &need_new_session)) {
+  in_args.SequenceControlDesc.Flags = seq_flags;
+  if (!klass->start_frame (self, enc_frame, &in_args.SequenceControlDesc,
+          &in_args.PictureControlDesc, &out_args.ReconstructedPicture,
+          &config)) {
     GST_ERROR_OBJECT (self, "Start frame failed");
     gst_d3d12_fence_data_unref (fence_data);
     gst_video_encoder_release_frame (encoder, frame);
@@ -1494,6 +1518,70 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
 }
 
 static GstFlowReturn
+gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
+    GstVideoCodecFrame * frame)
+{
+  auto self = GST_D3D12_ENCODER (encoder);
+  auto priv = self->priv;
+  auto & config = priv->config;
+  auto klass = GST_D3D12_ENCODER_GET_CLASS (self);
+
+  if (!priv->session) {
+    GST_ERROR_OBJECT (self, "Encoding session is not configured");
+    gst_video_encoder_release_frame (encoder, frame);
+    return GST_FLOW_ERROR;
+  }
+
+  if (!priv->session->encoder || !priv->session->heap) {
+    GST_ERROR_OBJECT (self, "Previous reconfigure failed");
+    gst_video_encoder_release_frame (encoder, frame);
+    return GST_FLOW_ERROR;
+  }
+
+  if (priv->last_flow != GST_FLOW_OK) {
+    GST_WARNING_OBJECT (self, "Last flow was %s",
+        gst_flow_get_name (priv->last_flow));
+    gst_video_encoder_release_frame (encoder, frame);
+    return priv->last_flow;
+  }
+
+  auto prev_max_subregions = config.max_subregions;
+  auto seq_flags = D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_NONE;
+  gboolean level_changed = FALSE;
+  if (!klass->reconfigure (self, priv->cmd->video_device.Get (), &config,
+          &seq_flags, &level_changed)) {
+    GST_ERROR_OBJECT (self, "Reconfigure failed");
+    gst_video_encoder_release_frame (encoder, frame);
+    return GST_FLOW_ERROR;
+  }
+
+  gboolean need_new_session = level_changed ||
+      gst_d3d12_encoder_check_needs_new_session (config.support_flags,
+      seq_flags);
+  if (need_new_session || GST_VIDEO_CODEC_FRAME_IS_FORCE_KEYFRAME (frame))
+    priv->gop_position = 0;
+
+  GstD3D12EncoderFrame enc_frame = { };
+  enc_frame.frame = frame;
+  enc_frame.display_order = priv->display_order++;
+  if (priv->gop_position == 0) {
+    GST_LOG_OBJECT (self, "Sync point at frame %" G_GUINT64_FORMAT,
+        enc_frame.display_order);
+    enc_frame.type = GST_D3D12_ENCODER_FRAME_IDR;
+    GST_VIDEO_CODEC_FRAME_SET_SYNC_POINT (frame);
+  } else {
+    enc_frame.type = GST_D3D12_ENCODER_FRAME_P;
+  }
+
+  priv->gop_position++;
+  if (priv->gop_size && priv->gop_position >= priv->gop_size)
+    priv->gop_position = 0;
+
+  return gst_d3d12_encoder_encode_frame (self, &enc_frame, seq_flags,
+      need_new_session, prev_max_subregions);
+}
+
+static GstFlowReturn
 gst_d3d12_encoder_finish (GstVideoEncoder * encoder)
 {
   auto self = GST_D3D12_ENCODER (encoder);
@@ -1632,32 +1720,4 @@ gst_d3d12_encoder_sei_insert_mode_get_type (void)
   } GST_D3D12_CALL_ONCE_END;
 
   return type;
-}
-
-gboolean
-gst_d3d12_encoder_check_needs_new_session (D3D12_VIDEO_ENCODER_SUPPORT_FLAGS
-    support_flags, D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAGS seq_flags)
-{
-  bool rc_updated = (seq_flags &
-      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_RATE_CONTROL_CHANGE) != 0;
-  bool can_rc_update = CHECK_SUPPORT_FLAG (support_flags,
-      RATE_CONTROL_RECONFIGURATION_AVAILABLE);
-  if (rc_updated && !can_rc_update)
-    return TRUE;
-
-  bool layout_updated = (seq_flags &
-      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_SUBREGION_LAYOUT_CHANGE) != 0;
-  bool can_layout_update = CHECK_SUPPORT_FLAG (support_flags,
-      SUBREGION_LAYOUT_RECONFIGURATION_AVAILABLE);
-  if (layout_updated && !can_layout_update)
-    return TRUE;
-
-  bool gop_updated = (seq_flags &
-      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_GOP_SEQUENCE_CHANGE) != 0;
-  bool can_gop_update = CHECK_SUPPORT_FLAG (support_flags,
-      SEQUENCE_GOP_RECONFIGURATION_AVAILABLE);
-  if (gop_updated && !can_gop_update)
-    return TRUE;
-
-  return FALSE;
 }

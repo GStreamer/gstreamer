@@ -35,6 +35,19 @@ G_BEGIN_DECLS
 
 struct GstD3D12EncoderPrivate;
 
+enum GstD3D12EncoderFrameType
+{
+  GST_D3D12_ENCODER_FRAME_IDR,
+  GST_D3D12_ENCODER_FRAME_P,
+};
+
+struct GstD3D12EncoderFrame
+{
+  GstVideoCodecFrame *frame;
+  GstD3D12EncoderFrameType type;
+  guint64 display_order;
+};
+
 struct GstD3D12EncoderConfig
 {
   D3D12_VIDEO_ENCODER_PROFILE_DESC profile_desc;
@@ -98,14 +111,18 @@ struct GstD3D12EncoderClass
                                GstVideoCodecState * state,
                                GstD3D12EncoderConfig * config);
 
-  gboolean  (*start_frame)    (GstD3D12Encoder * encoder,
+  gboolean  (*reconfigure)    (GstD3D12Encoder * encoder,
                                ID3D12VideoDevice * video_device,
-                               GstVideoCodecFrame * frame,
+                               GstD3D12EncoderConfig * config,
+                               D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAGS * seq_flags,
+                               gboolean * level_changed);
+
+  gboolean  (*start_frame)    (GstD3D12Encoder * encoder,
+                               const GstD3D12EncoderFrame * enc_frame,
                                D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_DESC * seq_ctrl,
                                D3D12_VIDEO_ENCODER_PICTURE_CONTROL_DESC * picture_ctrl,
                                D3D12_VIDEO_ENCODER_RECONSTRUCTED_PICTURE * recon_pic,
-                               GstD3D12EncoderConfig * config,
-                               gboolean * need_new_session);
+                               const GstD3D12EncoderConfig * config);
 
   gboolean  (*end_frame)      (GstD3D12Encoder * encoder);
 
@@ -115,8 +132,7 @@ struct GstD3D12EncoderClass
 
 GType gst_d3d12_encoder_get_type (void);
 
-gboolean gst_d3d12_encoder_check_needs_new_session (D3D12_VIDEO_ENCODER_SUPPORT_FLAGS support_flags,
-                                                    D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAGS seq_flags);
+void gst_d3d12_encoder_reset_gop (GstD3D12Encoder * encoder, guint gop_size);
 
 #define CHECK_SUPPORT_FLAG(flags, f) \
     ((flags & D3D12_VIDEO_ENCODER_SUPPORT_FLAG_ ##f) != 0)
