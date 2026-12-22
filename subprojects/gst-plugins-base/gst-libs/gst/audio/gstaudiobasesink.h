@@ -71,7 +71,7 @@ G_BEGIN_DECLS
  *
  * Get the #GstClock of @obj.
  */
-#define GST_AUDIO_BASE_SINK_CLOCK(obj)   (GST_AUDIO_BASE_SINK (obj)->clock)
+#define GST_AUDIO_BASE_SINK_CLOCK(obj)   (GST_AUDIO_BASE_SINK (obj)->provided_clock)
 /**
  * GST_AUDIO_BASE_SINK_PAD:
  * @obj: a #GstAudioBaseSink
