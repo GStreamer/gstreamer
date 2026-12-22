@@ -1199,7 +1199,7 @@ gst_nv_av1_encoder_set_format (GstNvEncoder * encoder,
   g_mutex_unlock (&self->prop_lock);
 
   if (bframe_aborted)
-    g_object_notify (G_OBJECT (self), "b-frames");
+    g_object_notify (G_OBJECT (self), "bframes");
   if (weight_pred_aborted)
     g_object_notify (G_OBJECT (self), "weighted-pred");
   if (vbv_buffer_size_aborted)
