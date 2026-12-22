@@ -2573,6 +2573,7 @@ setup_borderline (GstVideoConverter * convert)
   if (convert->fill_border && (convert->out_height < convert->out_maxheight ||
           convert->out_width < convert->out_maxwidth)) {
     guint32 border_val;
+    gint64 a, r, g, b;
     gint i, w_sub;
     const GstVideoFormatInfo *out_finfo;
     const GstVideoFormatInfo *out_pack_finfo;
@@ -2592,16 +2593,15 @@ setup_borderline (GstVideoConverter * convert)
     out_finfo = convert->out_info.finfo;
     out_pack_finfo = gst_video_format_get_info (convert->pack_format);
 
-    border_val = GINT32_FROM_BE (convert->border_argb);
+    /* The border color is a numeric 0xAARRGGBB value on all platforms. */
+    border_val = convert->border_argb;
+    a = border_val >> 24;
+    r = (border_val >> 16) & 0xff;
+    g = (border_val >> 8) & 0xff;
+    b = border_val & 0xff;
 
     if (GST_VIDEO_FORMAT_INFO_IS_YUV (out_pack_finfo)) {
       MatrixData cm;
-      gint64 a, r, g, b;
-
-      b = (0xFF000000 & border_val) >> 24;
-      g = (0x00FF0000 & border_val) >> 16;
-      r = (0x0000FF00 & border_val) >> 8;
-      a = (0x000000FF & border_val);
 
       /* Get Color matrix. */
       color_matrix_set_identity (&cm);
@@ -2645,13 +2645,14 @@ setup_borderline (GstVideoConverter * convert)
           u = CLAMP (u, 0, 255);
           v = CLAMP (v, 0, 255);
 
-          border_val = (guint32) (a | (y << 8) | (u << 16) | (v << 24));
+          border_val = (guint32) ((a << 24) | (y << 16) | (u << 8) | v);
         }
       }
     }
 
     if (convert->pack_bits == 8) {
-      video_orc_splat_u32 (convert->borderline, border_val, width);
+      video_orc_splat_u32 (convert->borderline, GUINT32_TO_BE (border_val),
+          width);
     } else if (convert->pack_bits == 16) {
       if (GST_VIDEO_FORMAT_INFO_IS_YUV (out_pack_finfo)) {
         guint64 ayuv64;
@@ -2659,7 +2660,8 @@ setup_borderline (GstVideoConverter * convert)
         memcpy (&ayuv64, border_ayuv64, sizeof (ayuv64));
         video_orc_splat_u64 (convert->borderline, ayuv64, width);
       } else {
-        video_orc_splat2_u64 (convert->borderline, border_val, width);
+        video_orc_splat2_u64 (convert->borderline, GUINT32_TO_BE (border_val),
+            width);
       }
     } else if (convert->pack_bits == 32) {
       gfloat argb[4];
@@ -2670,10 +2672,10 @@ setup_borderline (GstVideoConverter * convert)
       if (GST_VIDEO_FORMAT_INFO_IS_YUV (out_pack_finfo)) {
         memcpy (argb, border_float, sizeof (argb));
       } else {
-        argb[0] = (border_val & 0xff) / 255.0f;
-        argb[1] = ((border_val >> 8) & 0xff) / 255.0f;
-        argb[2] = ((border_val >> 16) & 0xff) / 255.0f;
-        argb[3] = ((border_val >> 24) & 0xff) / 255.0f;
+        argb[0] = a / 255.0f;
+        argb[1] = r / 255.0f;
+        argb[2] = g / 255.0f;
+        argb[3] = b / 255.0f;
       }
 
       for (i = 0; i < width; i++)
