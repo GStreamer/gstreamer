@@ -547,6 +547,14 @@ group id from the tensor registry. This level describes tensors that are related
 For example ssd models produce 4 tensors that need to be interpreted together during
 tensor decoding. We use a `GstSet` because the order is irrelevant and a fixed value is required.
 
+A group is matched as a whole. The tensors of a group are sent together, so the
+group in the capabilities of a decoder and the group in the capabilities of its
+upstream element need the same number of tensors, and each tensor of one side is
+paired with a different tensor of the other side. Alternatives for a tensor are
+expressed inside the group or with a `GstCaps` that has several structures,
+never as additional members of the group. An additional member describes another
+tensor that has to be concurrently present.
+
 ```
  "(GstCaps)["
 ```

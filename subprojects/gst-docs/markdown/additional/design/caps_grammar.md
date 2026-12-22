@@ -88,6 +88,8 @@ UNIQUE_LIST = '(/uniquelist)' '{' TYPED_VALUE [ ',' TYPED_VALUE ]* '}'
 - No type constraints
 - Fixed type
 - Ensures uniqueness
+- Two unique lists are matched member for member, they need the same size and
+  each member is paired with a different member of the other list
 
 ### ARRAY
 ```
