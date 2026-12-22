@@ -363,7 +363,9 @@ gst_tcp_server_sink_init_send (GstMultiHandleSink * parent)
   g_source_set_callback (this->server_source,
       (GSourceFunc) gst_tcp_server_sink_socket_condition, gst_object_ref (this),
       (GDestroyNotify) gst_object_unref);
+  CLIENTS_LOCK (parent);
   g_source_attach (this->server_source, this->element.main_context);
+  CLIENTS_UNLOCK (parent);
 
   return TRUE;
 

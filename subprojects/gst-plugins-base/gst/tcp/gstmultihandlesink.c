@@ -578,11 +578,8 @@ gst_multi_handle_sink_add_full (GstMultiHandleSink * sink,
   GstMultiHandleSinkClass *mhsinkclass =
       GST_MULTI_HANDLE_SINK_GET_CLASS (mhsink);
 
-  if (!sink->running) {
-    g_warning ("Element %s must be set to READY, PAUSED or PLAYING state "
-        "before clients can be added", GST_OBJECT_NAME (sink));
-    return;
-  }
+  if (!g_atomic_int_get (&sink->running))
+    goto not_running;
 
   mhsinkclass->handle_debug (handle, debug);
   GST_DEBUG_OBJECT (sink, "%s adding client, sync_method %d, "
@@ -597,6 +594,11 @@ gst_multi_handle_sink_add_full (GstMultiHandleSink * sink,
   }
 
   CLIENTS_LOCK (sink);
+
+  if (!g_atomic_int_get (&sink->running)) {
+    CLIENTS_UNLOCK (sink);
+    goto not_running;
+  }
 
   /* check the hash to find a duplicate handle */
   clink = g_hash_table_lookup (mhsink->handle_hash,
@@ -648,6 +650,11 @@ duplicate:
         GST_CLIENT_STATUS_DUPLICATE);
     return;
   }
+
+not_running:
+  g_warning ("Element %s must be set to READY, PAUSED or PLAYING state "
+      "before clients can be added", GST_OBJECT_NAME (sink));
+  return;
 }
 
 /* "add" signal implementation */
@@ -2082,7 +2089,7 @@ gst_multi_handle_sink_start (GstBaseSink * bsink)
     mhsclass->init (mhsink);
   }
 
-  mhsink->running = TRUE;
+  g_atomic_int_set (&mhsink->running, TRUE);
 
   mhsink->thread = g_thread_new ("multihandlesink",
       (GThreadFunc) mhsclass->thread, mhsink);
@@ -2105,7 +2112,7 @@ gst_multi_handle_sink_stop (GstBaseSink * bsink)
   if (!GST_OBJECT_FLAG_IS_SET (bsink, GST_MULTI_HANDLE_SINK_OPEN))
     return TRUE;
 
-  mhsink->running = FALSE;
+  g_atomic_int_set (&mhsink->running, FALSE);
 
   mhclass->stop_pre (mhsink);
 
