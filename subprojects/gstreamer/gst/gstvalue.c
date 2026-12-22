@@ -5086,6 +5086,96 @@ gst_value_is_subset_array_array (const GValue * val_sub, const GValue * val_sup)
   return TRUE;
 }
 
+typedef gboolean (*GstValueUniqueListPairFunc) (const GValue * value1,
+    const GValue * value2);
+
+/* Augmenting path search. */
+static gboolean
+gst_value_unique_list_augment (guint size, const gboolean * compatible,
+    guint idx, gboolean * visited, gint * owner)
+{
+  guint j;
+
+  for (j = 0; j < size; j++) {
+    if (!compatible[idx * size + j] || visited[j])
+      continue;
+
+    visited[j] = TRUE;
+    if (owner[j] < 0 ||
+        gst_value_unique_list_augment (size, compatible, owner[j], visited,
+            owner)) {
+      owner[j] = idx;
+      return TRUE;
+    }
+  }
+
+  return FALSE;
+}
+
+/* Pair every member of @value1 with a different member of @value2 so that
+ * @func is TRUE for each pair, using bipartie matching. */
+static gboolean
+gst_value_unique_list_pair (const GValue * value1, const GValue * value2,
+    GstValueUniqueListPairFunc func, guint * pairing)
+{
+  guint size = VALUE_LIST_SIZE (value1);
+  gboolean *compatible, *visited;
+  gint *owner;
+  gboolean ret = TRUE;
+  guint i, j;
+
+  if (size != VALUE_LIST_SIZE (value2))
+    return FALSE;
+
+  if (size == 0)
+    return TRUE;
+
+  compatible = g_malloc_n (size * size, sizeof (gboolean));
+  visited = g_malloc_n (size, sizeof (gboolean));
+  owner = g_malloc_n (size, sizeof (gint));
+
+  for (i = 0; i < size; i++) {
+    owner[i] = -1;
+    for (j = 0; j < size; j++) {
+      compatible[i * size + j] = func (VALUE_LIST_GET_VALUE (value1, i),
+          VALUE_LIST_GET_VALUE (value2, j));
+    }
+  }
+
+  for (i = 0; i < size && ret; i++) {
+    memset (visited, 0, size * sizeof (gboolean));
+    ret = gst_value_unique_list_augment (size, compatible, i, visited, owner);
+  }
+
+  if (ret && pairing) {
+    for (j = 0; j < size; j++)
+      pairing[owner[j]] = j;
+  }
+
+  g_free (compatible);
+  g_free (visited);
+  g_free (owner);
+
+  return ret;
+}
+
+static gboolean
+gst_value_is_subset_unique_list_pair (const GValue * value1,
+    const GValue * value2)
+{
+  return gst_value_compare (value1, value2) == GST_VALUE_EQUAL
+      || gst_value_is_subset (value1, value2);
+}
+
+static gboolean
+gst_value_is_subset_unique_list (const GValue * value1, const GValue * value2)
+{
+  if (gst_value_is_fixed (value1) && gst_value_is_fixed (value2))
+    return FALSE;
+
+  return gst_value_unique_list_pair (value1, value2,
+      gst_value_is_subset_unique_list_pair, NULL);
+}
 
 /**
  * gst_value_is_subset:
@@ -5125,13 +5215,15 @@ gst_value_is_subset (const GValue * value1, const GValue * value2)
     return gst_value_is_subset_list (value1, value2);
   } else if (type2 == GST_TYPE_UNIQUE_LIST) {
     if (type1 == GST_TYPE_UNIQUE_LIST)
-      return gst_value_is_subset_list_list (value1, value2);
-    return gst_value_is_subset_list (value1, value2);
+      return gst_value_is_subset_unique_list (value1, value2);
+    return FALSE;
   } else if (type2 == GST_TYPE_CAPS) {
     return gst_caps_is_subset (gst_value_get_caps (value1),
         gst_value_get_caps (value2));
   } else if (type1 == GST_TYPE_ARRAY && type2 == GST_TYPE_ARRAY) {
     return gst_value_is_subset_array_array (value1, value2);
+  } else if (type1 == GST_TYPE_UNIQUE_LIST) {
+    return FALSE;
   }
 
   /*
@@ -5519,14 +5611,6 @@ gst_value_union_fraction_range_fraction_range (GValue * dest,
   return TRUE;
 }
 
-static gboolean
-gst_value_union_set_set (GValue * dest,
-    const GValue * src1, const GValue * src2)
-{
-  gst_value_unique_list_concat (dest, src1, src2);
-  return TRUE;
-}
-
 /****************
  * intersection *
  ****************/
@@ -5806,6 +5890,64 @@ beach:
 }
 
 static gboolean
+gst_value_intersect_unique_list_pair (const GValue * value1,
+    const GValue * value2)
+{
+  return gst_value_intersect (NULL, value1, value2);
+}
+
+static gboolean
+gst_value_intersect_unique_list (GValue * dest, const GValue * value1,
+    const GValue * value2)
+{
+  guint size = VALUE_LIST_SIZE (value1);
+  guint *pairing;
+  guint i;
+  gboolean ret;
+
+  if (size != VALUE_LIST_SIZE (value2))
+    return FALSE;
+
+  /* When one list is a subset of the other, the intersection is that list.
+   * This is checked first because the pairing made below only requires paired
+   * members to intersect, and several pairings can exist. It can select one in
+   * which a member is paired with a member that covers only a part of it, and
+   * the result is then smaller than the subset. */
+  if (dest) {
+    if (gst_value_unique_list_pair (value1, value2,
+            gst_value_is_subset_unique_list_pair, NULL)) {
+      gst_value_init_and_copy (dest, value1);
+      return TRUE;
+    }
+    if (gst_value_unique_list_pair (value2, value1,
+            gst_value_is_subset_unique_list_pair, NULL)) {
+      gst_value_init_and_copy (dest, value2);
+      return TRUE;
+    }
+  }
+
+  pairing = g_malloc_n (MAX (size, 1), sizeof (guint));
+
+  ret = gst_value_unique_list_pair (value1, value2,
+      gst_value_intersect_unique_list_pair, pairing);
+
+  if (ret && dest) {
+    g_value_init (dest, GST_TYPE_UNIQUE_LIST);
+    for (i = 0; i < size; i++) {
+      GValue member = { 0, };
+
+      gst_value_intersect (&member, VALUE_LIST_GET_VALUE (value1, i),
+          VALUE_LIST_GET_VALUE (value2, pairing[i]));
+      _gst_value_array_append_and_take_value (dest, &member);
+    }
+  }
+
+  g_free (pairing);
+
+  return ret;
+}
+
+static gboolean
 gst_value_intersect_list (GValue * dest, const GValue * value1,
     const GValue * value2)
 {
@@ -5818,10 +5960,8 @@ gst_value_intersect_list (GValue * dest, const GValue * value1,
   type2 = G_VALUE_TYPE (value2);
 
   /* Use optimized list-list intersection */
-  if (type1 == type2 && (type1 == GST_TYPE_LIST
-          || type1 == GST_TYPE_UNIQUE_LIST)) {
+  if (type1 == type2 && type1 == GST_TYPE_LIST)
     return gst_value_intersect_list_list (dest, value1, value2);
-  }
 
   if (type1 == GST_TYPE_UNIQUE_LIST && type2 == GST_TYPE_LIST) {
     return gst_value_intersect_list (dest, value2, value1);
@@ -6450,9 +6590,6 @@ gst_value_subtract_from_list (GValue * dest, const GValue * minuend,
       } else if (G_VALUE_TYPE (dest) == GST_TYPE_LIST
           && G_VALUE_TYPE (&subtraction) != GST_TYPE_LIST) {
         _gst_value_list_append_and_take_value (dest, &subtraction);
-      } else if (G_VALUE_TYPE (dest) == GST_TYPE_UNIQUE_LIST
-          && G_VALUE_TYPE (&subtraction) != GST_TYPE_UNIQUE_LIST) {
-        _gst_value_list_append_and_take_value (dest, &subtraction);
       } else {
         GValue temp;
 
@@ -6462,6 +6599,19 @@ gst_value_subtract_from_list (GValue * dest, const GValue * minuend,
     }
   }
   return ret;
+}
+
+static gboolean
+gst_value_subtract_unique_list (GValue * dest, const GValue * minuend,
+    const GValue * subtrahend)
+{
+  if (gst_value_unique_list_pair (minuend, subtrahend,
+          gst_value_is_subset_unique_list_pair, NULL))
+    return FALSE;
+
+  if (dest)
+    gst_value_init_and_copy (dest, minuend);
+  return TRUE;
 }
 
 static gboolean
@@ -6884,32 +7034,8 @@ gst_value_compare (const GValue * value1, const GValue * value2)
   value1_is_set = G_VALUE_TYPE (value1) == GST_TYPE_UNIQUE_LIST;
   value2_is_set = G_VALUE_TYPE (value2) == GST_TYPE_UNIQUE_LIST;
 
-  if (value1_is_set ^ value2_is_set) {
-    gint i, n, ret;
-    if (value2_is_set) {
-      const GValue *t = value1;
-      value1 = value2;
-      value2 = t;
-    }
-
-    n = gst_value_unique_list_get_size (value1);
-
-    if (n != 1)
-      return GST_VALUE_UNORDERED;
-
-    for (i = 0; i < n; i++) {
-      const GValue *elt;
-
-      elt = gst_value_unique_list_get_value (value1, i);
-      ret = gst_value_compare (elt, value2);
-      if (ret != GST_VALUE_EQUAL && n == 1)
-        return ret;
-      else if (ret != GST_VALUE_EQUAL)
-        return GST_VALUE_UNORDERED;
-    }
-
-    return GST_VALUE_EQUAL;
-  }
+  if (value1_is_set ^ value2_is_set)
+    return GST_VALUE_UNORDERED;
 
   /* And now handle the generic case */
   return _gst_value_compare_nolist (value1, value2);
@@ -7144,6 +7270,15 @@ gst_value_intersect (GValue * dest, const GValue * value1,
   type1 = G_VALUE_TYPE (value1);
   type2 = G_VALUE_TYPE (value2);
 
+  /* A unique list is a group. It only intersects with a group of the same
+   * size, never with a value on its own. A list is iterated, so that a list
+   * of groups intersects with a group. */
+  if (type1 == GST_TYPE_UNIQUE_LIST && type2 == GST_TYPE_UNIQUE_LIST)
+    return gst_value_intersect_unique_list (dest, value1, value2);
+  if ((type1 == GST_TYPE_UNIQUE_LIST && type2 != GST_TYPE_LIST)
+      || (type2 == GST_TYPE_UNIQUE_LIST && type1 != GST_TYPE_LIST))
+    return FALSE;
+
   /* special cases first */
   if (type1 == GST_TYPE_LIST || type1 == GST_TYPE_UNIQUE_LIST)
     return gst_value_intersect_list (dest, value1, value2);
@@ -7265,10 +7400,22 @@ gst_value_subtract (GValue * dest, const GValue * minuend,
   mtype = G_VALUE_TYPE (minuend);
   stype = G_VALUE_TYPE (subtrahend);
 
+  /* A unique list is a group. It is only subtracted from, or by, another
+   * group. A value on its own is disjoint from a group, and a list is
+   * iterated below so that a list of groups can be subtracted. */
+  if (mtype == GST_TYPE_UNIQUE_LIST && stype == GST_TYPE_UNIQUE_LIST)
+    return gst_value_subtract_unique_list (dest, minuend, subtrahend);
+  if ((mtype == GST_TYPE_UNIQUE_LIST && stype != GST_TYPE_LIST)
+      || (stype == GST_TYPE_UNIQUE_LIST && mtype != GST_TYPE_LIST)) {
+    if (dest)
+      gst_value_init_and_copy (dest, minuend);
+    return TRUE;
+  }
+
   /* special cases first */
-  if (mtype == GST_TYPE_LIST || mtype == GST_TYPE_UNIQUE_LIST)
+  if (mtype == GST_TYPE_LIST)
     return gst_value_subtract_from_list (dest, minuend, subtrahend);
-  if (stype == GST_TYPE_LIST || stype == GST_TYPE_UNIQUE_LIST)
+  if (stype == GST_TYPE_LIST)
     return gst_value_subtract_list (dest, minuend, subtrahend);
 
   if (mtype == GST_TYPE_ARRAY && stype != GST_TYPE_ARRAY &&
@@ -7724,7 +7871,8 @@ gst_value_fixate (GValue * dest, const GValue * src)
         gst_value_init_and_copy (&kid, orig_kid);
       else
         res = TRUE;
-      _gst_value_array_append_and_take_value (dest, &kid);
+
+      gst_value_unique_list_append_and_take_value (dest, &kid);
     }
 
     if (!res)
@@ -9405,7 +9553,20 @@ gst_value_hash_value_array (const GValue * v, guint * res)
 static gboolean
 gst_value_hash_value_unique_list (const GValue * v, guint * res)
 {
-  return gst_value_hash_value_list (v, res);
+  guint i, n;
+
+  *res = 0;
+  /* unique list not ordered */
+  n = gst_value_unique_list_get_size (v);
+  for (i = 0; i < n; i++) {
+    guint value_hash;
+
+    if (!gst_value_hash (gst_value_unique_list_get_value (v, i), &value_hash))
+      return FALSE;
+    *res ^= value_hash;
+  }
+
+  return TRUE;
 }
 
 static gboolean
@@ -10025,8 +10186,6 @@ _priv_gst_value_initialize (void)
       gst_value_union_fraction_fraction_range);
   gst_value_register_union_func (GST_TYPE_FRACTION_RANGE,
       GST_TYPE_FRACTION_RANGE, gst_value_union_fraction_range_fraction_range);
-  gst_value_register_union_func (GST_TYPE_UNIQUE_LIST,
-      GST_TYPE_UNIQUE_LIST, gst_value_union_set_set);
 
 #if GST_VERSION_NANO == 1
   /* If building from git master, check starting array sizes matched actual size
