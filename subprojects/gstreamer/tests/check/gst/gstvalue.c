@@ -2445,7 +2445,9 @@ GST_START_TEST (test_value_subtract_sets)
   g_value_unset (&val4);
   g_value_unset (&res);
 
-  /* Check (/uniquelist){1, 2} - (/uniquelist){1} => (/uniquelist){2} */
+  /* Check (/uniquelist){1, 2} - (/uniquelist){1} => (/uniquelist){1, 2}.
+   * A group that is only partially covered can not be written as a group, it
+   * is kept as a whole. */
   g_value_init (&set1, GST_TYPE_UNIQUE_LIST);
   g_value_init (&val1, G_TYPE_INT);
   g_value_set_int (&val1, 1);
@@ -2462,6 +2464,7 @@ GST_START_TEST (test_value_subtract_sets)
   fail_unless (gst_value_subtract (&res, &set1, &set2));
 
   g_value_init (&expect_result, GST_TYPE_UNIQUE_LIST);
+  gst_value_unique_list_append_value (&expect_result, &val1);
   gst_value_unique_list_append_value (&expect_result, &val2);
 
   fail_unless (gst_value_compare (&res, &expect_result) == GST_VALUE_EQUAL);
@@ -2948,6 +2951,308 @@ GST_START_TEST (test_value_is_subset_array_length)
 
 GST_END_TEST;
 
+typedef struct
+{
+  const gchar *a;
+  const gchar *b;
+  gboolean is_subset;
+  gboolean intersects;
+} UniqueListCase;
+
+/* Check a pair of values against the expected is_subset and intersect
+ * results, and that both agree with each other. A subset must always
+ * intersect, and the intersection of a subset with its superset is the
+ * subset itself. */
+static void
+check_unique_list_case (const UniqueListCase * test_case)
+{
+  GstStructure *a_struct, *b_struct;
+  GValue intersection = G_VALUE_INIT;
+  const GValue *a, *b;
+  gchar *str;
+  gboolean is_subset, can_intersect, intersects;
+
+  str = g_strdup_printf ("s, v=%s", test_case->a);
+  a_struct = gst_structure_from_string (str, NULL);
+  g_free (str);
+  str = g_strdup_printf ("s, v=%s", test_case->b);
+  b_struct = gst_structure_from_string (str, NULL);
+  g_free (str);
+  fail_unless (a_struct != NULL, "Failed to parse %s", test_case->a);
+  fail_unless (b_struct != NULL, "Failed to parse %s", test_case->b);
+
+  a = gst_structure_get_value (a_struct, "v");
+  b = gst_structure_get_value (b_struct, "v");
+
+  is_subset = gst_value_is_subset (a, b);
+  can_intersect = gst_value_intersect (NULL, a, b);
+  intersects = gst_value_intersect (&intersection, a, b);
+
+  fail_unless (can_intersect == intersects,
+      "%s and %s: intersect %d without a result but %d with a result",
+      test_case->a, test_case->b, can_intersect, intersects);
+  fail_unless (is_subset == test_case->is_subset,
+      "%s and %s: is_subset is %d, expected %d", test_case->a, test_case->b,
+      is_subset, test_case->is_subset);
+  fail_unless (intersects == test_case->intersects,
+      "%s and %s: intersect is %d, expected %d", test_case->a, test_case->b,
+      intersects, test_case->intersects);
+
+  if (is_subset) {
+    fail_unless (intersects, "%s is a subset of %s but they do not intersect",
+        test_case->a, test_case->b);
+    fail_unless (gst_value_compare (&intersection, a) == GST_VALUE_EQUAL,
+        "%s is a subset of %s but the intersection is not %s", test_case->a,
+        test_case->b, test_case->a);
+  }
+
+  if (G_IS_VALUE (&intersection))
+    g_value_unset (&intersection);
+  gst_structure_free (a_struct);
+  gst_structure_free (b_struct);
+}
+
+/* Verify that is_subset and intersect agree for unique lists. Several
+ * members of a list can not share the same member of the other list, and the
+ * order of the members and their types (a range or a value) does not matter. */
+GST_START_TEST (test_value_unique_list_subset_intersect_consistent)
+{
+  /* *INDENT-OFF* */
+  static const UniqueListCase cases[] = {
+    /* A fixed list inside a list of ranges, both ranges are usable */
+    {"(/uniquelist){ (int)1, (int)2 }",
+        "(/uniquelist){ (int)[0,5], (int)[0,5] }", TRUE, TRUE},
+    /* Two members of A would need the same range of B */
+    {"(/uniquelist){ (int)3, (int)4 }",
+        "(/uniquelist){ (int)[0,5], (int)9 }", FALSE, FALSE},
+    /* Same as above, the order of the members of B does not matter */
+    {"(/uniquelist){ (int)3, (int)4 }",
+        "(/uniquelist){ (int)9, (int)[0,5] }", FALSE, FALSE},
+    {"(/uniquelist){ (int)[1,2], (int)[3,4] }",
+        "(/uniquelist){ (int)[0,5], (int)[8,9] }", FALSE, FALSE},
+    /* The first members fitting is not enough, pairing is complete */
+    {"(/uniquelist){ (int)2, (int)[1,3] }",
+        "(/uniquelist){ (int)[1,3], (int)[2,5] }", TRUE, TRUE},
+    /* Each member of A is paired with a different member of B */
+    {"(/uniquelist){ (int)[1,2], (int)[3,4] }",
+        "(/uniquelist){ (int)[0,5], (int)[0,9] }", TRUE, TRUE},
+    /* A pairing of members that only overlap exists too, it gives smaller
+     * members than A. The intersection is still A */
+    {"(/uniquelist){ (int)1, (int)[3,5], (int)[4,7] }",
+        "(/uniquelist){ (int)[1,2], (int)[0,5], (int)[3,7] }", TRUE, TRUE},
+  };
+  /* *INDENT-ON* */
+  guint i;
+
+  for (i = 0; i < G_N_ELEMENTS (cases); i++)
+    check_unique_list_case (&cases[i]);
+}
+
+GST_END_TEST;
+
+/* Verify that a unique list of fixed members is a fixed value. It has no
+ * proper subset and intersects with another fixed list only when they hold
+ * the same members, whatever their order. */
+GST_START_TEST (test_value_unique_list_fixed)
+{
+  /* *INDENT-OFF* */
+  static const UniqueListCase cases[] = {
+    /* Equal lists, equal fixed values are not a subset of each other */
+    {"(/uniquelist){ (int)1, (int)2 }", "(/uniquelist){ (int)2, (int)1 }",
+        FALSE, TRUE},
+    {"(/uniquelist){ (int)1, (int)2 }", "(/uniquelist){ (int)3, (int)4 }",
+        FALSE, FALSE},
+    /* Sharing one member is not an intersection */
+    {"(/uniquelist){ (int)1, (int)2 }", "(/uniquelist){ (int)1, (int)3 }",
+        FALSE, FALSE},
+    {"(/uniquelist){ (int)1 }", "(/uniquelist){ (int)1, (int)2 }",
+        FALSE, FALSE},
+  };
+  /* *INDENT-ON* */
+  guint i;
+
+  for (i = 0; i < G_N_ELEMENTS (cases); i++)
+    check_unique_list_case (&cases[i]);
+}
+
+GST_END_TEST;
+
+/* Verify that unique lists of different sizes, and a value against a unique
+ * list, never intersect and are never a subset of each other. */
+GST_START_TEST (test_value_unique_list_exact_group)
+{
+  /* *INDENT-OFF* */
+  static const UniqueListCase cases[] = {
+    {"(/uniquelist){ (int)1 }", "(/uniquelist){ (int)1, (int)2 }",
+        FALSE, FALSE},
+    {"(/uniquelist){ (int)1, (int)2 }", "(/uniquelist){ (int)1 }",
+        FALSE, FALSE},
+    {"(/uniquelist){ (int)[0,5] }", "(/uniquelist){ (int)[0,5], (int)[7,9] }",
+        FALSE, FALSE},
+    {"(/uniquelist){ (int)[0,5], (int)[7,9] }", "(/uniquelist){ (int)[0,5] }",
+        FALSE, FALSE},
+    {"(int)1", "(/uniquelist){ (int)1 }", FALSE, FALSE},
+    {"(/uniquelist){ (int)1 }", "(int)1", FALSE, FALSE},
+    {"(int)1", "(/uniquelist){ (int)[0,5] }", FALSE, FALSE},
+  };
+  /* *INDENT-ON* */
+  guint i;
+
+  for (i = 0; i < G_N_ELEMENTS (cases); i++)
+    check_unique_list_case (&cases[i]);
+}
+
+GST_END_TEST;
+
+/* Parse @str as a value. The value is owned by the returned structure. */
+static const GValue *
+unique_list_test_value (const gchar * str, GstStructure ** holder)
+{
+  gchar *full = g_strdup_printf ("s, v=%s", str);
+
+  *holder = gst_structure_from_string (full, NULL);
+  g_free (full);
+  fail_unless (*holder != NULL, "Failed to parse %s", str);
+
+  return gst_structure_get_value (*holder, "v");
+}
+
+/* Verify that a unique list is not equal to its only member, that the order of
+ * its members does not matter, and that the hash follows the comparison. */
+GST_START_TEST (test_value_unique_list_compare_hash)
+{
+  GstStructure *s1, *s2, *s3;
+  const GValue *group, *value, *same_group;
+  guint hash_group, hash_value, hash_same_group;
+
+  group = unique_list_test_value ("(/uniquelist){ (int)1 }", &s1);
+  value = unique_list_test_value ("(int)1", &s2);
+
+  fail_if (gst_value_compare (group, value) == GST_VALUE_EQUAL);
+  fail_if (gst_value_compare (value, group) == GST_VALUE_EQUAL);
+  fail_unless (gst_value_hash (group, &hash_group));
+  fail_unless (gst_value_hash (value, &hash_value));
+  fail_unless (hash_group != hash_value);
+
+  gst_structure_free (s1);
+  gst_structure_free (s2);
+
+  group = unique_list_test_value ("(/uniquelist){ (int)1, (int)2 }", &s1);
+  same_group = unique_list_test_value ("(/uniquelist){ (int)2, (int)1 }", &s3);
+
+  fail_unless (gst_value_compare (group, same_group) == GST_VALUE_EQUAL);
+  fail_unless (gst_value_hash (group, &hash_group));
+  fail_unless (gst_value_hash (same_group, &hash_same_group));
+  fail_unless_equals_int (hash_group, hash_same_group);
+
+  gst_structure_free (s1);
+  gst_structure_free (s3);
+}
+
+GST_END_TEST;
+
+/* Verify that fixating a unique list never gives a value twice. */
+GST_START_TEST (test_value_unique_list_fixate)
+{
+  GstStructure *s1, *s2, *s3;
+  const GValue *group, *expected;
+  GValue fixated = G_VALUE_INIT;
+
+  /* Two distinct values are kept */
+  group = unique_list_test_value ("(/uniquelist){ (int)[1,5], (int)[3,9] }",
+      &s1);
+  expected = unique_list_test_value ("(/uniquelist){ (int)1, (int)3 }", &s2);
+
+  fail_unless (gst_value_fixate (&fixated, group));
+  fail_unless (gst_value_is_fixed (&fixated));
+  fail_unless (gst_value_compare (&fixated, expected) == GST_VALUE_EQUAL);
+
+  g_value_unset (&fixated);
+  gst_structure_free (s1);
+  gst_structure_free (s2);
+
+  /* The range fixates to the value that is already in the list */
+  group = unique_list_test_value ("(/uniquelist){ (int)1, (int)[1,5] }", &s1);
+  expected = unique_list_test_value ("(/uniquelist){ (int)1 }", &s3);
+
+  fail_unless (gst_value_fixate (&fixated, group));
+  fail_unless (gst_value_is_fixed (&fixated));
+  fail_unless_equals_int (gst_value_unique_list_get_size (&fixated), 1);
+  fail_unless (gst_value_compare (&fixated, expected) == GST_VALUE_EQUAL);
+
+  g_value_unset (&fixated);
+  gst_structure_free (s1);
+  gst_structure_free (s3);
+}
+
+GST_END_TEST;
+
+/* Verify the subtraction of unique lists. A group that is covered, member for
+ * member, leaves nothing. a group that is not covered, or only partially, is
+ * kept as a whole. a value on its own is not part of a group. */
+GST_START_TEST (test_value_unique_list_subtract)
+{
+  /* *INDENT-OFF* */
+  static const struct
+  {
+    const gchar *minuend;
+    const gchar *subtrahend;
+    const gchar *expected;
+  } cases[] = {
+    /* Covered, whatever the order of the members */
+    {"(/uniquelist){ (int)1, (int)2 }", "(/uniquelist){ (int)2, (int)1 }",
+        NULL},
+    {"(/uniquelist){ (int)1, (int)2 }",
+        "(/uniquelist){ (int)[0,5], (int)[0,5] }", NULL},
+    /* Disjoint */
+    {"(/uniquelist){ (int)1, (int)2 }", "(/uniquelist){ (int)7, (int)8 }",
+        "(/uniquelist){ (int)1, (int)2 }"},
+    /* Partial overlap, and a smaller or bigger group */
+    {"(/uniquelist){ (int)1, (int)2 }", "(/uniquelist){ (int)1, (int)3 }",
+        "(/uniquelist){ (int)1, (int)2 }"},
+    {"(/uniquelist){ (int)1, (int)2 }", "(/uniquelist){ (int)1 }",
+        "(/uniquelist){ (int)1, (int)2 }"},
+    {"(/uniquelist){ (int)1 }", "(/uniquelist){ (int)1, (int)2 }",
+        "(/uniquelist){ (int)1 }"},
+    /* A value on its own */
+    {"(/uniquelist){ (int)1 }", "(int)1", "(/uniquelist){ (int)1 }"},
+    {"(int)1", "(/uniquelist){ (int)1 }", "(int)1"},
+  };
+  /* *INDENT-ON* */
+  guint i;
+
+  for (i = 0; i < G_N_ELEMENTS (cases); i++) {
+    GstStructure *s1, *s2, *s3 = NULL;
+    const GValue *minuend, *subtrahend, *expected = NULL;
+    GValue result = G_VALUE_INIT;
+    gboolean left;
+
+    minuend = unique_list_test_value (cases[i].minuend, &s1);
+    subtrahend = unique_list_test_value (cases[i].subtrahend, &s2);
+    if (cases[i].expected)
+      expected = unique_list_test_value (cases[i].expected, &s3);
+
+    left = gst_value_subtract (&result, minuend, subtrahend);
+    fail_unless (left == (expected != NULL), "%s - %s: left is %d",
+        cases[i].minuend, cases[i].subtrahend, left);
+    fail_unless (gst_value_subtract (NULL, minuend, subtrahend) == left);
+
+    if (left) {
+      fail_unless (gst_value_compare (&result, expected) == GST_VALUE_EQUAL,
+          "%s - %s is not %s", cases[i].minuend, cases[i].subtrahend,
+          cases[i].expected);
+      g_value_unset (&result);
+    }
+
+    gst_structure_free (s1);
+    gst_structure_free (s2);
+    if (s3)
+      gst_structure_free (s3);
+  }
+}
+
+GST_END_TEST;
+
 /* Test gst_value_is_subset on fixed arrays. */
 GST_START_TEST (test_value_set_concat)
 {
@@ -3089,7 +3394,8 @@ GST_END_TEST;
 
 GST_START_TEST (test_value_union_on_set)
 {
-  /* Check union of two set */
+  /* Check union of two set. A set is a group, the union of two groups is the
+   * list of the two groups and not a bigger group. */
 
   GValue res = { 0 };
 
@@ -3099,24 +3405,23 @@ GST_START_TEST (test_value_union_on_set)
   GValue val2 = { 0 };
   gchar val2_str[] = "(int/uniquelist){2, 4, 1}";
 
-  GValue valexp = { 0 };
-  gchar valexp_str[] = "(int/uniquelist){1, 2, 3, 4}";
-
   g_value_init (&val1, GST_TYPE_UNIQUE_LIST);
   g_value_init (&val2, GST_TYPE_UNIQUE_LIST);
   gst_value_deserialize (&val1, val1_str);
   gst_value_deserialize (&val2, val2_str);
 
-  gst_value_union (&res, &val1, &val2);
+  fail_unless (gst_value_union (&res, &val1, &val2));
 
-  g_value_init (&valexp, GST_TYPE_UNIQUE_LIST);
-  gst_value_deserialize (&valexp, valexp_str);
-  fail_unless (gst_value_compare (&res, &valexp) == GST_VALUE_EQUAL);
+  fail_unless (GST_VALUE_HOLDS_LIST (&res));
+  fail_unless_equals_int (gst_value_list_get_size (&res), 2);
+  fail_unless (gst_value_compare (gst_value_list_get_value (&res, 0),
+          &val1) == GST_VALUE_EQUAL);
+  fail_unless (gst_value_compare (gst_value_list_get_value (&res, 1),
+          &val2) == GST_VALUE_EQUAL);
 
   g_value_unset (&val1);
   g_value_unset (&val2);
   g_value_unset (&res);
-  g_value_unset (&valexp);
 
 }
 
@@ -5803,6 +6108,12 @@ gst_value_suite (void)
   tcase_add_test (tc_chain, test_value_is_subset_not_fixed);
   tcase_add_test (tc_chain, test_value_is_subset_fixed_array);
   tcase_add_test (tc_chain, test_value_is_subset_array_length);
+  tcase_add_test (tc_chain, test_value_unique_list_subset_intersect_consistent);
+  tcase_add_test (tc_chain, test_value_unique_list_fixed);
+  tcase_add_test (tc_chain, test_value_unique_list_exact_group);
+  tcase_add_test (tc_chain, test_value_unique_list_compare_hash);
+  tcase_add_test (tc_chain, test_value_unique_list_fixate);
+  tcase_add_test (tc_chain, test_value_unique_list_subtract);
   tcase_add_test (tc_chain, test_value_set_concat);
   tcase_add_test (tc_chain, test_value_union_on_set);
   tcase_add_test (tc_chain, test_date);

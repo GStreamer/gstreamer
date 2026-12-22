@@ -1410,7 +1410,62 @@ expected_intersect = gst_caps_from_string (
 
 /* *INDENT-ON* */
 
-/* Check intersect set where only one element of set match */
+/* Check that a set does not intersect a set of another size, even when
+ * its element matches one of the elements */
+  fail_if (gst_caps_can_intersect (subset, superset));
+
+  intersect = gst_caps_intersect (superset, subset);
+
+  fail_unless (gst_caps_is_empty (intersect));
+
+  gst_caps_unref (subset);
+  gst_caps_unref (intersect);
+  gst_caps_unref (expected_intersect);
+
+  /* *INDENT-OFF* */
+  subset = gst_caps_from_string (
+    "video/x-raw,"
+    " width = 10,"
+    " tensors = (caps/uniquelist) {"
+    "   ["
+    "     tensor/strided,"
+    "       tensor-id = tensor-a,"
+    "       dims = <(int)3>,"
+    "       dims-order = (string)row-major,"
+    "       type = (string)float32"
+    "   ], ["
+    "     tensor/strided,"
+    "       tensor-id = tensor-a,"
+    "       dims = <(int)7>,"
+    "       dims-order = (string)row-major,"
+    "       type = (string)float32"
+    "   ]"
+    "}"
+  );
+
+  expected_intersect = gst_caps_from_string (
+    "video/x-raw,"
+    " width = 10,"
+    " tensors = (caps/uniquelist) {"
+    "   ["
+    "     tensor/strided,"
+    "       tensor-id = tensor-a,"
+    "       dims = <(int)7>,"
+    "       dims-order = (string)row-major,"
+    "       type = (string)float32"
+    "   ], ["
+    "     tensor/strided,"
+    "       tensor-id = tensor-a,"
+    "       dims = <(int)3>,"
+    "       dims-order = (string)row-major,"
+    "       type = (string)float32"
+    "   ]"
+    "}"
+  );
+  /* *INDENT-ON* */
+
+  /* Check intersect set where each element of the set is matched with a
+   * different element */
   fail_unless (gst_caps_can_intersect (subset, superset));
 
   intersect = gst_caps_intersect (superset, subset);
@@ -2577,8 +2632,9 @@ GST_START_TEST (test_caps_in_set_in_caps_subset)
   );
   /* *INDENT-ON* */
 
-  /* Check that  superset 'set' contain subset 'set' and more. */
-  fail_unless (gst_caps_is_subset (subset, superset));
+  /* Check that a superset that contains more elements than the subset
+   * is not a superset. Sets are matched element for element. */
+  fail_if (gst_caps_is_subset (subset, superset));
 
   gst_caps_unref (superset);
   gst_caps_unref (subset);
@@ -2677,6 +2733,89 @@ GST_START_TEST (test_caps_in_set_in_caps_subset)
 
 GST_END_TEST;
 
+/* *INDENT-OFF* */
+#define GROUP_TENSOR(id, dims) \
+  "[tensor/strided, tensor-id=" id ", dims=<(int)" dims ">," \
+  " dims-order=(string)row-major, type=(string)float32]"
+/* *INDENT-ON* */
+
+/* Check whether the caps of upstream, holding a group of tensors, match the
+ * caps of a template holding a group.  gst_caps_can_intersect () and
+ * gst_caps_intersect () must give the same answer, and when the group matches
+ * the intersection is the upstream caps. */
+static void
+check_tensor_group (const gchar * upstream_members,
+    const gchar * template_members, gboolean expected)
+{
+  GstCaps *upstream, *template_caps, *intersection;
+  gchar *str;
+
+  str = g_strdup_printf ("video/x-raw, width=10, "
+      "tensors=(caps/uniquelist){ %s }", upstream_members);
+  upstream = gst_caps_from_string (str);
+  g_free (str);
+  str = g_strdup_printf ("video/x-raw, width=10, "
+      "tensors=(caps/uniquelist){ %s }", template_members);
+  template_caps = gst_caps_from_string (str);
+  g_free (str);
+  fail_unless (upstream != NULL && template_caps != NULL);
+
+  intersection = gst_caps_intersect (upstream, template_caps);
+
+  fail_unless (gst_caps_is_subset (upstream, template_caps) == expected,
+      "%s in %s: is_subset is not %d", upstream_members, template_members,
+      expected);
+  fail_unless (gst_caps_can_intersect (upstream, template_caps) == expected,
+      "%s and %s: can_intersect is not %d", upstream_members,
+      template_members, expected);
+  fail_unless (gst_caps_is_empty (intersection) == !expected,
+      "%s and %s: intersection is not %s", upstream_members,
+      template_members, expected ? "upstream" : "empty");
+  if (expected)
+    fail_unless (gst_caps_is_equal (intersection, upstream));
+
+  gst_caps_unref (intersection);
+  gst_caps_unref (template_caps);
+  gst_caps_unref (upstream);
+}
+
+/* Verify that a tensor group in caps is matched exactly, with the same number
+ * of tensors, each tensor of upstream matching a different tensor of the
+ * template. Alternatives for a tensor are expressed inside the group or with
+ * alternatives structure. */
+GST_START_TEST (test_tensor_group_exact_match)
+{
+  /* Same tensors */
+  check_tensor_group (GROUP_TENSOR ("a", "3"), GROUP_TENSOR ("a", "[1,5]"),
+      TRUE);
+  check_tensor_group (GROUP_TENSOR ("a", "3") ", " GROUP_TENSOR ("b", "4"),
+      GROUP_TENSOR ("b", "[1,5]") ", " GROUP_TENSOR ("a", "[1,5]"), TRUE);
+
+  /* A group with an extra or a missing tensor is another group */
+  check_tensor_group (GROUP_TENSOR ("a", "3"),
+      GROUP_TENSOR ("a", "[1,5]") ", " GROUP_TENSOR ("b", "[1,5]"), FALSE);
+  check_tensor_group (GROUP_TENSOR ("a", "3") ", " GROUP_TENSOR ("b", "4"),
+      GROUP_TENSOR ("a", "[1,5]"), FALSE);
+
+  /* Two tensors of upstream can not match the same tensor of the template */
+  check_tensor_group (GROUP_TENSOR ("a", "3") ", " GROUP_TENSOR ("a", "4"),
+      GROUP_TENSOR ("a", "[1,5]") ", " GROUP_TENSOR ("a", "9"), FALSE);
+
+  /* A tensor of the template with alternatives matches either of them */
+  check_tensor_group (GROUP_TENSOR ("a", "3"),
+      "[tensor/strided, tensor-id=a, dims=<(int)3>,"
+      " dims-order=(string)row-major, type=(string)float32;"
+      " tensor/strided, tensor-id=a, dims=<(int)1,(int)3>,"
+      " dims-order=(string)row-major, type=(string)float32]", TRUE);
+  check_tensor_group (GROUP_TENSOR ("b", "3"),
+      "[tensor/strided, tensor-id=a, dims=<(int)3>,"
+      " dims-order=(string)row-major, type=(string)float32;"
+      " tensor/strided, tensor-id=a, dims=<(int)1,(int)3>,"
+      " dims-order=(string)row-major, type=(string)float32]", FALSE);
+}
+
+GST_END_TEST;
+
 
 static Suite *
 gst_caps_suite (void)
@@ -2723,6 +2862,7 @@ gst_caps_suite (void)
   tcase_add_test (tc_chain, test_nested);
   tcase_add_test (tc_chain, test_array_subset);
   tcase_add_test (tc_chain, test_caps_in_set_in_caps_subset);
+  tcase_add_test (tc_chain, test_tensor_group_exact_match);
 
   return s;
 }
