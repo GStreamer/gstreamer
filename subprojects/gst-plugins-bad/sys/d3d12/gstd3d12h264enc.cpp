@@ -1535,6 +1535,7 @@ static gboolean
 gst_d3d12_h264_enc_update_slice (GstD3D12H264Enc * self,
     ID3D12VideoDevice * video_device, GstD3D12EncoderConfig * config,
     D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAGS * seq_flags,
+    const D3D12_VIDEO_ENCODER_LEVEL_SETTING & level,
     D3D12_VIDEO_ENCODER_SUPPORT_FLAGS * support_flags)
 {
   auto priv = self->priv;
@@ -1581,7 +1582,7 @@ gst_d3d12_h264_enc_update_slice (GstD3D12H264Enc * self,
         feature_layout = { };
     feature_layout.Codec = D3D12_VIDEO_ENCODER_CODEC_H264;
     feature_layout.Profile = config->profile_desc;
-    feature_layout.Level = config->level;
+    feature_layout.Level = level;
     feature_layout.SubregionMode = priv->slice_mode;
     hr = video_device->CheckFeatureSupport
         (D3D12_FEATURE_VIDEO_ENCODER_FRAME_SUBREGION_LAYOUT_MODE,
@@ -1728,6 +1729,7 @@ gst_d3d12_h264_enc_reconfigure (GstD3D12H264Enc * self,
   D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT support = { };
   D3D12_FEATURE_DATA_VIDEO_ENCODER_RESOLUTION_SUPPORT_LIMITS limits = { };
   D3D12_VIDEO_ENCODER_PROFILE_H264 suggested_profile = priv->profile_h264;
+  D3D12_VIDEO_ENCODER_LEVELS_H264 suggested_level;
 
   support.Codec = D3D12_VIDEO_ENCODER_CODEC_H264;
   support.InputFormat = DXGI_FORMAT_NV12;
@@ -1743,7 +1745,8 @@ gst_d3d12_h264_enc_reconfigure (GstD3D12H264Enc * self,
   support.pResolutionDependentSupport = &limits;
   support.SuggestedProfile.DataSize = sizeof (suggested_profile);
   support.SuggestedProfile.pH264Profile = &suggested_profile;
-  support.SuggestedLevel = config->level;
+  support.SuggestedLevel.DataSize = sizeof (suggested_level);
+  support.SuggestedLevel.pH264LevelSetting = &suggested_level;
 
   auto hr = video_device->CheckFeatureSupport
       (D3D12_FEATURE_VIDEO_ENCODER_SUPPORT, &support, sizeof (support));
@@ -1818,11 +1821,13 @@ gst_d3d12_h264_enc_reconfigure (GstD3D12H264Enc * self,
   }
 
   if (!gst_d3d12_h264_enc_update_slice (self, video_device, config,
-          seq_flags, &support.SupportFlags)) {
+          seq_flags, support.SuggestedLevel, &support.SupportFlags)) {
     return FALSE;
   }
 
   config->support_flags = support.SupportFlags;
+  gst_d3d12_encoder_configure_rate_control (encoder, &support,
+      priv->selected_slice_mode, seq_flags);
 
   bool gop_updated = !seq_flags ||
       (*seq_flags &
@@ -2077,7 +2082,7 @@ gst_d3d12_h264_enc_start_frame (GstD3D12Encoder * encoder,
   seq_ctrl->IntraRefreshConfig.Mode =
       D3D12_VIDEO_ENCODER_INTRA_REFRESH_MODE_NONE;
   seq_ctrl->IntraRefreshConfig.IntraRefreshDuration = 0;
-  seq_ctrl->RateControl = config->rate_control;
+  seq_ctrl->RateControl = config->effective_rate_control;
   seq_ctrl->PictureTargetResolution = config->resolution;
   seq_ctrl->SelectedLayoutMode = priv->selected_slice_mode;
   seq_ctrl->FrameSubregionsLayoutData = config->layout;

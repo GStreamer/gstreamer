@@ -63,7 +63,9 @@ struct GstD3D12EncoderConfig
   D3D12_VIDEO_ENCODER_RATE_CONTROL_VBR vbr;
   D3D12_VIDEO_ENCODER_RATE_CONTROL_QVBR qvbr;
   D3D12_VIDEO_ENCODER_RATE_CONTROL rate_control;
+  D3D12_VIDEO_ENCODER_RATE_CONTROL effective_rate_control;
   guint max_bframes;
+  gint quality_vs_speed;
   guint max_subregions;
   DXGI_FORMAT encoder_format;
 };
@@ -135,6 +137,11 @@ struct GstD3D12EncoderClass
 GType gst_d3d12_encoder_get_type (void);
 
 guint gst_d3d12_encoder_reset_gop (GstD3D12Encoder * encoder, guint gop_size);
+
+void gst_d3d12_encoder_configure_rate_control (GstD3D12Encoder * encoder,
+                                               const D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT * support,
+                                               D3D12_VIDEO_ENCODER_FRAME_SUBREGION_LAYOUT_MODE layout,
+                                               D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAGS * seq_flags);
 
 #define CHECK_SUPPORT_FLAG(flags, f) \
     ((flags & D3D12_VIDEO_ENCODER_SUPPORT_FLAG_ ##f) != 0)

@@ -47,9 +47,11 @@ enum
   PROP_DEVICE_ID,
   PROP_VENDOR_ID,
   PROP_ASYNC_DEPTH,
+  PROP_QUALITY_VS_SPEED,
 };
 
 #define DEFAULT_ASYNC_DEPTH 2
+#define DEFAULT_QUALITY_VS_SPEED -1
 
 struct EncoderOutputData
 {
@@ -143,6 +145,12 @@ struct GstD3D12EncoderPrivate
   std::atomic<bool> flushing = { false };
   std::atomic<guint> async_depth = { DEFAULT_ASYNC_DEPTH };
   guint active_async_depth = DEFAULT_ASYNC_DEPTH;
+  std::atomic<gint> quality_vs_speed = { DEFAULT_QUALITY_VS_SPEED };
+  guint selected_quality = 0;
+  D3D12_VIDEO_ENCODER_RATE_CONTROL_CQP1 cqp = { };
+  D3D12_VIDEO_ENCODER_RATE_CONTROL_CBR1 cbr = { };
+  D3D12_VIDEO_ENCODER_RATE_CONTROL_VBR1 vbr = { };
+  D3D12_VIDEO_ENCODER_RATE_CONTROL_QVBR1 qvbr = { };
   bool array_of_textures = false;
   D3D12_FEATURE_DATA_FORMAT_INFO format_info = { };
 };
@@ -218,6 +226,22 @@ gst_d3d12_encoder_class_init (GstD3D12EncoderClass * klass)
           (GParamFlags) (G_PARAM_READWRITE |
               GST_PARAM_MUTABLE_READY | G_PARAM_STATIC_STRINGS)));
 
+  /**
+   * GstD3D12Encoder:quality-vs-speed:
+   *
+   * Trade off encoding speed for quality. The requested value is mapped
+   * to the nearest level supported by the driver. Use -1 for the driver
+   * default.
+   *
+   * Since: 1.30
+   */
+  g_object_class_install_property (object_class, PROP_QUALITY_VS_SPEED,
+      g_param_spec_int ("quality-vs-speed", "Quality vs Speed",
+          "Quality and speed tradeoff (0 = fastest, 100 = highest quality, "
+          "-1 = driver default)", -1, 100, DEFAULT_QUALITY_VS_SPEED,
+          (GParamFlags) (G_PARAM_READWRITE |
+              GST_PARAM_MUTABLE_READY | G_PARAM_STATIC_STRINGS)));
+
   element_class->set_context =
       GST_DEBUG_FUNCPTR (gst_d3d12_encoder_set_context);
 
@@ -276,6 +300,9 @@ gst_d3d12_encoder_set_property (GObject * object, guint prop_id,
     case PROP_ASYNC_DEPTH:
       priv->async_depth = g_value_get_uint (value);
       break;
+    case PROP_QUALITY_VS_SPEED:
+      priv->quality_vs_speed = g_value_get_int (value);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -302,6 +329,9 @@ gst_d3d12_encoder_get_property (GObject * object, guint prop_id,
       break;
     case PROP_ASYNC_DEPTH:
       g_value_set_uint (value, priv->async_depth.load ());
+      break;
+    case PROP_QUALITY_VS_SPEED:
+      g_value_set_int (value, priv->quality_vs_speed.load ());
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -693,6 +723,7 @@ gst_d3d12_encoder_set_format (GstVideoEncoder * encoder,
 
   priv->last_flow = GST_FLOW_OK;
   priv->config = { };
+  priv->config.quality_vs_speed = priv->quality_vs_speed.load ();
 
   GST_DEBUG_OBJECT (self, "Set format with caps %" GST_PTR_FORMAT, state->caps);
 
@@ -1253,6 +1284,135 @@ gst_d3d12_encoder_output_loop (GstD3D12Encoder * self)
   GST_DEBUG_OBJECT (self, "Leaving output thread");
 
   return nullptr;
+}
+
+static gboolean
+gst_d3d12_encoder_set_quality_vs_speed (GstD3D12Encoder * self,
+    const D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT * support,
+    D3D12_VIDEO_ENCODER_FRAME_SUBREGION_LAYOUT_MODE layout)
+{
+  auto priv = self->priv;
+  auto & config = priv->config;
+  auto video_device = priv->cmd->video_device.Get ();
+  D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT1 query = { };
+  D3D12_FEATURE_DATA_VIDEO_ENCODER_RESOLUTION_SUPPORT_LIMITS limits = { };
+
+  query.Codec = support->Codec;
+  query.InputFormat = support->InputFormat;
+  query.CodecConfiguration = support->CodecConfiguration;
+  query.CodecGopSequence = support->CodecGopSequence;
+  query.RateControl = config.rate_control;
+  query.IntraRefresh = support->IntraRefresh;
+  query.SubregionFrameEncoding = layout;
+  query.SubregionFrameEncodingData = config.layout;
+  query.ResolutionsListCount = 1;
+  query.pResolutionList = &config.resolution;
+  query.MaxReferenceFramesInDPB = support->MaxReferenceFramesInDPB;
+  query.pResolutionDependentSupport = &limits;
+  query.SuggestedProfile = support->SuggestedProfile;
+  query.SuggestedLevel = config.level;
+
+  /* *INDENT-OFF* */
+  auto check_support = [&] () {
+    auto hr = video_device->CheckFeatureSupport
+        (D3D12_FEATURE_VIDEO_ENCODER_SUPPORT1, &query, sizeof (query));
+    return SUCCEEDED (hr) &&
+        CHECK_SUPPORT_FLAG (query.SupportFlags, GENERAL_SUPPORT_OK) &&
+        query.ValidationFlags == D3D12_VIDEO_ENCODER_VALIDATION_FLAG_NONE;
+  };
+  /* *INDENT-ON* */
+
+  if (!check_support () ||
+      !CHECK_SUPPORT_FLAG (query.SupportFlags, RATE_CONTROL_EXTENSION1_SUPPORT)
+      || !CHECK_SUPPORT_FLAG (query.SupportFlags,
+          RATE_CONTROL_QUALITY_VS_SPEED_AVAILABLE)) {
+    return FALSE;
+  }
+
+  auto max_quality = query.MaxQualityVsSpeed;
+  guint quality = gst_util_uint64_scale_round (config.quality_vs_speed,
+      max_quality, 100);
+  auto & rc = query.RateControl;
+  auto & params = rc.ConfigParams;
+
+  /* The extended structures start with the original rate control fields. */
+  switch (rc.Mode) {
+    case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CQP:
+      memcpy (&priv->cqp, &config.cqp, sizeof (config.cqp));
+      priv->cqp.QualityVsSpeed = quality;
+      params.DataSize = sizeof (priv->cqp);
+      params.pConfiguration_CQP1 = &priv->cqp;
+      break;
+    case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CBR:
+      memcpy (&priv->cbr, &config.cbr, sizeof (config.cbr));
+      priv->cbr.QualityVsSpeed = quality;
+      params.DataSize = sizeof (priv->cbr);
+      params.pConfiguration_CBR1 = &priv->cbr;
+      break;
+    case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_VBR:
+      memcpy (&priv->vbr, &config.vbr, sizeof (config.vbr));
+      priv->vbr.QualityVsSpeed = quality;
+      params.DataSize = sizeof (priv->vbr);
+      params.pConfiguration_VBR1 = &priv->vbr;
+      break;
+    case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_QVBR:
+      memcpy (&priv->qvbr, &config.qvbr, sizeof (config.qvbr));
+      priv->qvbr.QualityVsSpeed = quality;
+      params.DataSize = sizeof (priv->qvbr);
+      params.pConfiguration_QVBR1 = &priv->qvbr;
+      break;
+    default:
+      return FALSE;
+  }
+
+  rc.Flags |= D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_ENABLE_EXTENSION1_SUPPORT |
+      D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_ENABLE_QUALITY_VS_SPEED;
+  if (!check_support ())
+    return FALSE;
+
+  GST_INFO_OBJECT (self, "Quality vs speed: requested %d, selected %u of %u",
+      config.quality_vs_speed, quality, max_quality);
+  priv->selected_quality = quality;
+  config.effective_rate_control = rc;
+  return TRUE;
+}
+
+void
+gst_d3d12_encoder_configure_rate_control (GstD3D12Encoder * self,
+    const D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT * support,
+    D3D12_VIDEO_ENCODER_FRAME_SUBREGION_LAYOUT_MODE layout,
+    D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAGS * seq_flags)
+{
+  if (seq_flags && *seq_flags == D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_NONE)
+    return;
+
+  auto priv = self->priv;
+  auto & config = priv->config;
+  auto prev_flags = config.effective_rate_control.Flags;
+  auto prev_quality = priv->selected_quality;
+
+  /* Keep the original parameters for subsequent legacy support queries. */
+  config.effective_rate_control = config.rate_control;
+  if (config.quality_vs_speed < 0 ||
+      !gst_d3d12_encoder_set_quality_vs_speed (self, support, layout)) {
+    if (config.quality_vs_speed >= 0) {
+      GST_WARNING_OBJECT (self,
+          "Driver does not support quality vs speed control");
+    }
+
+    /* Use the level suggested for the original rate control configuration. */
+    const auto & level = support->SuggestedLevel;
+    if (support->Codec == D3D12_VIDEO_ENCODER_CODEC_H264) {
+      *config.level.pH264LevelSetting = *level.pH264LevelSetting;
+    } else {
+      *config.level.pHEVCLevelSetting = *level.pHEVCLevelSetting;
+    }
+  }
+
+  if (seq_flags && (prev_flags != config.effective_rate_control.Flags ||
+          prev_quality != priv->selected_quality)) {
+    *seq_flags |= D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_RATE_CONTROL_CHANGE;
+  }
 }
 
 guint
