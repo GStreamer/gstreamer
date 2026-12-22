@@ -1106,6 +1106,17 @@ gst_d3d12_h264_enc_build_sps (GstD3D12H264Enc * self, const GstVideoInfo * info,
 
   sps.vui_parameters_present_flag = 1;
   auto & vui = sps.vui_parameters;
+
+  /* Signal num_reorder_frames to avoid unnecessary decoder latency */
+  vui.bitstream_restriction_flag = 1;
+  vui.motion_vectors_over_pic_boundaries_flag = 1;
+  vui.max_bytes_per_pic_denom = 0;
+  vui.max_bits_per_mb_denom = 0;
+  vui.log2_max_mv_length_horizontal = 16;
+  vui.log2_max_mv_length_vertical = 16;
+  vui.num_reorder_frames = 0;
+  vui.max_dec_frame_buffering = num_ref;
+
   const auto colorimetry = &info->colorimetry;
 
   if (info->par_n > 0 && info->par_d > 0) {
