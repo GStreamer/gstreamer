@@ -46,8 +46,6 @@ G_BEGIN_DECLS
 #define GST_TRIGGER_CONTROL_SOURCE_GET_CLASS(inst) \
   (G_TYPE_INSTANCE_GET_CLASS ((inst), GST_TYPE_TRIGGER_CONTROL_SOURCE, GstTriggerControlSourceClass))
 
-#define GST_TYPE_TRIGGER_WAVEFORM (gst_trigger_waveform_get_type ())
-
 typedef struct _GstTriggerControlSource GstTriggerControlSource;
 typedef struct _GstTriggerControlSourceClass GstTriggerControlSourceClass;
 typedef struct _GstTriggerControlSourcePrivate GstTriggerControlSourcePrivate;
