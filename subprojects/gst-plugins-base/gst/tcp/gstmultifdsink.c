@@ -1049,7 +1049,7 @@ gst_multi_fd_sink_thread (GstMultiHandleSink * mhsink)
 {
   GstMultiFdSink *sink = GST_MULTI_FD_SINK (mhsink);
 
-  while (mhsink->running) {
+  while (g_atomic_int_get (&mhsink->running)) {
     gst_multi_fd_sink_handle_clients (sink);
   }
   return NULL;

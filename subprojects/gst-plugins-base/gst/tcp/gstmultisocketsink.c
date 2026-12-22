@@ -1144,22 +1144,30 @@ gst_multi_socket_sink_thread (GstMultiHandleSink * mhsink)
 {
   GstMultiSocketSink *sink = GST_MULTI_SOCKET_SINK (mhsink);
   GSource *timeout = NULL;
+  GMainContext *context;
 
-  while (mhsink->running) {
+  CLIENTS_LOCK (mhsink);
+  context = sink->main_context ? g_main_context_ref (sink->main_context) : NULL;
+  CLIENTS_UNLOCK (mhsink);
+
+  if (!context)
+    return NULL;
+
+  while (g_atomic_int_get (&mhsink->running)) {
     if (mhsink->timeout > 0) {
       timeout = g_timeout_source_new (mhsink->timeout / GST_MSECOND);
 
       g_source_set_callback (timeout,
           (GSourceFunc) gst_multi_socket_sink_timeout, gst_object_ref (sink),
           (GDestroyNotify) gst_object_unref);
-      g_source_attach (timeout, sink->main_context);
+      g_source_attach (timeout, context);
     }
 
     /* Returns after handling all pending events or when
      * _wakeup() was called. In any case we have to add
      * a new timeout because something happened.
      */
-    g_main_context_iteration (sink->main_context, TRUE);
+    g_main_context_iteration (context, TRUE);
 
     if (timeout) {
       g_source_destroy (timeout);
@@ -1167,6 +1175,7 @@ gst_multi_socket_sink_thread (GstMultiHandleSink * mhsink)
     }
   }
 
+  g_main_context_unref (context);
   return NULL;
 }
 
@@ -1218,9 +1227,8 @@ gst_multi_socket_sink_start_pre (GstMultiHandleSink * mhsink)
 
   GST_INFO_OBJECT (mssink, "starting");
 
-  mssink->main_context = g_main_context_new ();
-
   CLIENTS_LOCK (mhsink);
+  mssink->main_context = g_main_context_new ();
   for (clients = mhsink->clients; clients; clients = clients->next) {
     GstSocketClient *client = clients->data;
     GstMultiHandleClient *mhclient = (GstMultiHandleClient *) client;
@@ -1245,19 +1253,25 @@ gst_multi_socket_sink_stop_pre (GstMultiHandleSink * mhsink)
 {
   GstMultiSocketSink *mssink = GST_MULTI_SOCKET_SINK (mhsink);
 
+  CLIENTS_LOCK (mhsink);
   if (mssink->main_context)
     g_main_context_wakeup (mssink->main_context);
+  CLIENTS_UNLOCK (mhsink);
 }
 
 static void
 gst_multi_socket_sink_stop_post (GstMultiHandleSink * mhsink)
 {
   GstMultiSocketSink *mssink = GST_MULTI_SOCKET_SINK (mhsink);
+  GMainContext *context;
 
-  if (mssink->main_context) {
-    g_main_context_unref (mssink->main_context);
-    mssink->main_context = NULL;
-  }
+  CLIENTS_LOCK (mhsink);
+  context = mssink->main_context;
+  mssink->main_context = NULL;
+  CLIENTS_UNLOCK (mhsink);
+
+  if (context)
+    g_main_context_unref (context);
 
   g_hash_table_foreach_remove (mhsink->handle_hash, multisocketsink_hash_remove,
       mssink);
@@ -1273,9 +1287,9 @@ gst_multi_socket_sink_unlock (GstBaseSink * bsink)
   GST_DEBUG_OBJECT (sink, "set to flushing");
   CLIENTS_LOCK (GST_MULTI_HANDLE_SINK (sink));
   g_cancellable_cancel (sink->cancellable);
-  CLIENTS_UNLOCK (GST_MULTI_HANDLE_SINK (sink));
   if (sink->main_context)
     g_main_context_wakeup (sink->main_context);
+  CLIENTS_UNLOCK (GST_MULTI_HANDLE_SINK (sink));
 
   return TRUE;
 }
