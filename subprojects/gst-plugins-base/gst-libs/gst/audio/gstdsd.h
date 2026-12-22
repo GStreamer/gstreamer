@@ -182,7 +182,7 @@ GType gst_dsd_info_get_type                (void);
 #define GST_DSD_INFO_CHANNELS(info)        ((info)->channels)
 #define GST_DSD_INFO_LAYOUT(info)          ((info)->layout)
 #define GST_DSD_INFO_REVERSED_BYTES(info)  ((info)->reversed_bytes)
-#define GST_DSD_INFO_POSITION(info,c)      ((info)->position[c])
+#define GST_DSD_INFO_POSITION(info,c)      ((info)->positions[c])
 
 /**
  * GST_DSD_INFO_STRIDE:
