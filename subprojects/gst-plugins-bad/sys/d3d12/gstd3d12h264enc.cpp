@@ -607,7 +607,7 @@ gst_d3d12_h264_enc_class_init (GstD3D12H264EncClass * klass, gpointer data)
           "Constant QP value for P frames. Used for \"cqp\" rate control",
           1, 51, DEFAULT_CQP, rw_params));
 
-  g_object_class_install_property (object_class, PROP_QP_I,
+  g_object_class_install_property (object_class, PROP_QP_B,
       g_param_spec_uint ("qp-b", "QP B",
           "Constant QP value for B frames. Used for \"cqp\" rate control",
           1, 51, DEFAULT_CQP, rw_params));
@@ -937,7 +937,7 @@ gst_d3d12_h264_enc_get_property (GObject * object, guint prop_id,
       g_value_set_uint (value, priv->qp_p);
       break;
     case PROP_QP_B:
-      g_value_set_uint (value, priv->qp_p);
+      g_value_set_uint (value, priv->qp_b);
       break;
     case PROP_SLICE_MODE:
       g_value_set_enum (value, priv->slice_mode);

@@ -1404,14 +1404,14 @@ gst_d3d12_encoder_flush (GstVideoEncoder * encoder)
   auto self = GST_D3D12_ENCODER (encoder);
   auto priv = self->priv;
 
-  GST_DEBUG_OBJECT (self, "Finish");
+  GST_DEBUG_OBJECT (self, "Flush");
 
   priv->flushing = true;
   gst_d3d12_encoder_drain (self, TRUE);
   priv->flushing = false;
   priv->last_flow = GST_FLOW_OK;
 
-  return GST_FLOW_OK;
+  return TRUE;
 }
 
 GType
