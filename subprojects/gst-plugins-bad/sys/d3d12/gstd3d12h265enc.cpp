@@ -2135,6 +2135,29 @@ gst_d3d12_h265_enc_new_sequence (GstD3D12Encoder * encoder,
     config->encoder_format = DXGI_FORMAT_P010;
   }
 
+  /* Registration selects a supported configuration with 8x8 MinCU.
+   * Following NVENC's preset behavior (16x16 for P1-P5 and 8x8 for
+   * P6-P7), try 16x16 for faster encoding without changing the CTU
+   * or TU sizes. */
+  if (config->quality_vs_speed < 75) {
+    auto candidate = priv->config_support;
+    candidate.SupportFlags =
+        D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC_FLAG_NONE;
+    candidate.MinLumaCodingUnitSize =
+        D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_16x16;
+
+    D3D12_FEATURE_DATA_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT query = { };
+    query.Codec = D3D12_VIDEO_ENCODER_CODEC_HEVC;
+    query.Profile = config->profile_desc;
+    query.CodecSupportLimits.DataSize = sizeof (candidate);
+    query.CodecSupportLimits.pHEVCSupport = &candidate;
+    auto hr = video_device->CheckFeatureSupport
+        (D3D12_FEATURE_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT,
+        &query, sizeof (query));
+    if (SUCCEEDED (hr) && query.IsSupported)
+      priv->config_support = candidate;
+  }
+
   auto caps = gst_caps_new_simple ("video/x-h265",
       "alignment", G_TYPE_STRING, "au", "profile", G_TYPE_STRING, profile_str,
       "stream-format", G_TYPE_STRING, "byte-stream", nullptr);
