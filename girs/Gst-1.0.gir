@@ -32475,15 +32475,6 @@ functions instead.</doc>
         </parameter>
       </parameters>
     </function-macro>
-    <function-macro name="PAD_TEMPLATE_IS_FIXED" c:identifier="GST_PAD_TEMPLATE_IS_FIXED" introspectable="0">
-      <doc xml:space="preserve" filename="../subprojects/gstreamer/gst/gstpadtemplate.h">Check if the properties of the padtemplate are fixed</doc>
-      <source-position filename="../subprojects/gstreamer/gst/gstpadtemplate.h"/>
-      <parameters>
-        <parameter name="templ">
-          <doc xml:space="preserve" filename="../subprojects/gstreamer/gst/gstpadtemplate.h">the template to query</doc>
-        </parameter>
-      </parameters>
-    </function-macro>
     <function-macro name="PAD_TEMPLATE_NAME_TEMPLATE" c:identifier="GST_PAD_TEMPLATE_NAME_TEMPLATE" introspectable="0">
       <doc xml:space="preserve" filename="../subprojects/gstreamer/gst/gstpadtemplate.h">Get the nametemplate of the padtemplate.</doc>
       <source-position filename="../subprojects/gstreamer/gst/gstpadtemplate.h"/>

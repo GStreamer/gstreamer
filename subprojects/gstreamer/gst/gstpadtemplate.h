@@ -116,14 +116,6 @@ typedef enum {
 } GstPadTemplateFlags;
 
 /**
- * GST_PAD_TEMPLATE_IS_FIXED:
- * @templ: the template to query
- *
- * Check if the properties of the padtemplate are fixed
- */
-#define GST_PAD_TEMPLATE_IS_FIXED(templ)	(GST_OBJECT_FLAG_IS_SET(templ, GST_PAD_TEMPLATE_FIXED))
-
-/**
  * GstPadTemplate:
  *
  * The padtemplate object.
