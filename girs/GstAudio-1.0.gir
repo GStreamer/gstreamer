@@ -10764,7 +10764,7 @@ use the @num_bytes_per_channel variable of this metadata.</doc>
     <function-macro name="IS_AUDIO_DECODER_CLASS" c:identifier="GST_IS_AUDIO_DECODER_CLASS" introspectable="0">
       <source-position filename="../subprojects/gst-plugins-base/gst-libs/gst/audio/gstaudiodecoder.h"/>
       <parameters>
-        <parameter name="obj">
+        <parameter name="klass">
         </parameter>
       </parameters>
     </function-macro>
