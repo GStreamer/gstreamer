@@ -87,8 +87,6 @@ ensure_debug_category (void)
  * GPU makes us fail the frame's zero-copy path instead of hanging. */
 #define GST_AMF_VK_SYNC_WAIT_TIMEOUT_NS G_GUINT64_CONSTANT (1000000000)
 
-static void gst_amf_vk_sync_back_released (GstAmfVkPrivate * vk);
-
 /**
  * gst_amf_vk_attach_requested_extensions_context:
  * @element: a #GstElement
@@ -771,7 +769,7 @@ private:
 /* *INDENT-OFF* */
 /* Syncs back and frees the input surfaces AMF released. The list is taken
  * first, so no memory lock is taken under released_lock. */
-static void
+void
 gst_amf_vk_sync_back_released (GstAmfVkPrivate * vk)
 {
   std::vector < GstAmfVkInputSurfaceHolder * >released;

@@ -41,6 +41,10 @@
 #include <string.h>
 #include <queue>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 
 #include "components/ColorSpace.h"
 
@@ -350,8 +354,6 @@ GST_DEBUG_CATEGORY_STATIC (gst_amf_encoder_debug);
 
 #define GST_AMF_BUFFER_PROP L"GstAmfFrameData"
 
-#define GST_AMF_ENCODER_FLOW_TRY_AGAIN GST_FLOW_CUSTOM_SUCCESS_1
-
 typedef struct
 {
   GstBuffer *buffer;
@@ -384,6 +386,17 @@ struct _GstAmfEncoderPrivate
   std::queue <GstClockTime> timestamp_queue;
   GstClockTime dts_offset = 0;
   GstClockTime last_dts = GST_CLOCK_TIME_NONE;
+
+  GThread *output_thread = nullptr;
+  std::atomic < GstFlowReturn > last_flow = { GST_FLOW_OK };
+  gboolean submitted = FALSE;
+
+  std::mutex output_lock;
+  std::condition_variable output_cond;
+  /* Protected by output_lock */
+  guint num_pending = 0;
+  bool draining = false;
+  bool flushing = false;
 };
 /* *INDENT-ON* */
 
@@ -405,6 +418,8 @@ static GstFlowReturn gst_amf_encoder_handle_frame (GstVideoEncoder * encoder,
     GstVideoCodecFrame * frame);
 static GstFlowReturn gst_amf_encoder_finish (GstVideoEncoder * encoder);
 static gboolean gst_amf_encoder_flush (GstVideoEncoder * encoder);
+static gboolean gst_amf_encoder_sink_event (GstVideoEncoder * encoder,
+    GstEvent * event);
 static gboolean gst_amf_encoder_sink_query (GstVideoEncoder * encoder,
     GstQuery * query);
 static gboolean gst_amf_encoder_src_query (GstVideoEncoder * encoder,
@@ -433,6 +448,7 @@ gst_amf_encoder_class_init (GstAmfEncoderClass * klass)
       GST_DEBUG_FUNCPTR (gst_amf_encoder_handle_frame);
   videoenc_class->finish = GST_DEBUG_FUNCPTR (gst_amf_encoder_finish);
   videoenc_class->flush = GST_DEBUG_FUNCPTR (gst_amf_encoder_flush);
+  videoenc_class->sink_event = GST_DEBUG_FUNCPTR (gst_amf_encoder_sink_event);
   videoenc_class->sink_query = GST_DEBUG_FUNCPTR (gst_amf_encoder_sink_query);
   videoenc_class->src_query = GST_DEBUG_FUNCPTR (gst_amf_encoder_src_query);
   videoenc_class->propose_allocation =
@@ -617,6 +633,21 @@ gst_amf_encoder_open (GstVideoEncoder * encoder)
   return TRUE;
 }
 
+static void
+gst_amf_encoder_reset_output (GstAmfEncoder * self)
+{
+  GstAmfEncoderPrivate *priv = self->priv;
+  std::queue < GstClockTime > empty_queue;
+
+  std::swap (priv->timestamp_queue, empty_queue);
+
+  priv->last_dts = GST_CLOCK_TIME_NONE;
+  priv->submitted = FALSE;
+  priv->num_pending = 0;
+  priv->draining = false;
+  priv->flushing = false;
+}
+
 static gboolean
 gst_amf_encoder_reset (GstAmfEncoder * self)
 {
@@ -637,13 +668,25 @@ gst_amf_encoder_reset (GstAmfEncoder * self)
     priv->comp = nullptr;
   }
 
-  std::queue < GstClockTime > empty_queue;
-  std::swap (priv->timestamp_queue, empty_queue);
+  gst_amf_encoder_reset_output (self);
 
   priv->dts_offset = 0;
-  priv->last_dts = GST_CLOCK_TIME_NONE;
+  priv->last_flow = GST_FLOW_OK;
 
   return TRUE;
+}
+
+static GstFlowReturn
+gst_amf_encoder_get_last_flow (GstAmfEncoder * self)
+{
+  GstAmfEncoderPrivate *priv = self->priv;
+  GstFlowReturn not_linked = GST_FLOW_NOT_LINKED;
+
+  /* Outdated if the pad was linked again since then */
+  if (gst_pad_needs_reconfigure (GST_VIDEO_ENCODER_SRC_PAD (self)))
+    priv->last_flow.compare_exchange_strong (not_linked, GST_FLOW_OK);
+
+  return priv->last_flow;
 }
 
 static GstFlowReturn
@@ -655,6 +698,8 @@ gst_amf_encoder_process_output (GstAmfEncoder * self, AMFBuffer * buffer)
   AMF_RESULT result;
   GstVideoCodecFrame *frame = nullptr;
   GstBuffer *output_buffer;
+  GstClockTime dts = GST_CLOCK_TIME_NONE;
+  GstFlowReturn last_flow;
   gboolean sync_point = FALSE;
 
   GST_TRACE_OBJECT (self, "Process output");
@@ -681,22 +726,36 @@ gst_amf_encoder_process_output (GstAmfEncoder * self, AMFBuffer * buffer)
     frame = gst_video_encoder_get_oldest_frame (venc);
   }
 
+  GST_VIDEO_ENCODER_STREAM_LOCK (self);
+  if (frame && GST_CLOCK_TIME_IS_VALID (frame->pts) &&
+      !priv->timestamp_queue.empty ()) {
+    dts = priv->timestamp_queue.front ();
+    priv->timestamp_queue.pop ();
+  }
+  last_flow = gst_amf_encoder_get_last_flow (self);
+  GST_VIDEO_ENCODER_STREAM_UNLOCK (self);
+
+  if (last_flow != GST_FLOW_OK) {
+    GST_DEBUG_OBJECT (self, "Dropping output, last flow was %s",
+        gst_flow_get_name (last_flow));
+    if (frame)
+      gst_video_encoder_release_frame (venc, frame);
+    return last_flow;
+  }
+
   output_buffer = klass->create_output_buffer (self, buffer, &sync_point);
 
   if (!output_buffer) {
     GST_WARNING_OBJECT (self, "Empty output buffer");
+    if (frame)
+      gst_video_encoder_release_frame (venc, frame);
     return GST_FLOW_OK;
   }
 
   GST_BUFFER_FLAG_SET (output_buffer, GST_BUFFER_FLAG_MARKER);
 
   if (frame) {
-    GstClockTime dts = GST_CLOCK_TIME_NONE;
-
-    if (GST_CLOCK_TIME_IS_VALID (frame->pts) && !priv->timestamp_queue.empty ()) {
-      dts = priv->timestamp_queue.front ();
-      priv->timestamp_queue.pop ();
-
+    if (GST_CLOCK_TIME_IS_VALID (dts)) {
       if (priv->dts_offset > 0)
         dts -= priv->dts_offset;
 
@@ -739,9 +798,11 @@ gst_amf_encoder_query_output (GstAmfEncoder * self, AMFBuffer ** buffer)
   AMFDataPtr data;
   AMFBufferPtr buf;
 
-  gst_amf_encoder_lock (self);
   result = priv->comp->QueryOutput (&data);
-  gst_amf_encoder_unlock (self);
+#ifdef HAVE_GST_VULKAN
+  /* AMF releases input surfaces in QueryOutput() */
+  gst_amf_vk_sync_back_released (&priv->vk);
+#endif
   if (result != AMF_OK)
     return result;
 
@@ -761,66 +822,117 @@ gst_amf_encoder_query_output (GstAmfEncoder * self, AMFBuffer ** buffer)
   return AMF_OK;
 }
 
-static GstFlowReturn
-gst_amf_encoder_try_output (GstAmfEncoder * self, gboolean do_wait)
+static gpointer
+gst_amf_encoder_output_loop (GstAmfEncoder * self)
 {
-  GstFlowReturn ret = GST_FLOW_OK;
+  GstAmfEncoderPrivate *priv = self->priv;
 
-  do {
+  GST_DEBUG_OBJECT (self, "Entering output thread");
+
+  while (true) {
     AMFBufferPtr buffer;
-    AMF_RESULT result = gst_amf_encoder_query_output (self, &buffer);
+    AMF_RESULT result;
 
+    {
+      std::unique_lock < std::mutex > lk (priv->output_lock);
+      while (priv->num_pending == 0 && !priv->draining)
+        priv->output_cond.wait (lk);
+
+      if (priv->flushing)
+        break;
+    }
+
+    result = gst_amf_encoder_query_output (self, &buffer);
     if (buffer) {
-      ret = gst_amf_encoder_process_output (self, buffer.GetPtr ());
-      if (ret != GST_FLOW_OK) {
+      {
+        std::lock_guard < std::mutex > lk (priv->output_lock);
+        priv->num_pending--;
+        priv->output_cond.notify_one ();
+      }
+
+      priv->last_flow = gst_amf_encoder_process_output (self, buffer.GetPtr ());
+      if (priv->last_flow != GST_FLOW_OK) {
         GST_INFO_OBJECT (self, "Process output returned %s",
-            gst_flow_get_name (ret));
+            gst_flow_get_name (priv->last_flow));
       }
     } else if (result == AMF_REPEAT || result == AMF_OK) {
-      GST_TRACE_OBJECT (self, "Output is not ready, do_wait %d", do_wait);
-      if (do_wait) {
-        g_usleep (1000);
-      } else {
-        ret = GST_AMF_ENCODER_FLOW_TRY_AGAIN;
-      }
+      /* AMF may return before the timeout too, e.g. with pre-analysis */
+      GST_TRACE_OBJECT (self, "Output is not ready");
+      g_usleep (1000);
     } else if (result == AMF_EOF) {
       GST_DEBUG_OBJECT (self, "Output queue is drained");
-      ret = GST_VIDEO_ENCODER_FLOW_NEED_DATA;
+      break;
     } else {
-      GST_ERROR_OBJECT (self, "query output returned %" GST_AMF_RESULT_FORMAT,
-          GST_AMF_RESULT_ARGS (result));
-      ret = GST_FLOW_ERROR;
+      GST_ELEMENT_ERROR (self, STREAM, ENCODE, (nullptr),
+          ("query output returned %" GST_AMF_RESULT_FORMAT,
+              GST_AMF_RESULT_ARGS (result)));
+      priv->last_flow = GST_FLOW_ERROR;
+      break;
     }
-  } while (ret == GST_FLOW_OK);
+  }
 
-  return ret;
+  GST_DEBUG_OBJECT (self, "Leaving output thread");
+
+  return nullptr;
 }
 
+static void
+gst_amf_encoder_start_output (GstAmfEncoder * self)
+{
+  self->priv->output_thread = g_thread_new ("GstAmfEncoder",
+      (GThreadFunc) gst_amf_encoder_output_loop, self);
+}
+
+/* Returns FALSE if AMF can still hold frames */
 static gboolean
-gst_amf_encoder_drain (GstAmfEncoder * self, gboolean flushing)
+gst_amf_encoder_stop_output (GstAmfEncoder * self, gboolean flushing,
+    gboolean locked)
 {
   GstAmfEncoderPrivate *priv = self->priv;
   AMF_RESULT result;
 
-  if (!priv->comp)
-    return TRUE;
+  /* With pre-analysis AMF never finishes a drain without any input */
+  if (!priv->submitted)
+    flushing = TRUE;
 
   GST_DEBUG_OBJECT (self, "%s", flushing ? "Flush" : "Drain");
-  if (flushing)
-    goto done;
-
-  gst_amf_encoder_lock (self);
-  result = priv->comp->Drain ();
-  gst_amf_encoder_unlock (self);
-  if (result != AMF_OK) {
-    GST_WARNING_OBJECT (self, "Drain returned %" GST_AMF_RESULT_FORMAT,
-        GST_AMF_RESULT_ARGS (result));
-    goto done;
+  if (!flushing) {
+    gst_amf_encoder_lock (self);
+    result = priv->comp->Drain ();
+    gst_amf_encoder_unlock (self);
+    if (result != AMF_OK) {
+      GST_WARNING_OBJECT (self, "Drain returned %" GST_AMF_RESULT_FORMAT,
+          GST_AMF_RESULT_ARGS (result));
+      flushing = TRUE;
+    }
   }
 
-  gst_amf_encoder_try_output (self, TRUE);
+  {
+    std::lock_guard < std::mutex > lk (priv->output_lock);
+    priv->draining = true;
+    priv->flushing = flushing;
+    priv->output_cond.notify_one ();
+  }
 
-done:
+  /* Unlock stream-lock so that output thread can finish pending frames */
+  if (locked)
+    GST_VIDEO_ENCODER_STREAM_UNLOCK (self);
+
+  g_clear_pointer (&priv->output_thread, g_thread_join);
+
+  if (locked)
+    GST_VIDEO_ENCODER_STREAM_LOCK (self);
+
+  return !flushing;
+}
+
+static gboolean
+gst_amf_encoder_drain (GstAmfEncoder * self, gboolean flushing, gboolean locked)
+{
+  if (!self->priv->comp)
+    return TRUE;
+
+  gst_amf_encoder_stop_output (self, flushing, locked);
   gst_amf_encoder_reset (self);
 
   return TRUE;
@@ -834,7 +946,7 @@ gst_amf_encoder_stop (GstVideoEncoder * encoder)
 
   GST_DEBUG_OBJECT (self, "Stop");
 
-  gst_amf_encoder_drain (self, TRUE);
+  gst_amf_encoder_drain (self, TRUE, FALSE);
 
   g_clear_pointer (&priv->input_state, gst_video_codec_state_unref);
 
@@ -920,7 +1032,7 @@ gst_amf_encoder_open_component (GstAmfEncoder * self)
   AMF_RESULT result;
   guint num_reorder_frames = 0;
 
-  gst_amf_encoder_drain (self, FALSE);
+  gst_amf_encoder_drain (self, FALSE, TRUE);
 
 #ifdef G_OS_WIN32
   if (priv->api.active != GST_AMF_API_VULKAN
@@ -960,6 +1072,8 @@ gst_amf_encoder_open_component (GstAmfEncoder * self)
     priv->dts_offset = gst_util_uint64_scale (GST_SECOND, fps_d, fps_n) *
         num_reorder_frames;
   }
+
+  gst_amf_encoder_start_output (self);
 
   return TRUE;
 }
@@ -1031,6 +1145,11 @@ gst_amf_encoder_submit_input (GstAmfEncoder * self, GstVideoCodecFrame * frame,
       ret = GST_FLOW_OK;
       if (GST_CLOCK_TIME_IS_VALID (frame->pts))
         priv->timestamp_queue.push (frame->pts);
+      priv->submitted = TRUE;
+
+      std::lock_guard < std::mutex > lk (priv->output_lock);
+      priv->num_pending++;
+      priv->output_cond.notify_one ();
       break;
     }
 
@@ -1041,14 +1160,19 @@ gst_amf_encoder_submit_input (GstAmfEncoder * self, GstVideoCodecFrame * frame,
       break;
     }
 
-    /* When submit queue is full, QueryInput() that returns no buffer MUST be
+    /* When submit queue is full, QueryOutput() that returns no buffer MUST be
      * followed by another SubmitInput(), otherwise no buffer will ever get
-     * returned. Therefore we're passing FALSE as do_wait here. */
-    ret = gst_amf_encoder_try_output (self, FALSE);
-    if (ret == GST_AMF_ENCODER_FLOW_TRY_AGAIN) {
-      g_usleep (1000);
-    } else if (ret != GST_FLOW_OK) {
-      GST_INFO_OBJECT (self, "Try output returned %s", gst_flow_get_name (ret));
+     * returned. Therefore we're not waiting for an output longer than 1 ms */
+    GST_VIDEO_ENCODER_STREAM_UNLOCK (self);
+    {
+      std::unique_lock < std::mutex > lk (priv->output_lock);
+      priv->output_cond.wait_for (lk, std::chrono::milliseconds (1));
+    }
+    GST_VIDEO_ENCODER_STREAM_LOCK (self);
+
+    ret = gst_amf_encoder_get_last_flow (self);
+    if (ret != GST_FLOW_OK) {
+      GST_INFO_OBJECT (self, "Last flow was %s", gst_flow_get_name (ret));
       break;
     }
   } while (TRUE);
@@ -1126,6 +1250,13 @@ gst_amf_encoder_handle_frame (GstVideoEncoder * encoder,
     goto error;
   }
 
+  /* Checked before a reconfigure, which resets the last flow */
+  ret = gst_amf_encoder_get_last_flow (self);
+  if (ret != GST_FLOW_OK) {
+    gst_video_encoder_release_frame (encoder, frame);
+    return ret;
+  }
+
   need_reconfigure = klass->check_reconfigure (self);
   if (need_reconfigure && !gst_amf_encoder_open_component (self)) {
     GST_ERROR_OBJECT (self, "Failed to reconfigure encoder");
@@ -1172,9 +1303,7 @@ gst_amf_encoder_handle_frame (GstVideoEncoder * encoder,
 
   ret = gst_amf_encoder_submit_input (self, frame, surface.GetPtr ());
   if (ret == GST_FLOW_OK)
-    ret = gst_amf_encoder_try_output (self, FALSE);
-  if (ret == GST_AMF_ENCODER_FLOW_TRY_AGAIN)
-    ret = GST_FLOW_OK;
+    ret = gst_amf_encoder_get_last_flow (self);
 
   return ret;
 
@@ -1194,7 +1323,7 @@ gst_amf_encoder_finish (GstVideoEncoder * encoder)
 
   GST_DEBUG_OBJECT (self, "Finish");
 
-  gst_amf_encoder_drain (self, FALSE);
+  gst_amf_encoder_drain (self, FALSE, TRUE);
 
   return GST_FLOW_OK;
 }
@@ -1206,9 +1335,59 @@ gst_amf_encoder_flush (GstVideoEncoder * encoder)
 
   GST_DEBUG_OBJECT (self, "Flush");
 
-  gst_amf_encoder_drain (self, TRUE);
+  gst_amf_encoder_drain (self, TRUE, TRUE);
 
   return TRUE;
+}
+
+/* Finishes pending frames but keeps the encoding session */
+static void
+gst_amf_encoder_drain_output (GstAmfEncoder * self)
+{
+  GstAmfEncoderPrivate *priv = self->priv;
+  AMF_RESULT result;
+
+  if (!gst_amf_encoder_stop_output (self, FALSE, FALSE)) {
+    gst_amf_encoder_reset (self);
+    return;
+  }
+
+  /* With pre-analysis AMF accepts no input after a drain without this */
+  gst_amf_encoder_lock (self);
+  result = priv->comp->Flush ();
+  gst_amf_encoder_unlock (self);
+  if (result != AMF_OK) {
+    GST_WARNING_OBJECT (self, "Flush returned %" GST_AMF_RESULT_FORMAT,
+        GST_AMF_RESULT_ARGS (result));
+    gst_amf_encoder_reset (self);
+    return;
+  }
+
+  gst_amf_encoder_reset_output (self);
+  if (priv->last_flow >= GST_FLOW_EOS)
+    priv->last_flow = GST_FLOW_OK;
+  gst_amf_encoder_start_output (self);
+}
+
+static gboolean
+gst_amf_encoder_sink_event (GstVideoEncoder * encoder, GstEvent * event)
+{
+  GstAmfEncoder *self = GST_AMF_ENCODER (encoder);
+  GstAmfEncoderPrivate *priv = self->priv;
+
+  switch (GST_EVENT_TYPE (event)) {
+    case GST_EVENT_STREAM_START:
+    case GST_EVENT_SEGMENT:
+      /* These end EOS without a flush, but not an error. Drain with OK too,
+       * a pending frame can still return EOS for the old segment */
+      if (priv->submitted && priv->last_flow >= GST_FLOW_EOS)
+        gst_amf_encoder_drain_output (self);
+      break;
+    default:
+      break;
+  }
+
+  return GST_VIDEO_ENCODER_CLASS (parent_class)->sink_event (encoder, event);
 }
 
 static gboolean

@@ -78,9 +78,10 @@ typedef struct _GstAmfVkPrivate
   /* Used by gst_amf_vk_create_surface_via_gpu_copy(). */
   GstVulkanOperation *input_exec;
 
-  /* Input surfaces AMF released, synced back in gst_amf_vk_unlock(). AMF may
-   * release them while the queue submit lock is held, where taking memory
-   * locks would invert the lock order. released_lock is taken last. */
+  /* Input surfaces AMF released, synced back in
+   * gst_amf_vk_sync_back_released(). AMF may release them while the queue
+   * submit lock is held, where taking memory locks would invert the lock
+   * order. released_lock is taken last. */
   std::mutex released_lock;
   std::vector < GstAmfVkInputSurfaceHolder * >released;
 } GstAmfVkPrivate;
@@ -97,6 +98,8 @@ void gst_amf_vk_private_clear (GstAmfVkPrivate * vk);
 void gst_amf_vk_lock (GstAmfVkPrivate * vk);
 
 void gst_amf_vk_unlock (GstAmfVkPrivate * vk);
+
+void gst_amf_vk_sync_back_released (GstAmfVkPrivate * vk);
 
 void gst_amf_vk_set_context (GstElement * element, GstContext * context,
     GstAmfVkPrivate * vk);

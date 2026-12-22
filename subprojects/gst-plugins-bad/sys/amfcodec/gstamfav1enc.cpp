@@ -1364,6 +1364,8 @@ gst_amf_av1_enc_set_format (GstAmfEncoder * encoder,
           GST_AMF_RESULT_FORMAT, GST_AMF_RESULT_ARGS (result));
       goto error;
     }
+
+    comp->SetProperty (AMF_VIDEO_ENCODER_AV1_QUERY_TIMEOUT, (amf_int64) 50);
   }
 
   if (self->preset > AMF_VIDEO_ENCODER_AV1_QUALITY_PRESET_UNKNOWN) {
