@@ -85,6 +85,7 @@ enum
   PROP_SLICE_MODE,
   PROP_SLICE_PARTITION,
   PROP_CC_INSERT,
+  PROP_BFRAMES,
 };
 
 #define DEFAULT_AUD TRUE
@@ -119,14 +120,10 @@ struct GstD3D12H264EncClassData
 class GstD3D12H264EncGop
 {
 public:
-  void Init (guint gop_length)
+  void Init (guint gop_length, guint bframes)
   {
-    /* TODO: pic_order_cnt_type == 0 for b-frame  */
-    gop_struct_.pic_order_cnt_type = 2;
-    if (gop_length == 1)
-      gop_struct_.PPicturePeriod = 0;
-    else
-      gop_struct_.PPicturePeriod = 1;
+    gop_struct_.pic_order_cnt_type = bframes ? 0 : 2;
+    gop_struct_.PPicturePeriod = gop_length == 1 ? 0 : bframes + 1;
 
     /* 0 means infinite */
     if (gop_length == 0) {
@@ -159,8 +156,17 @@ public:
       MaxPicOrderCnt_ = MaxFrameNum_ * 2;
     } else {
       guint log2_max_pic_order_cnt = gop_struct_.log2_max_frame_num_minus4 + 5;
+
+      /* POC increases by 2 per frame. Use enough bits for pic_order_cnt_lsb
+       * so the decoder does not mistake the POC difference between
+       * consecutive reference pictures for a wraparound. */
+      guint max_poc_delta = 2 * (bframes + 1);
+      while ((1u << log2_max_pic_order_cnt) < 2 * max_poc_delta)
+        log2_max_pic_order_cnt++;
+
       log2_max_pic_order_cnt = MIN (16, log2_max_pic_order_cnt);
-      gop_struct_.log2_max_pic_order_cnt_lsb_minus4 = log2_max_pic_order_cnt - 4;
+      gop_struct_.log2_max_pic_order_cnt_lsb_minus4 =
+          log2_max_pic_order_cnt - 4;
 
       MaxPicOrderCnt_ = 1 << log2_max_pic_order_cnt;
     }
@@ -173,32 +179,40 @@ public:
   }
 
   void
-  FillPicCtrl (GstD3D12EncoderFrameType type,
+  FillPicCtrl (const GstD3D12EncoderFrame *frame,
       D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_H264 & pic_ctrl)
   {
-    if (type == GST_D3D12_ENCODER_FRAME_IDR) {
+    if (frame->type == GST_D3D12_ENCODER_FRAME_IDR) {
       pic_ctrl.FrameType = D3D12_VIDEO_ENCODER_FRAME_TYPE_H264_IDR_FRAME;
-      pic_ctrl.idr_pic_id = idr_pic_id_;
-      pic_ctrl.FrameDecodingOrderNumber = 0;
-      pic_ctrl.PictureOrderCountNumber = 0;
-      pic_ctrl.TemporalLayerIndex = 0;
-      idr_pic_id_++;
       frame_num_ = 0;
+      idr_order_ = frame->display_order;
+    } else if (frame->type == GST_D3D12_ENCODER_FRAME_B) {
+      pic_ctrl.FrameType = D3D12_VIDEO_ENCODER_FRAME_TYPE_H264_B_FRAME;
     } else {
       pic_ctrl.FrameType = D3D12_VIDEO_ENCODER_FRAME_TYPE_H264_P_FRAME;
-      pic_ctrl.idr_pic_id = idr_pic_id_;
-      pic_ctrl.FrameDecodingOrderNumber = frame_num_;
-      pic_ctrl.PictureOrderCountNumber = ((guint) frame_num_) * 2;
-      pic_ctrl.TemporalLayerIndex = 0;
     }
 
-    /* And increase frame num */
-    /* FIXME: frame_num = (frame_num_of_pref_ref_pic + 1) % ...  */
-    frame_num_ = (frame_num_ + 1) % MaxFrameNum_;
+    pic_ctrl.TemporalLayerIndex = 0;
+    pic_ctrl.idr_pic_id = idr_pic_id_;
+    pic_ctrl.FrameDecodingOrderNumber = frame_num_;
+    if (gop_struct_.pic_order_cnt_type == 0) {
+      pic_ctrl.PictureOrderCountNumber =
+          ((frame->display_order - idr_order_) * 2) % MaxPicOrderCnt_;
+    } else {
+      pic_ctrl.PictureOrderCountNumber = ((guint) frame_num_) * 2;
+    }
+
+    if (frame->type == GST_D3D12_ENCODER_FRAME_IDR)
+      idr_pic_id_++;
+
+    /* Non-reference pictures do not advance frame_num. */
+    if (frame->type != GST_D3D12_ENCODER_FRAME_B)
+      frame_num_ = (frame_num_ + 1) % MaxFrameNum_;
   }
 
 private:
   D3D12_VIDEO_ENCODER_SEQUENCE_GOP_STRUCTURE_H264 gop_struct_ = { };
+  guint64 idr_order_ = 0;
   guint16 frame_num_ = 0;
   guint16 idr_pic_id_ = 0;
   guint32 MaxFrameNum_ = 16;
@@ -425,6 +439,7 @@ struct GstD3D12H264EncPrivate
 
   /* gop struct related */
   guint gop_size = DEFAULT_GOP_SIZE;
+  guint bframes = 0;
   guint ref_frames = DEFAULT_REF_FRAMES;
   gboolean gop_updated = FALSE;
 
@@ -629,6 +644,18 @@ gst_d3d12_h264_enc_class_init (GstD3D12H264EncClass * klass, gpointer data)
       g_param_spec_enum ("cc-insert", "Closed Caption Insert",
           "Closed Caption insert mode", GST_TYPE_D3D12_ENCODER_SEI_INSERT_MODE,
           DEFAULT_CC_INSERT, rw_params));
+
+  /**
+   * GstD3D12H264Enc:b-frames:
+   *
+   * Maximum number of consecutive non-reference B-frames.
+   *
+   * Since: 1.30
+   */
+  g_object_class_install_property (object_class, PROP_BFRAMES,
+      g_param_spec_uint ("b-frames", "B-Frames",
+          "Maximum number of consecutive B-frames", 0, 16, 0,
+          (GParamFlags) (rw_params | GST_PARAM_MUTABLE_READY)));
 
   std::string long_name = "Direct3D12 H.264 " + std::string (cdata->description)
       + " Encoder";
@@ -887,6 +914,9 @@ gst_d3d12_h264_enc_set_property (GObject * object, guint prop_id,
     case PROP_CC_INSERT:
       priv->cc_insert = (GstD3D12EncoderSeiInsertMode) g_value_get_enum (value);
       break;
+    case PROP_BFRAMES:
+      priv->bframes = g_value_get_uint (value);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -960,6 +990,9 @@ gst_d3d12_h264_enc_get_property (GObject * object, guint prop_id,
       break;
     case PROP_CC_INSERT:
       g_value_set_enum (value, priv->cc_insert);
+      break;
+    case PROP_BFRAMES:
+      g_value_set_uint (value, priv->bframes);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1114,7 +1147,7 @@ gst_d3d12_h264_enc_build_sps (GstD3D12H264Enc * self, const GstVideoInfo * info,
   vui.max_bits_per_mb_denom = 0;
   vui.log2_max_mv_length_horizontal = 16;
   vui.log2_max_mv_length_vertical = 16;
-  vui.num_reorder_frames = 0;
+  vui.num_reorder_frames = priv->gop_struct_h264.PPicturePeriod > 1 ? 1 : 0;
   vui.max_dec_frame_buffering = num_ref;
 
   const auto colorimetry = &info->colorimetry;
@@ -1184,7 +1217,7 @@ gst_d3d12_h264_enc_build_pps (GstD3D12H264Enc * self, guint num_ref)
 
   /* Driver does not seem to use num_ref_idx_active_override_flag.
    * Needs multiple PPS to signal ref pics */
-  /* TODO: make more PPS for L1 ref pics */
+  /* B-frames use a single L1 reference. */
   guint num_pps = MAX (1, num_ref);
   priv->pps.resize (num_pps);
   for (size_t i = 0; i < priv->pps.size (); i++) {
@@ -1275,7 +1308,6 @@ gst_d3d12_h264_enc_get_max_ref_frames (GstD3D12H264Enc * self)
     GST_INFO_OBJECT (self, "User requested all-intra coding");
     ref_frames = 0;
   } else {
-    /* TODO: at least 2 ref frames if B frame is enabled */
     if (ref_frames != 0)
       ref_frames = MIN (ref_frames, max_ref_frames);
     else
@@ -1300,12 +1332,20 @@ gst_d3d12_h264_enc_update_gop (GstD3D12H264Enc * self,
   if (ref_frames == 0)
     gop_size = 1;
 
+  auto bframes = gst_d3d12_encoder_reset_gop (GST_D3D12_ENCODER (self),
+      gop_size);
+  if (bframes) {
+    /* Keep both anchors in the DPB while encoding the intervening B-frames. */
+    ref_frames = MAX (ref_frames, 2u);
+    ref_frames =
+        MIN (ref_frames, priv->pic_ctrl_support.MaxL0ReferencesForB + 1);
+  }
+
   auto prev_gop_struct = priv->gop.GetGopStruct ();
   auto prev_ref_frames = priv->selected_ref_frames;
 
   priv->selected_ref_frames = ref_frames;
-  gst_d3d12_encoder_reset_gop (GST_D3D12_ENCODER (self), gop_size);
-  priv->gop.Init (gop_size);
+  priv->gop.Init (gop_size, bframes);
   priv->gop_struct_h264 = priv->gop.GetGopStruct ();
 
   if (seq_flags) {
@@ -1919,6 +1959,17 @@ gst_d3d12_h264_enc_new_sequence (GstD3D12Encoder * encoder,
     return FALSE;
   }
 
+  if (priv->bframes) {
+    const auto & support = priv->pic_ctrl_support;
+    if (priv->selected_profile == GST_H264_PROFILE_BASELINE ||
+        !support.MaxL0ReferencesForP || !support.MaxL0ReferencesForB ||
+        !support.MaxL1ReferencesForB || support.MaxDPBCapacity < 2) {
+      GST_WARNING_OBJECT (self, "B-frames not supported, disabling");
+    } else {
+      config->max_bframes = priv->bframes;
+    }
+  }
+
   if (info->fps_n > 0 && info->fps_d > 0) {
     config->rate_control.TargetFrameRate.Numerator = info->fps_n;
     config->rate_control.TargetFrameRate.Denominator = info->fps_d;
@@ -2021,7 +2072,7 @@ gst_d3d12_h264_enc_start_frame (GstD3D12Encoder * encoder,
   };
 
   std::lock_guard < std::mutex > lk (priv->prop_lock);
-  priv->gop.FillPicCtrl (enc_frame->type, priv->pic_control_h264);
+  priv->gop.FillPicCtrl (enc_frame, priv->pic_control_h264);
 
   seq_ctrl->IntraRefreshConfig.Mode =
       D3D12_VIDEO_ENCODER_INTRA_REFRESH_MODE_NONE;
@@ -2033,8 +2084,8 @@ gst_d3d12_h264_enc_start_frame (GstD3D12Encoder * encoder,
   seq_ctrl->CodecGopSequence = config->gop_struct;
 
   picture_ctrl->IntraRefreshFrameIndex = 0;
-  /* TODO: b frame can be non-reference picture */
-  picture_ctrl->Flags = priv->selected_ref_frames > 0 ?
+  picture_ctrl->Flags = priv->selected_ref_frames > 0 &&
+      enc_frame->type != GST_D3D12_ENCODER_FRAME_B ?
       D3D12_VIDEO_ENCODER_PICTURE_CONTROL_FLAG_USED_AS_REFERENCE_PICTURE :
       D3D12_VIDEO_ENCODER_PICTURE_CONTROL_FLAG_NONE;
   picture_ctrl->PictureControlCodecData.DataSize =
@@ -2051,7 +2102,14 @@ gst_d3d12_h264_enc_start_frame (GstD3D12Encoder * encoder,
 
   priv->pic_control_h264.Flags =
       D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_H264_FLAG_NONE;
-  /* FIXME: count L1 too */
+
+  /* A device may support two pictures in the DPB but only one L0
+   * reference for P-frames. Keep the most recent references. */
+  if (enc_frame->type == GST_D3D12_ENCODER_FRAME_P) {
+    auto & count = priv->pic_control_h264.List0ReferenceFramesCount;
+    count = MIN (count, priv->pic_ctrl_support.MaxL0ReferencesForP);
+  }
+
   priv->pic_control_h264.pic_parameter_set_id =
       priv->pic_control_h264.List0ReferenceFramesCount > 1 ?
       priv->pic_control_h264.List0ReferenceFramesCount - 1 : 0;

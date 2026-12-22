@@ -119,8 +119,12 @@ struct GstD3D12EncoderPrivate
   }
 
   guint gop_size = 0;
+  guint bframes = 0;
   guint64 gop_position = 0;
   guint64 display_order = 0;
+  std::vector<GstD3D12EncoderFrame> pending;
+  GstClockTime last_ref_pts = GST_CLOCK_TIME_NONE;
+  GstClockTime frame_duration = 0;
 
   GstD3D12EncoderConfig config = { };
   D3D12_VIDEO_ENCODER_DESC encoder_desc = { };
@@ -375,6 +379,7 @@ gst_d3d12_encoder_start (GstVideoEncoder * encoder)
   }
 
   priv->display_order = 0;
+  priv->last_ref_pts = GST_CLOCK_TIME_NONE;
   priv->last_flow = GST_FLOW_OK;
 
   return TRUE;
@@ -386,6 +391,13 @@ gst_d3d12_encoder_drain (GstD3D12Encoder * self, gboolean locked)
   auto priv = self->priv;
 
   GST_DEBUG_OBJECT (self, "Draining");
+
+  /* *INDENT-OFF* */
+  for (auto & pending : priv->pending)
+    gst_video_encoder_release_frame (GST_VIDEO_ENCODER (self), pending.frame);
+  /* *INDENT-ON* */
+
+  priv->pending.clear ();
 
   /* Unlock stream-lock so that output thread can push pending data
    * from output thread */
@@ -578,8 +590,10 @@ gst_d3d12_encoder_propose_allocation (GstVideoEncoder * encoder,
   }
 
   guint size = GST_VIDEO_INFO_SIZE (&info);
-  gst_buffer_pool_config_set_params (config, caps, size,
-      priv->active_async_depth, 0);
+  guint min_buffers = priv->active_async_depth;
+  if (priv->config.max_bframes)
+    min_buffers = MAX (1u, min_buffers) + priv->config.max_bframes;
+  gst_buffer_pool_config_set_params (config, caps, size, min_buffers, 0);
 
   if (!gst_buffer_pool_set_config (pool, config)) {
     GST_ERROR_OBJECT (self, "Failed to set pool config");
@@ -591,8 +605,7 @@ gst_d3d12_encoder_propose_allocation (GstVideoEncoder * encoder,
   gst_buffer_pool_config_get_params (config, nullptr, &size, nullptr, nullptr);
   gst_structure_free (config);
 
-  gst_query_add_allocation_pool (query, pool, size,
-      priv->active_async_depth, 0);
+  gst_query_add_allocation_pool (query, pool, size, min_buffers, 0);
   gst_query_add_allocation_meta (query, GST_VIDEO_META_API_TYPE, nullptr);
   gst_object_unref (pool);
 
@@ -670,7 +683,9 @@ gst_d3d12_encoder_set_format (GstVideoEncoder * encoder,
   auto priv = self->priv;
   auto klass = GST_D3D12_ENCODER_GET_CLASS (self);
 
-  gst_d3d12_encoder_drain (self, TRUE);
+  if (gst_d3d12_encoder_finish (encoder) != GST_FLOW_OK)
+    return FALSE;
+
   priv->session = nullptr;
 
   g_clear_pointer (&priv->input_state, gst_video_codec_state_unref);
@@ -688,6 +703,18 @@ gst_d3d12_encoder_set_format (GstVideoEncoder * encoder,
   }
 
   g_assert (priv->config.max_subregions > 0);
+
+  if (priv->display_order == 0) {
+    gst_video_encoder_set_min_pts (encoder,
+        priv->config.max_bframes ? 1000 * 60 * 60 *
+        GST_SECOND : GST_CLOCK_TIME_NONE);
+  }
+
+  const auto & fps = priv->config.rate_control.TargetFrameRate;
+  priv->frame_duration = gst_util_uint64_scale (GST_SECOND, fps.Denominator,
+      fps.Numerator);
+  auto latency = priv->bframes * priv->frame_duration;
+  gst_video_encoder_set_latency (encoder, latency, latency);
 
   auto & config = priv->config;
   auto flags = config.support_flags;
@@ -1209,9 +1236,6 @@ gst_d3d12_encoder_output_loop (GstD3D12Encoder * self)
         priv->last_flow = GST_FLOW_ERROR;
         gst_video_encoder_release_frame (encoder, frame);
       } else {
-        /* TODO: calculate dts in case of bframe is used */
-        frame->dts = frame->pts;
-
         priv->last_flow = gst_video_encoder_finish_frame (encoder, frame);
         if (priv->last_flow != GST_FLOW_OK) {
           GST_WARNING_OBJECT (self, "Last flow was %s",
@@ -1231,13 +1255,21 @@ gst_d3d12_encoder_output_loop (GstD3D12Encoder * self)
   return nullptr;
 }
 
-void
+guint
 gst_d3d12_encoder_reset_gop (GstD3D12Encoder * encoder, guint gop_size)
 {
   auto priv = encoder->priv;
 
   priv->gop_size = gop_size;
   priv->gop_position = 0;
+
+  /* Reserve the first and last pictures in the GOP as references
+   * for B-frames. */
+  priv->bframes = priv->config.max_bframes;
+  if (gop_size > 0)
+    priv->bframes = MIN (priv->bframes, gop_size > 2 ? gop_size - 2 : 0);
+
+  return priv->bframes;
 }
 
 static gboolean
@@ -1517,6 +1549,73 @@ gst_d3d12_encoder_encode_frame (GstD3D12Encoder * self,
   return priv->last_flow;
 }
 
+/* Encode the reference frame first, then pending B-frames
+ * in display order.
+ *
+ * Display order: I0 B1 B2 P3 B4 B5 P6
+ * Encode order:  I0 P3 B1 B2 P6 B4 B5
+ *
+ * Only one frame of DTS offset is needed regardless of
+ * the number of consecutive B-frames. */
+static GstFlowReturn
+gst_d3d12_encoder_encode_group (GstD3D12Encoder * self,
+    const GstD3D12EncoderFrame * ref,
+    D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAGS seq_flags,
+    gboolean need_new_session, guint prev_max_subregions)
+{
+  auto priv = self->priv;
+  auto frame = ref->frame;
+
+  frame->dts = frame->pts;
+
+  /* Keep the DTS offset stable across runtime GOP size changes. */
+  if (priv->config.max_bframes) {
+    if (GST_CLOCK_TIME_IS_VALID (priv->last_ref_pts)) {
+      frame->dts = priv->last_ref_pts;
+    } else if (GST_CLOCK_TIME_IS_VALID (frame->pts) &&
+        frame->pts >= priv->frame_duration) {
+      frame->dts = frame->pts - priv->frame_duration;
+    }
+  }
+  priv->last_ref_pts = frame->pts;
+
+  auto ret = gst_d3d12_encoder_encode_frame (self, ref, seq_flags,
+      need_new_session, prev_max_subregions);
+  /* *INDENT-OFF* */
+  for (auto & b : priv->pending) {
+    if (ret != GST_FLOW_OK) {
+      gst_video_encoder_release_frame (GST_VIDEO_ENCODER (self), b.frame);
+      continue;
+    }
+
+    b.frame->dts = b.frame->pts;
+    ret = gst_d3d12_encoder_encode_frame (self, &b,
+        D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_NONE, FALSE,
+        priv->config.max_subregions);
+  }
+  /* *INDENT-ON* */
+
+  priv->pending.clear ();
+
+  return ret;
+}
+
+static GstFlowReturn
+gst_d3d12_encoder_finish_gop (GstD3D12Encoder * self)
+{
+  auto priv = self->priv;
+  if (priv->pending.empty ())
+    return GST_FLOW_OK;
+
+  /* Close the GOP without referencing a picture across the boundary. */
+  auto ref = priv->pending.back ();
+  priv->pending.pop_back ();
+  ref.type = GST_D3D12_ENCODER_FRAME_P;
+  return gst_d3d12_encoder_encode_group (self, &ref,
+      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_NONE, FALSE,
+      priv->config.max_subregions);
+}
+
 static GstFlowReturn
 gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
     GstVideoCodecFrame * frame)
@@ -1545,21 +1644,45 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
     return priv->last_flow;
   }
 
+  if (GST_VIDEO_CODEC_FRAME_IS_FORCE_KEYFRAME (frame)) {
+    auto ret = gst_d3d12_encoder_finish_gop (self);
+    if (ret != GST_FLOW_OK) {
+      gst_video_encoder_release_frame (encoder, frame);
+      return ret;
+    }
+    priv->gop_position = 0;
+  }
+
   auto prev_max_subregions = config.max_subregions;
+  auto prev_bframes = priv->bframes;
   auto seq_flags = D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_NONE;
   gboolean level_changed = FALSE;
-  if (!klass->reconfigure (self, priv->cmd->video_device.Get (), &config,
+  /* Defer reconfiguration until all pending B-frames are encoded.
+   * Reconfiguration may reset the DPB and discard reference frames
+   * needed by pending B-frames. */
+  if (priv->pending.empty () &&
+      !klass->reconfigure (self, priv->cmd->video_device.Get (), &config,
           &seq_flags, &level_changed)) {
     GST_ERROR_OBJECT (self, "Reconfigure failed");
     gst_video_encoder_release_frame (encoder, frame);
     return GST_FLOW_ERROR;
   }
 
+  if (prev_bframes != priv->bframes) {
+    auto latency = priv->bframes * priv->frame_duration;
+    gst_video_encoder_set_latency (encoder, latency, latency);
+  }
+
   gboolean need_new_session = level_changed ||
       gst_d3d12_encoder_check_needs_new_session (config.support_flags,
       seq_flags);
-  if (need_new_session || GST_VIDEO_CODEC_FRAME_IS_FORCE_KEYFRAME (frame))
+  if (need_new_session)
     priv->gop_position = 0;
+
+  bool last_in_gop = priv->gop_size > 0 &&
+      priv->gop_position + 1 == priv->gop_size;
+  bool reconfigured =
+      seq_flags != D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_NONE;
 
   GstD3D12EncoderFrame enc_frame = { };
   enc_frame.frame = frame;
@@ -1569,6 +1692,9 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
         enc_frame.display_order);
     enc_frame.type = GST_D3D12_ENCODER_FRAME_IDR;
     GST_VIDEO_CODEC_FRAME_SET_SYNC_POINT (frame);
+  } else if (priv->pending.size () < priv->bframes &&
+      !last_in_gop && !reconfigured) {
+    enc_frame.type = GST_D3D12_ENCODER_FRAME_B;
   } else {
     enc_frame.type = GST_D3D12_ENCODER_FRAME_P;
   }
@@ -1577,7 +1703,12 @@ gst_d3d12_encoder_handle_frame (GstVideoEncoder * encoder,
   if (priv->gop_size && priv->gop_position >= priv->gop_size)
     priv->gop_position = 0;
 
-  return gst_d3d12_encoder_encode_frame (self, &enc_frame, seq_flags,
+  if (enc_frame.type == GST_D3D12_ENCODER_FRAME_B) {
+    priv->pending.push_back (enc_frame);
+    return GST_FLOW_OK;
+  }
+
+  return gst_d3d12_encoder_encode_group (self, &enc_frame, seq_flags,
       need_new_session, prev_max_subregions);
 }
 
@@ -1588,9 +1719,10 @@ gst_d3d12_encoder_finish (GstVideoEncoder * encoder)
 
   GST_DEBUG_OBJECT (self, "Finish");
 
+  auto ret = gst_d3d12_encoder_finish_gop (self);
   gst_d3d12_encoder_drain (self, TRUE);
 
-  return GST_FLOW_OK;
+  return ret == GST_FLOW_OK ? self->priv->last_flow.load () : ret;
 }
 
 static gboolean
@@ -1601,6 +1733,8 @@ gst_d3d12_encoder_flush (GstVideoEncoder * encoder)
 
   GST_DEBUG_OBJECT (self, "Flush");
 
+  priv->gop_position = 0;
+  priv->last_ref_pts = GST_CLOCK_TIME_NONE;
   priv->flushing = true;
   gst_d3d12_encoder_drain (self, TRUE);
   priv->flushing = false;
