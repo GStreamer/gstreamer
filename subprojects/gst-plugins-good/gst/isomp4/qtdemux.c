@@ -13650,13 +13650,47 @@ qtdemux_get_bayer_format_from_cpat (GstQTDemux * qtdemux,
 }
 
 static gboolean
+qtdemux_uncv_set_stride (GstQTDemux * qtdemux, GstVideoInfo * info,
+    guint plane, guint64 stride)
+{
+  if (stride > G_MAXINT) {
+    GST_WARNING_OBJECT (qtdemux, "Invalid uncompressed video stride %"
+        G_GUINT64_FORMAT, stride);
+    return FALSE;
+  }
+
+  info->stride[plane] = stride;
+  return TRUE;
+}
+
+static gboolean
+qtdemux_uncv_set_size (GstQTDemux * qtdemux, GstVideoInfo * info,
+    guint64 stride, guint64 height, guint64 multiplier, guint64 divisor)
+{
+  guint64 size;
+
+  if (!g_uint64_checked_mul (&size, stride, height) ||
+      !g_uint64_checked_mul (&size, size, multiplier) ||
+      size / divisor > G_MAXUINT) {
+    GST_WARNING_OBJECT (qtdemux, "Invalid uncompressed video frame size");
+    return FALSE;
+  }
+
+  info->size = size / divisor;
+  return TRUE;
+}
+
+static gboolean
 qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
     QtDemuxStreamStsdEntry * entry, UncompressedFrameConfigBox * uncC,
     GstVideoInfo * info)
 {
   guint32 num_components = uncC->component_count;
   guint32 row_align_size = uncC->row_align_size;
-  guint height = entry->height;
+  guint64 height = entry->height;
+
+  if (entry->width > G_MAXINT || entry->height > G_MAXINT)
+    return FALSE;
 
   if (uncC->version == 1) {
     switch (uncC->profile) {
@@ -13672,12 +13706,17 @@ qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
             uncC->profile);
         return FALSE;
     }
-    info->stride[0] = entry->width * num_components;
-    info->size = info->stride[0] * height;
+    {
+      guint64 stride = (guint64) entry->width * num_components;
+
+      if (!qtdemux_uncv_set_stride (qtdemux, info, 0, stride) ||
+          !qtdemux_uncv_set_size (qtdemux, info, stride, height, 1, 1))
+        return FALSE;
+    }
     return TRUE;
   }
 
-  guint default_stride;
+  guint64 default_stride;
   // We only support 8/16 bit formats right now, and r210. Other formats need
   // updating below to calculate the correct strides and sizes.
   g_assert (uncC->components[0].bit_depth % 8 == 0
@@ -13685,48 +13724,59 @@ qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
   if (row_align_size) {
     default_stride = row_align_size;
   } else {
-    default_stride = (uncC->components[0].bit_depth / 8) * entry->width;
+    default_stride = (guint64) (uncC->components[0].bit_depth / 8) *
+        entry->width;
   }
 
   switch (uncC->sampling_type) {
     case SAMPLING_444:{
       switch (uncC->interleave_type) {
         case INTERLEAVE_PIXEL:{
-          guint min_stride =
-              (uncC->components[0].bit_depth / 8) * entry->width *
+          guint64 min_stride =
+              (guint64) (uncC->components[0].bit_depth / 8) * entry->width *
               num_components;
 
           // Special case for r210
           if (info->finfo->format == GST_VIDEO_FORMAT_r210)
-            min_stride = entry->width * 4;
+            min_stride = (guint64) entry->width * 4;
 
           if (row_align_size) {
             if (row_align_size < min_stride) {
               GST_WARNING_OBJECT (qtdemux,
-                  "Invalid row align size %u smaller than minimum %u",
-                  row_align_size, min_stride);
+                  "Invalid row align size %" G_GUINT64_FORMAT
+                  " smaller than minimum %" G_GUINT64_FORMAT,
+                  (guint64) row_align_size, min_stride);
               return FALSE;
             }
-            info->stride[0] = row_align_size;
+            if (!qtdemux_uncv_set_stride (qtdemux, info, 0, row_align_size))
+              return FALSE;
           } else {
-            info->stride[0] = min_stride;
+            if (!qtdemux_uncv_set_stride (qtdemux, info, 0, min_stride))
+              return FALSE;
           }
-          info->size = info->stride[0] * height;
+          if (!qtdemux_uncv_set_size (qtdemux, info, info->stride[0], height,
+                  1, 1))
+            return FALSE;
           break;
         }
         case INTERLEAVE_COMPONENT:{
-          guint min_stride = (uncC->components[0].bit_depth / 8) * entry->width;
+          guint64 min_stride =
+              (guint64) (uncC->components[0].bit_depth / 8) * entry->width;
           if (default_stride < min_stride) {
             GST_WARNING_OBJECT (qtdemux,
-                "Invalid row align size %u smaller than minimum %u",
+                "Invalid row align size %" G_GUINT64_FORMAT
+                " smaller than minimum %" G_GUINT64_FORMAT,
                 default_stride, min_stride);
             return FALSE;
           }
 
           for (gint i = 0; i < num_components; i++) {
-            info->stride[i] = default_stride;
+            if (!qtdemux_uncv_set_stride (qtdemux, info, i, default_stride))
+              return FALSE;
           }
-          info->size = info->stride[0] * height * num_components;
+          if (!qtdemux_uncv_set_size (qtdemux, info, default_stride, height,
+                  num_components, 1))
+            return FALSE;
           break;
         }
         default:
@@ -13735,10 +13785,12 @@ qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
       break;
     }
     case SAMPLING_422:{
-      guint min_stride = (uncC->components[0].bit_depth / 8) * entry->width;
+      guint64 min_stride =
+          (guint64) (uncC->components[0].bit_depth / 8) * entry->width;
       if (default_stride < min_stride) {
         GST_WARNING_OBJECT (qtdemux,
-            "Invalid row align size %u smaller than minimum %u", default_stride,
+            "Invalid row align size %" G_GUINT64_FORMAT
+            " smaller than minimum %" G_GUINT64_FORMAT, default_stride,
             min_stride);
         return FALSE;
       }
@@ -13748,7 +13800,8 @@ qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
         return FALSE;
       }
 
-      info->stride[0] = default_stride;
+      if (!qtdemux_uncv_set_stride (qtdemux, info, 0, default_stride))
+        return FALSE;
       switch (uncC->interleave_type) {
         case INTERLEAVE_COMPONENT:
           info->stride[1] = info->stride[0] / 2;
@@ -13760,14 +13813,17 @@ qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
         default:
           return FALSE;
       }
-      info->size = info->stride[0] * height * 2;
+      if (!qtdemux_uncv_set_size (qtdemux, info, default_stride, height, 2, 1))
+        return FALSE;
       break;
     }
     case SAMPLING_420:{
-      guint min_stride = (uncC->components[0].bit_depth / 8) * entry->width;
+      guint64 min_stride =
+          (guint64) (uncC->components[0].bit_depth / 8) * entry->width;
       if (default_stride < min_stride) {
         GST_WARNING_OBJECT (qtdemux,
-            "Invalid row align size %u smaller than minimum %u", default_stride,
+            "Invalid row align size %" G_GUINT64_FORMAT
+            " smaller than minimum %" G_GUINT64_FORMAT, default_stride,
             min_stride);
         return FALSE;
       }
@@ -13782,7 +13838,8 @@ qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
         return FALSE;
       }
 
-      info->stride[0] = default_stride;
+      if (!qtdemux_uncv_set_stride (qtdemux, info, 0, default_stride))
+        return FALSE;
       switch (uncC->interleave_type) {
         case INTERLEAVE_COMPONENT:
           info->stride[1] = info->stride[0] / 2;
@@ -13794,14 +13851,17 @@ qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
         default:
           return FALSE;
       }
-      info->size = info->stride[0] * height * 3 / 2;
+      if (!qtdemux_uncv_set_size (qtdemux, info, default_stride, height, 3, 2))
+        return FALSE;
       break;
     }
     case SAMPLING_411:{
-      guint min_stride = (uncC->components[0].bit_depth / 8) * entry->width;
+      guint64 min_stride =
+          (guint64) (uncC->components[0].bit_depth / 8) * entry->width;
       if (default_stride < min_stride) {
         GST_WARNING_OBJECT (qtdemux,
-            "Invalid row align size %u smaller than minimum %u", default_stride,
+            "Invalid row align size %" G_GUINT64_FORMAT
+            " smaller than minimum %" G_GUINT64_FORMAT, default_stride,
             min_stride);
         return FALSE;
       }
@@ -13811,7 +13871,8 @@ qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
         return FALSE;
       }
 
-      info->stride[0] = default_stride;
+      if (!qtdemux_uncv_set_stride (qtdemux, info, 0, default_stride))
+        return FALSE;
       switch (uncC->interleave_type) {
         case INTERLEAVE_COMPONENT:
           info->stride[1] = info->stride[0] / 4;
@@ -13823,7 +13884,8 @@ qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
         default:
           return FALSE;
       }
-      info->size = info->stride[0] * height * 3 / 2;
+      if (!qtdemux_uncv_set_size (qtdemux, info, default_stride, height, 3, 2))
+        return FALSE;
       break;
     }
     default:
@@ -20686,6 +20748,9 @@ qtdemux_video_caps (GstQTDemux * qtdemux, QtDemuxStream * stream,
               &stream->pre_info)) {
         GST_WARNING_OBJECT (qtdemux,
             "resv: failed setting video info from uncC");
+        format = GST_VIDEO_FORMAT_UNKNOWN;
+        gst_video_info_init (&stream->pre_info);
+        stream->needs_row_alignment = FALSE;
         qtdemux_clear_cpat (&cpat);
         qtdemux_clear_cmpd (&cmpd);
         qtdemux_clear_uncC (&uncC);
