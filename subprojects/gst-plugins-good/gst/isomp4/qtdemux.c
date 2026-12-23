@@ -13768,9 +13768,14 @@ qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
     case SAMPLING_444:{
       switch (uncC->interleave_type) {
         case INTERLEAVE_PIXEL:{
-          guint64 min_stride =
-              (guint64) (uncC->components[0].bit_depth / 8) * entry->width *
-              num_components;
+          guint pixel_size = uncC->pixel_size;
+          guint64 min_stride;
+
+          if (pixel_size == 0)
+            pixel_size = GST_VIDEO_FORMAT_INFO_PSTRIDE (info->finfo, 0);
+          if (pixel_size == 0)
+            pixel_size = (uncC->components[0].bit_depth / 8) * num_components;
+          min_stride = (guint64) entry->width * pixel_size;
 
           // Special case for r210
           if (info->finfo->format == GST_VIDEO_FORMAT_r210)
