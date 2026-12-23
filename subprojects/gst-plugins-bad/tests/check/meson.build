@@ -323,7 +323,7 @@ foreach t : base_tests
 
   extra_sources = t.get(3, [ ])
   is_parallel = t.get(4, true)
-  extra_suites = t.get(5, [ ])
+  extra_suites = t.get(5, [''])
 
   if not skip_test
     exe = executable(test_name, fnames, extra_sources,
