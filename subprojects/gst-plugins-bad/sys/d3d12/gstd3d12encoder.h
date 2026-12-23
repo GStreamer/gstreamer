@@ -68,6 +68,20 @@ struct GstD3D12EncoderConfig
   gint quality_vs_speed;
   guint max_subregions;
   DXGI_FORMAT encoder_format;
+
+  guint64 GetMaxBitrate () const
+  {
+    switch (rate_control.Mode) {
+      case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CBR:
+        return cbr.TargetBitRate;
+      case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_VBR:
+        return vbr.PeakBitRate;
+      case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_QVBR:
+        return qvbr.PeakBitRate;
+      default:
+        return 0;
+    }
+  }
 };
 
 enum GstD3D12EncoderSeiInsertMode

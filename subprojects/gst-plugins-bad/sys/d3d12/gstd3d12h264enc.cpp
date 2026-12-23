@@ -26,6 +26,7 @@
 #include "gstd3d12dpbstorage.h"
 #include "gstd3d12pluginutils.h"
 #include <gst/base/gstqueuearray.h>
+#include <gst/pbutils/codec-utils.h>
 #include <gst/codecparsers/gsth264parser.h>
 #include <gst/codecparsers/gsth264bitwriter.h>
 #include <directx/d3dx12.h>
@@ -37,7 +38,6 @@
 #include <string>
 #include <mutex>
 #include <condition_variable>
-#include <unordered_map>
 #include <memory>
 #include <algorithm>
 
@@ -421,7 +421,7 @@ struct GstD3D12H264EncPrivate
   D3D12_VIDEO_ENCODER_PROFILE_H264 profile_h264 =
       D3D12_VIDEO_ENCODER_PROFILE_H264_MAIN;
   D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_H264 config_h264 = { };
-  D3D12_VIDEO_ENCODER_LEVELS_H264 level_h264;
+  D3D12_VIDEO_ENCODER_LEVELS_H264 level_h264 = { };
   D3D12_VIDEO_ENCODER_PICTURE_CONTROL_SUBREGIONS_LAYOUT_DATA_SLICES
       layout_slices = { };
   D3D12_VIDEO_ENCODER_SEQUENCE_GOP_STRUCTURE_H264 gop_struct_h264 = { };
@@ -1033,6 +1033,43 @@ gst_d3d12_h264_enc_transform_meta (GstVideoEncoder * encoder,
       frame, meta);
 }
 
+/* Indexed by D3D12_VIDEO_ENCODER_LEVELS_H264, in increasing level order.
+ * The bitstream level_idc of 1b is smaller than that of level 1. */
+static const guint8 level_map[] = {
+  GST_H264_LEVEL_L1, GST_H264_LEVEL_L1B, GST_H264_LEVEL_L1_1,
+  GST_H264_LEVEL_L1_2, GST_H264_LEVEL_L1_3, GST_H264_LEVEL_L2,
+  GST_H264_LEVEL_L2_1, GST_H264_LEVEL_L2_2, GST_H264_LEVEL_L3,
+  GST_H264_LEVEL_L3_1, GST_H264_LEVEL_L3_2, GST_H264_LEVEL_L4,
+  GST_H264_LEVEL_L4_1, GST_H264_LEVEL_L4_2, GST_H264_LEVEL_L5,
+  GST_H264_LEVEL_L5_1, GST_H264_LEVEL_L5_2, GST_H264_LEVEL_L6,
+  GST_H264_LEVEL_L6_1, GST_H264_LEVEL_L6_2
+};
+
+static gboolean
+gst_d3d12_h264_enc_select_level (GstD3D12H264Enc * self,
+    const GstD3D12EncoderConfig * config)
+{
+  auto priv = self->priv;
+  const auto & fps = config->rate_control.TargetFrameRate;
+  auto bitrate = config->GetMaxBitrate ();
+  auto limits = gst_codec_utils_h264_get_level_limits (config->resolution.Width,
+      config->resolution.Height, fps.Numerator, fps.Denominator,
+      (guint) MIN (bitrate, G_MAXUINT), priv->selected_ref_frames,
+      priv->selected_profile);
+  if (!limits || priv->level_h264 > D3D12_VIDEO_ENCODER_LEVELS_H264_62)
+    return FALSE;
+
+  for (guint i = 0; i < G_N_ELEMENTS (level_map); i++) {
+    if (level_map[i] == limits->level_idc) {
+      priv->level_h264 = MAX (priv->level_h264,
+          (D3D12_VIDEO_ENCODER_LEVELS_H264) i);
+      return TRUE;
+    }
+  }
+
+  return FALSE;
+}
+
 static gboolean
 gst_d3d12_h264_enc_build_sps (GstD3D12H264Enc * self, const GstVideoInfo * info,
     const D3D12_VIDEO_ENCODER_PICTURE_RESOLUTION_DESC * resolution,
@@ -1043,29 +1080,6 @@ gst_d3d12_h264_enc_build_sps (GstD3D12H264Enc * self, const GstVideoInfo * info,
   guint coded_width = GST_ROUND_UP_16 (resolution->Width);
   guint coded_height = GST_ROUND_UP_16 (resolution->Height);
   /* *INDENT-OFF* */
-  static const std::unordered_map<D3D12_VIDEO_ENCODER_LEVELS_H264, guint8>
-      level_map = {
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_1, GST_H264_LEVEL_L1},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_1b, GST_H264_LEVEL_L1B},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_11, GST_H264_LEVEL_L1_1},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_12, GST_H264_LEVEL_L1_2},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_13, GST_H264_LEVEL_L1_3},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_2, GST_H264_LEVEL_L2},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_21, GST_H264_LEVEL_L2_1},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_22, GST_H264_LEVEL_L2_2},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_3, GST_H264_LEVEL_L3},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_31, GST_H264_LEVEL_L3_1},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_32, GST_H264_LEVEL_L3_2},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_4, GST_H264_LEVEL_L4},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_41, GST_H264_LEVEL_L4_1},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_42, GST_H264_LEVEL_L4_2},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_5, GST_H264_LEVEL_L5},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_51, GST_H264_LEVEL_L5_1},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_52, GST_H264_LEVEL_L5_2},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_6, GST_H264_LEVEL_L6},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_61, GST_H264_LEVEL_L6_1},
-    {D3D12_VIDEO_ENCODER_LEVELS_H264_62, GST_H264_LEVEL_L6_2},
-  };
   static const std::array<std::pair<gint, gint>, 17> par_map {{
     {0, 0},
     {1, 1},
@@ -1106,7 +1120,7 @@ gst_d3d12_h264_enc_build_sps (GstD3D12H264Enc * self, const GstVideoInfo * info,
   if (priv->level_h264 == D3D12_VIDEO_ENCODER_LEVELS_H264_1b)
     sps.constraint_set3_flag = 1;
 
-  sps.level_idc = level_map.at (priv->level_h264);
+  sps.level_idc = level_map[priv->level_h264];
   /* d3d12 supports only 4:2:0 encoding */
   sps.chroma_format_idc = 1;
   sps.separate_colour_plane_flag = 0;
@@ -1828,6 +1842,18 @@ gst_d3d12_h264_enc_reconfigure (GstD3D12H264Enc * self,
   config->support_flags = support.SupportFlags;
   gst_d3d12_encoder_configure_rate_control (encoder, &support,
       priv->selected_slice_mode, seq_flags);
+
+  if (!seq_flags ||
+      *seq_flags != D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_NONE) {
+    /* Avoid restarting the session when the bitrate decreases. */
+    if (seq_flags)
+      priv->level_h264 = MAX (priv->level_h264, prev_level);
+
+    if (!gst_d3d12_h264_enc_select_level (self, config)) {
+      GST_ERROR_OBJECT (self, "Couldn't select H.264 level");
+      return FALSE;
+    }
+  }
 
   bool gop_updated = !seq_flags ||
       (*seq_flags &

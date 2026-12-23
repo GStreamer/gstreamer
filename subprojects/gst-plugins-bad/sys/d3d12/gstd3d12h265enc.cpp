@@ -47,7 +47,6 @@
 #include <string>
 #include <mutex>
 #include <condition_variable>
-#include <unordered_map>
 #include <memory>
 #include <set>
 
@@ -1143,29 +1142,95 @@ gst_d3d12_h264_enc_getcaps (GstVideoEncoder * encoder, GstCaps * filter)
   return supported_caps;
 }
 
+/* HEVC Annex A, Main and Main 10. Indexed by D3D12_VIDEO_ENCODER_LEVELS_HEVC. */
+static const struct
+{
+  guint8 level_idc;
+  guint max_luma_ps;
+  guint max_luma_sr;
+  guint max_br_main;
+  guint max_br_high;
+  guint max_slices;
+} level_limits[] = {
+  /* *INDENT-OFF* */
+  { GST_H265_LEVEL_L1,      36864,     552960,    128,      0,  16 },
+  { GST_H265_LEVEL_L2,     122880,    3686400,   1500,      0,  16 },
+  { GST_H265_LEVEL_L2_1,   245760,    7372800,   3000,      0,  20 },
+  { GST_H265_LEVEL_L3,     552960,   16588800,   6000,      0,  30 },
+  { GST_H265_LEVEL_L3_1,   983040,   33177600,  10000,      0,  40 },
+  { GST_H265_LEVEL_L4,    2228224,   66846720,  12000,  30000,  75 },
+  { GST_H265_LEVEL_L4_1,  2228224,  133693440,  20000,  50000,  75 },
+  { GST_H265_LEVEL_L5,    8912896,  267386880,  25000, 100000, 200 },
+  { GST_H265_LEVEL_L5_1,  8912896,  534773760,  40000, 160000, 200 },
+  { GST_H265_LEVEL_L5_2,  8912896, 1069547520,  60000, 240000, 200 },
+  { GST_H265_LEVEL_L6,   35651584, 1069547520,  60000, 240000, 600 },
+  { GST_H265_LEVEL_L6_1, 35651584, 2139095040, 120000, 480000, 600 },
+  { GST_H265_LEVEL_L6_2, 35651584, 4278190080, 240000, 800000, 600 },
+  /* *INDENT-ON* */
+};
+
+static gboolean
+gst_d3d12_h265_enc_select_level (GstD3D12H265Enc * self,
+    const GstD3D12EncoderConfig * config,
+    const D3D12_VIDEO_ENCODER_PICTURE_RESOLUTION_DESC & resolution)
+{
+  auto priv = self->priv;
+  const auto & fps = config->rate_control.TargetFrameRate;
+  guint64 width = resolution.Width;
+  guint64 height = resolution.Height;
+  auto samples = width * height;
+  auto sample_rate = gst_util_uint64_scale_ceil (samples, fps.Numerator,
+      fps.Denominator);
+  auto bitrate = config->GetMaxBitrate ();
+
+  /* The driver may suggest a level that doesn't cover the sample rate. */
+  for (guint i = priv->level_tier.Level; i < G_N_ELEMENTS (level_limits); i++) {
+    const auto & limits = level_limits[i];
+    if (samples > limits.max_luma_ps || sample_rate > limits.max_luma_sr ||
+        width * width > 8 * limits.max_luma_ps ||
+        height * height > 8 * limits.max_luma_ps) {
+      continue;
+    }
+
+    /* For byte-based partitioning max_subregions is only a buffer limit. */
+    if (priv->selected_slice_mode !=
+        D3D12_VIDEO_ENCODER_FRAME_SUBREGION_LAYOUT_MODE_BYTES_PER_SUBREGION &&
+        config->max_subregions > limits.max_slices) {
+      continue;
+    }
+
+    guint max_dpb_size = 6;
+    if (samples <= limits.max_luma_ps / 4)
+      max_dpb_size = 16;
+    else if (samples <= limits.max_luma_ps / 2)
+      max_dpb_size = 12;
+    else if (samples <= 3 * limits.max_luma_ps / 4)
+      max_dpb_size = 8;
+    if (priv->selected_ref_frames + 1 > max_dpb_size)
+      continue;
+
+    /* The NAL bitrate factor is 1100 for both Main and Main 10. */
+    auto tier = priv->level_tier.Tier;
+    if (bitrate > 1100 * limits.max_br_main)
+      tier = D3D12_VIDEO_ENCODER_TIER_HEVC_HIGH;
+    if (tier == D3D12_VIDEO_ENCODER_TIER_HEVC_HIGH &&
+        (!limits.max_br_high || bitrate > 1100 * limits.max_br_high)) {
+      continue;
+    }
+
+    priv->level_tier.Level = (D3D12_VIDEO_ENCODER_LEVELS_HEVC) i;
+    priv->level_tier.Tier = tier;
+    return TRUE;
+  }
+
+  return FALSE;
+}
+
 static void
 gst_d3d12_h265_enc_build_profile_tier_level (GstD3D12H265Enc * self)
 {
   auto priv = self->priv;
   auto & ptl = priv->ptl;
-  /* *INDENT-OFF* */
-  static const std::unordered_map<D3D12_VIDEO_ENCODER_LEVELS_HEVC, guint8>
-      level_map = {
-    {D3D12_VIDEO_ENCODER_LEVELS_HEVC_1, GST_H265_LEVEL_L1},
-    {D3D12_VIDEO_ENCODER_LEVELS_HEVC_2, GST_H265_LEVEL_L2},
-    {D3D12_VIDEO_ENCODER_LEVELS_HEVC_21, GST_H265_LEVEL_L2_1},
-    {D3D12_VIDEO_ENCODER_LEVELS_HEVC_3, GST_H265_LEVEL_L3},
-    {D3D12_VIDEO_ENCODER_LEVELS_HEVC_31, GST_H265_LEVEL_L3_1},
-    {D3D12_VIDEO_ENCODER_LEVELS_HEVC_4, GST_H265_LEVEL_L4},
-    {D3D12_VIDEO_ENCODER_LEVELS_HEVC_41, GST_H265_LEVEL_L4_1},
-    {D3D12_VIDEO_ENCODER_LEVELS_HEVC_5, GST_H265_LEVEL_L5},
-    {D3D12_VIDEO_ENCODER_LEVELS_HEVC_51, GST_H265_LEVEL_L5_1},
-    {D3D12_VIDEO_ENCODER_LEVELS_HEVC_52, GST_H265_LEVEL_L5_2},
-    {D3D12_VIDEO_ENCODER_LEVELS_HEVC_6, GST_H265_LEVEL_L6},
-    {D3D12_VIDEO_ENCODER_LEVELS_HEVC_61, GST_H265_LEVEL_L6_1},
-    {D3D12_VIDEO_ENCODER_LEVELS_HEVC_62, GST_H265_LEVEL_L6_2},
-  };
-  /* *INDENT-ON* */
 
   ptl = { };
   ptl.profile_space = 0;
@@ -1180,7 +1245,7 @@ gst_d3d12_h265_enc_build_profile_tier_level (GstD3D12H265Enc * self)
   ptl.interlaced_source_flag = 0;
   ptl.non_packed_constraint_flag = 0;
   ptl.frame_only_constraint_flag = 1;
-  ptl.level_idc = level_map.at (priv->level_tier.Level);
+  ptl.level_idc = level_limits[priv->level_tier.Level].level_idc;
 }
 
 static gboolean
@@ -2053,6 +2118,20 @@ gst_d3d12_h265_enc_reconfigure (GstD3D12H265Enc * self,
   config->support_flags = support.SupportFlags;
   gst_d3d12_encoder_configure_rate_control (encoder, &support,
       priv->selected_slice_mode, seq_flags);
+
+  if (!seq_flags ||
+      *seq_flags != D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_NONE) {
+    /* Avoid restarting the session when the bitrate decreases. */
+    if (seq_flags) {
+      priv->level_tier.Level = MAX (priv->level_tier.Level, prev_level.Level);
+      priv->level_tier.Tier = MAX (priv->level_tier.Tier, prev_level.Tier);
+    }
+
+    if (!gst_d3d12_h265_enc_select_level (self, config, coded_resolution)) {
+      GST_ERROR_OBJECT (self, "Couldn't select HEVC level and tier");
+      return FALSE;
+    }
+  }
 
   bool gop_updated = !seq_flags ||
       (*seq_flags &
