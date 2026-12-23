@@ -13681,6 +13681,42 @@ qtdemux_uncv_set_size (GstQTDemux * qtdemux, GstVideoInfo * info,
 }
 
 static gboolean
+qtdemux_uncv_set_offsets (GstQTDemux * qtdemux, GstVideoInfo * info)
+{
+  guint64 offsets[GST_VIDEO_MAX_PLANES] = { 0, };
+  guint64 offset = 0;
+  guint i;
+
+  for (i = 0; i < GST_VIDEO_INFO_N_PLANES (info); i++) {
+    gint comp[GST_VIDEO_MAX_COMPONENTS];
+    guint plane_height;
+    guint64 plane_size;
+
+    gst_video_format_info_component (info->finfo, i, comp);
+    plane_height = GST_VIDEO_FORMAT_INFO_SCALE_HEIGHT (info->finfo, comp[0],
+        GST_VIDEO_INFO_FIELD_HEIGHT (info));
+
+    offsets[i] = offset;
+    if (info->stride[i] < 0 ||
+        !g_uint64_checked_mul (&plane_size, (guint64) info->stride[i],
+            plane_height) ||
+        !g_uint64_checked_add (&offset, offset, plane_size) ||
+        offset > info->size) {
+      GST_WARNING_OBJECT (qtdemux, "Invalid uncompressed video plane layout");
+      return FALSE;
+    }
+  }
+
+  for (; i < GST_VIDEO_MAX_PLANES; i++)
+    info->offset[i] = 0;
+
+  for (i = 0; i < GST_VIDEO_INFO_N_PLANES (info); i++)
+    info->offset[i] = (gsize) offsets[i];
+
+  return TRUE;
+}
+
+static gboolean
 qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
     QtDemuxStreamStsdEntry * entry, UncompressedFrameConfigBox * uncC,
     GstVideoInfo * info)
@@ -13713,7 +13749,7 @@ qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
           !qtdemux_uncv_set_size (qtdemux, info, stride, height, 1, 1))
         return FALSE;
     }
-    return TRUE;
+    return qtdemux_uncv_set_offsets (qtdemux, info);
   }
 
   guint64 default_stride;
@@ -13892,7 +13928,7 @@ qtdemux_set_info_from_uncv (GstQTDemux * qtdemux,
       return FALSE;
   }
 
-  return TRUE;
+  return qtdemux_uncv_set_offsets (qtdemux, info);
 }
 
 /* *INDENT-OFF* */
