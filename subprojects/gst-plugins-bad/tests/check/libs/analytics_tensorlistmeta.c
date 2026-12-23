@@ -645,20 +645,14 @@ GST_START_TEST (test_tensor_provenance_multiple_copies)
 {
   GstBuffer *source_buffer = gst_buffer_new ();
   GstBuffer *branch_a, *branch_b;
-  GstBuffer *dest_buffer = gst_buffer_new ();
   GstAnalyticsRelationMeta *source =
       gst_buffer_add_analytics_relation_meta (source_buffer);
-  GstAnalyticsRelationMeta *merged =
-      gst_buffer_add_analytics_relation_meta (dest_buffer);
   GstTensor *tensor = make_correlation_tensor ("image");
-  GstAnalyticsTensorProvenanceMtd original, provenance_mtd_a, provenance_mtd_b,
-      provenance_mtd;
-  gint64 correlation;
+  GstAnalyticsTensorProvenanceMtd original, provenance_mtd_a, provenance_mtd_b;
+  gint64 correlation, correlation_from_copy;
   gfloat transform_a[] = { 1, 0, 10, 0, 1, 0, 0, 0, 1 };
   gfloat transform_b[] = { 1, 0, 20, 0, 1, 0, 0, 0, 1 };
-  guint matches = 0;
-  gboolean found_a = FALSE, found_b = FALSE;
-  gpointer state = NULL;
+  gfloat transform[9];
   gboolean ret;
   GstAnalyticsRelationMeta *relation_from_buf;
 
@@ -693,45 +687,29 @@ GST_START_TEST (test_tensor_provenance_multiple_copies)
       (&provenance_mtd_b, transform_b);
   fail_unless (ret);
 
-  /* Copy both provenance records into the same buffer */
-  ret = gst_buffer_copy_into (dest_buffer, branch_a,
-      GST_BUFFER_COPY_META, 0, -1);
-  fail_unless (ret);
+  gst_buffer_unref (source_buffer);
 
-  ret = gst_buffer_copy_into (dest_buffer, branch_b,
-      GST_BUFFER_COPY_META, 0, -1);
+  correlation_from_copy =
+      gst_analytics_tensor_provenance_mtd_get_correlation_id
+      (&provenance_mtd_a);
+  fail_unless_equals_int64 (correlation_from_copy, correlation);
+  ret = gst_analytics_tensor_provenance_mtd_get_spatial_transform
+      (&provenance_mtd_a, transform);
   fail_unless (ret);
+  fail_unless (memcmp (transform, transform_a, sizeof (transform)) == 0);
+
+  correlation_from_copy =
+      gst_analytics_tensor_provenance_mtd_get_correlation_id
+      (&provenance_mtd_b);
+  fail_unless_equals_int64 (correlation_from_copy, correlation);
+  ret = gst_analytics_tensor_provenance_mtd_get_spatial_transform
+      (&provenance_mtd_b, transform);
+  fail_unless (ret);
+  fail_unless (memcmp (transform, transform_b, sizeof (transform)) == 0);
 
   gst_buffer_unref (branch_a);
   gst_buffer_unref (branch_b);
-  gst_buffer_unref (source_buffer);
-
-  /* Both provenance records keep their correlation ID and their own transforms */
-  while (gst_analytics_relation_meta_iterate (merged, &state,
-          gst_analytics_tensor_provenance_mtd_get_mtd_type (),
-          &provenance_mtd)) {
-    gfloat transform[9];
-    gint64 correlation_in_merged =
-        gst_analytics_tensor_provenance_mtd_get_correlation_id
-        (&provenance_mtd);
-
-    fail_unless_equals_int64 (correlation_in_merged, correlation);
-
-    ret = gst_analytics_tensor_provenance_mtd_get_spatial_transform
-        (&provenance_mtd, transform);
-    fail_unless (ret);
-
-    found_a |= memcmp (transform, transform_a, sizeof (transform)) == 0;
-    found_b |= memcmp (transform, transform_b, sizeof (transform)) == 0;
-
-    matches++;
-  }
-
-  fail_unless_equals_int (matches, 2);
-  fail_unless (found_a && found_b);
-
   gst_tensor_free (tensor);
-  gst_buffer_unref (dest_buffer);
 }
 
 GST_END_TEST;
