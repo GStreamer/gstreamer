@@ -1066,7 +1066,7 @@ _fill_h264_slot (GstH264Picture * picture,
           GST_H264_PICTURE_IS_LONG_TERM_REF (picture),
     },
     .FrameNum = GST_H264_PICTURE_IS_LONG_TERM_REF (picture) ?
-        picture->long_term_pic_num : picture->frame_num,
+        picture->long_term_frame_idx : picture->frame_num,
     /* .reserved = */
     /* .PicOrderCnt = */
   };
