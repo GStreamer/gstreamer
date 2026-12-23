@@ -1023,7 +1023,7 @@ _fill_h264_pic (const GstH264Picture * picture, const GstH264Slice * slice,
 }
 
 static gint32
-_find_next_slot_idx (GstH264Picture * picture, GArray * dpb)
+_find_next_slot_idx (GArray * dpb)
 {
   gint32 i;
   guint len;
@@ -1043,8 +1043,7 @@ _find_next_slot_idx (GstH264Picture * picture, GArray * dpb)
 
   /* let's return the smallest available / not ref index */
   for (i = 0; i < len; i++) {
-    if (!arr[i]
-        || (picture->second_field && picture->other_field == arr[i]))
+    if (!arr[i])
       return i;
   }
 
@@ -1175,16 +1174,17 @@ gst_vulkan_h264_decoder_start_picture (GstH264Decoder * decoder,
   if (self->need_sps_update)
     self->need_sps_update = FALSE;
 
-  refs = gst_h264_dpb_get_pictures_all (dpb);
-
   pic = gst_h264_picture_get_user_data (picture);
   g_assert (pic);
 
   _fill_h264_pic (picture, slice, &pic->vk_h264pic, &pic->std_h264pic);
   /* Search for the next slot index in all available refs */
-  pic->slot_idx = _find_next_slot_idx (picture, refs);
+  if (!picture->second_field) {
+    refs = gst_h264_dpb_get_pictures_all (dpb);
+    pic->slot_idx = _find_next_slot_idx (refs);
+    g_array_unref (refs);
+  }
 
-  g_array_unref (refs);
   /* Create a new refs array to retrieve short-term and long term refs */
   refs = g_array_sized_new (FALSE, TRUE, sizeof (GstH264Picture *), 16);
   g_array_set_clear_func (refs, (GDestroyNotify) gst_clear_h264_picture);
