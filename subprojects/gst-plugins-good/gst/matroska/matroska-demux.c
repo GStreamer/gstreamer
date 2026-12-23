@@ -4487,7 +4487,11 @@ gst_matroska_demux_align_buffer (GstMatroskaDemux * demux,
 {
   GstMapInfo map;
 
-  gst_buffer_map (buffer, &map, GST_MAP_READ);
+  if (!gst_buffer_map (buffer, &map, GST_MAP_READ)) {
+    GST_ERROR_OBJECT (demux, "Failed to map buffer");
+    gst_buffer_unref (buffer);
+    return NULL;
+  }
 
   if (map.size < sizeof (guintptr)) {
     gst_buffer_unmap (buffer, &map);
@@ -4500,6 +4504,12 @@ gst_matroska_demux_align_buffer (GstMatroskaDemux * demux,
 
     new_buffer = gst_buffer_new_allocate (NULL,
         gst_buffer_get_size (buffer), &params);
+    if (new_buffer == NULL) {
+      GST_ERROR_OBJECT (demux, "Failed to allocate aligned buffer");
+      gst_buffer_unmap (buffer, &map);
+      gst_buffer_unref (buffer);
+      return NULL;
+    }
 
     /* Copy data "by hand", so ensure alignment is kept: */
     gst_buffer_fill (new_buffer, 0, map.data, map.size);
@@ -5255,6 +5265,10 @@ gst_matroska_demux_parse_blockgroup_or_simpleblock (GstMatroskaDemux * demux,
          elements typically assume minimal alignment.
          Therefore, create an aligned copy if necessary. */
       sub = gst_matroska_demux_align_buffer (demux, sub, stream->alignment);
+      if (sub == NULL) {
+        ret = GST_FLOW_ERROR;
+        goto done;
+      }
 
       if (!strcmp (stream->codec_id, GST_MATROSKA_CODEC_ID_AUDIO_OPUS)) {
         guint64 start_clip = 0, end_clip = 0;
