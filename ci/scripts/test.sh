@@ -35,7 +35,9 @@ export VK_LOADER_DRIVERS_SELECT="lvp*"
 if test "x$CI_PROJECT_NAME" = "xgstreamer-security"; then
   check_bugs=""
 else
-  check_bugs="--check-bugs"
+  check_bugs=""
+  # temporarily disable while gitlab restrictions are in place
+  #check_bugs="--check-bugs"
 fi
 
 ret=0
