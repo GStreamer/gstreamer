@@ -1270,6 +1270,10 @@ gst_vulkan_h264_decoder_decode_slice (GstH264Decoder * decoder,
   pic = gst_h264_picture_get_user_data (picture);
   g_assert (pic);
 
+  if (!GST_H264_IS_I_SLICE (&slice->header) &&
+      !GST_H264_IS_SI_SLICE (&slice->header))
+    pic->std_h264pic.flags.is_intra = 0;
+
   if (!gst_vulkan_decoder_append_slice (self->decoder, &pic->base,
           slice->nalu.data + slice->nalu.offset, slice->nalu.size, TRUE))
     return GST_FLOW_ERROR;
