@@ -5247,7 +5247,11 @@ gst_avi_demux_align_buffer (GstAviDemux * demux,
 {
   GstMapInfo map;
 
-  gst_buffer_map (buffer, &map, GST_MAP_READ);
+  if (!gst_buffer_map (buffer, &map, GST_MAP_READ)) {
+    GST_ERROR_OBJECT (demux, "Failed to map buffer");
+    gst_buffer_unref (buffer);
+    return NULL;
+  }
 
   if (map.size < sizeof (guintptr)) {
     gst_buffer_unmap (buffer, &map);
@@ -5260,6 +5264,12 @@ gst_avi_demux_align_buffer (GstAviDemux * demux,
 
     new_buffer = gst_buffer_new_allocate (NULL,
         gst_buffer_get_size (buffer), &params);
+    if (new_buffer == NULL) {
+      GST_ERROR_OBJECT (demux, "Failed to allocate aligned buffer");
+      gst_buffer_unmap (buffer, &map);
+      gst_buffer_unref (buffer);
+      return NULL;
+    }
 
     /* Copy data "by hand", so ensure alignment is kept: */
     gst_buffer_fill (new_buffer, 0, map.data, map.size);
@@ -5398,8 +5408,13 @@ gst_avi_demux_loop_data (GstAviDemux * avi)
         gst_buffer_get_size (buf), GST_TIME_ARGS (timestamp),
         GST_TIME_ARGS (duration), out_offset, out_offset_end);
 
-    if (stream->alignment > 1)
+    if (stream->alignment > 1) {
       buf = gst_avi_demux_align_buffer (avi, buf, stream->alignment);
+      if (buf == NULL) {
+        ret = GST_FLOW_ERROR;
+        goto beach;
+      }
+    }
     ret = gst_pad_push (stream->pad, buf);
 
     /* mark as processed, we increment the frame and byte counters then
@@ -5690,8 +5705,11 @@ gst_avi_demux_stream_data (GstAviDemux * avi)
             GST_BUFFER_FLAG_UNSET (buf, GST_BUFFER_FLAG_DISCONT);
           }
 
-          if (stream->alignment > 1)
+          if (stream->alignment > 1) {
             buf = gst_avi_demux_align_buffer (avi, buf, stream->alignment);
+            if (buf == NULL)
+              return GST_FLOW_ERROR;
+          }
           res = gst_pad_push (stream->pad, buf);
           buf = NULL;
 
