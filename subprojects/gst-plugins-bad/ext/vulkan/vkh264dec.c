@@ -1154,6 +1154,28 @@ _fill_ref_slot (GstVulkanH264Decoder * self, GstH264Picture * picture,
       res->imageViewBinding, slot->slotIndex);
 }
 
+static void
+_fill_ref_slots (GstVulkanH264Decoder * self, GstVulkanH264Picture * pic,
+    GArray * refs, guint * j)
+{
+  guint i;
+
+  for (i = 0; i < refs->len; i++) {
+    GstH264Picture *ref = g_array_index (refs, GstH264Picture *, i);
+
+    /* Skip gap fields and pairs already represented by their first field */
+    if (ref->nonexisting || (ref->second_field && ref->other_field &&
+            !ref->other_field->nonexisting &&
+            GST_H264_PICTURE_IS_REF (ref->other_field)))
+      continue;
+
+    _fill_ref_slot (self, ref, &pic->base.slots[*j],
+        &pic->base.pics_res[*j], &pic->vk_slots[*j], &pic->std_refs[*j],
+        &pic->base.refs[*j]);
+    (*j)++;
+  }
+}
+
 static GstFlowReturn
 gst_vulkan_h264_decoder_start_picture (GstH264Decoder * decoder,
     GstH264Picture * picture, GstH264Slice * slice, GstH264Dpb * dpb)
@@ -1164,7 +1186,7 @@ gst_vulkan_h264_decoder_start_picture (GstH264Decoder * decoder,
   GstFlowReturn ret;
   GstVulkanH264Picture *pic;
   GArray *refs;
-  guint i, j;
+  guint j;
 
   GST_TRACE_OBJECT (self, "Start picture");
 
@@ -1193,30 +1215,15 @@ gst_vulkan_h264_decoder_start_picture (GstH264Decoder * decoder,
   _fill_ref_slot (self, picture, &pic->base.slot,
       &pic->base.pic_res, &pic->vk_slot, &pic->std_ref, NULL);
 
-  gst_h264_dpb_get_pictures_short_term_ref (dpb, FALSE, FALSE, refs);
+  gst_h264_dpb_get_pictures_short_term_ref (dpb, FALSE, TRUE, refs);
   /* Fill in short-term references */
   j = 0;
-  for (i = 0; i < refs->len; i++) {
-    GstH264Picture *picture = g_array_index (refs, GstH264Picture *, i);
-
-    _fill_ref_slot (self, picture, &pic->base.slots[j],
-        &pic->base.pics_res[j], &pic->vk_slots[j], &pic->std_refs[j],
-        &pic->base.refs[j]);
-    j++;
-  }
+  _fill_ref_slots (self, pic, refs, &j);
 
   g_array_set_size (refs, 0);
-  gst_h264_dpb_get_pictures_long_term_ref (dpb, FALSE, refs);
-  /* Fill in long-term refs */
-  for (i = 0; i < refs->len; i++) {
-    GstH264Picture *picture = g_array_index (refs, GstH264Picture *, i);
-
-    _fill_ref_slot (self, picture, &pic->base.slots[j],
-        &pic->base.pics_res[j], &pic->vk_slots[j], &pic->std_refs[j],
-        &pic->base.refs[j]);
-    j++;
-
-  }
+  gst_h264_dpb_get_pictures_long_term_ref (dpb, TRUE, refs);
+  /* Fill in long-term references */
+  _fill_ref_slots (self, pic, refs, &j);
   g_array_set_size (refs, 0);
   g_array_unref (refs);
 
