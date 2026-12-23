@@ -1120,10 +1120,15 @@ gst_d3d12_h264_enc_build_sps (GstD3D12H264Enc * self, const GstVideoInfo * info,
       break;
   }
 
-  if (priv->level_h264 == D3D12_VIDEO_ENCODER_LEVELS_H264_1b)
-    sps.constraint_set3_flag = 1;
-
   sps.level_idc = level_map[priv->level_h264];
+  /* Baseline and Main signal Level 1b using level_idc 11 and constraint_set3 */
+  if (sps.level_idc == GST_H264_LEVEL_L1B &&
+      (sps.profile_idc == GST_H264_PROFILE_BASELINE ||
+          sps.profile_idc == GST_H264_PROFILE_MAIN)) {
+    sps.level_idc = GST_H264_LEVEL_L1_1;
+    sps.constraint_set3_flag = 1;
+  }
+
   /* d3d12 supports only 4:2:0 encoding */
   sps.chroma_format_idc = 1;
   sps.separate_colour_plane_flag = 0;
