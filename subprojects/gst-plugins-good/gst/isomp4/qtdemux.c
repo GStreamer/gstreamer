@@ -2936,7 +2936,7 @@ qtdemux_parse_ftyp (GstQTDemux * qtdemux, const guint8 * buffer, gint length)
 
     p = buffer + 16;
     length = length - 16;
-    while (length > 0) {
+    while (length >= 4) {
       GST_DEBUG_OBJECT (qtdemux, "ftyp compatible brand: %" GST_FOURCC_FORMAT,
           GST_FOURCC_ARGS (QT_FOURCC (p)));
       length -= 4;
@@ -2965,7 +2965,7 @@ qtdemux_parse_styp (GstQTDemux * qtdemux, const guint8 * buffer, gint length)
 
     p = buffer + 16;
     length = length - 16;
-    while (length > 0) {
+    while (length >= 4) {
       GST_DEBUG_OBJECT (qtdemux, "styp compatible brand: %" GST_FOURCC_FORMAT,
           GST_FOURCC_ARGS (QT_FOURCC (p)));
       length -= 4;
