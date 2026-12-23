@@ -582,7 +582,7 @@ gst_vulkan_h265_decoder_new_sequence (GstH265Decoder * decoder,
   self->coded_height = GST_ROUND_UP_N (sps->height,
       vk_caps.caps.pictureAccessGranularity.height);
 
-  self->need_negotiation &= (x != self->x || y != self->y
+  self->need_negotiation |= (x != self->x || y != self->y
       || width != self->width || height != self->height);
   self->x = x;
   self->y = y;
