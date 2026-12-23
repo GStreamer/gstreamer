@@ -51,11 +51,9 @@ GST_DEBUG_CATEGORY_STATIC (gst_d3d12_h264_enc_debug);
 #define DOC_SINK_CAPS \
     "video/x-raw(" GST_CAPS_FEATURE_MEMORY_D3D12_MEMORY "), " \
     "format = (string) NV12, " \
-    "width = (int) [ 1, 4096 ], height = (int) [ 1, 4096 ], " \
-    "interlace-mode = (string) progressive; " \
+    "width = (int) [ 1, 4096 ], height = (int) [ 1, 4096 ]; " \
     "video/x-raw, format = (string) NV12, " \
-    "width = (int) [ 1, 4096 ], height = (int) [ 1, 4096 ], " \
-    "interlace-mode = (string) progressive"
+    "width = (int) [ 1, 4096 ], height = (int) [ 1, 4096 ]"
 
 #define DOC_SRC_CAPS \
     "video/x-h264, " \
@@ -398,13 +396,13 @@ struct GstD3D12H264EncPrivate
 {
   GstD3D12H264EncPrivate ()
   {
-    cc_sei = g_array_new (FALSE, FALSE, sizeof (GstH264SEIMessage));
-    g_array_set_clear_func (cc_sei, (GDestroyNotify) gst_h264_sei_clear);
+    sei_messages = g_array_new (FALSE, FALSE, sizeof (GstH264SEIMessage));
+    g_array_set_clear_func (sei_messages, (GDestroyNotify) gst_h264_sei_clear);
   }
 
   ~GstD3D12H264EncPrivate ()
   {
-    g_array_unref (cc_sei);
+    g_array_unref (sei_messages);
   }
 
   GstVideoInfo info;
@@ -415,7 +413,7 @@ struct GstD3D12H264EncPrivate
   bool constraint_set5 = false;
   GstD3D12H264EncGop gop;
   std::unique_ptr<GstD3D12H264EncDpb> dpb;
-  GArray *cc_sei;
+  GArray *sei_messages;
 
   std::mutex prop_lock;
   GstD3D12EncoderDirtyFlags dirty_flags = GST_D3D12_ENCODER_DIRTY_NONE;
@@ -1206,7 +1204,7 @@ gst_d3d12_h264_enc_build_sps (GstD3D12H264Enc * self, const GstVideoInfo * info,
     vui.time_scale = 2 * (guint) info->fps_n;
   }
 
-  /* TODO: pic_struct_present_flag = 1 for picture timeing SEI */
+  vui.pic_struct_present_flag = GST_VIDEO_INFO_IS_INTERLACED (info);
 
   guint nal_size = G_N_ELEMENTS (sps_buf);
   GstH264BitWriterResult write_ret =
@@ -2021,7 +2019,7 @@ gst_d3d12_h264_enc_new_sequence (GstD3D12Encoder * encoder,
 
 static gboolean
 gst_d3d12_h264_enc_foreach_caption_meta (GstBuffer * buffer, GstMeta ** meta,
-    GArray * cc_sei)
+    GArray * sei_messages)
 {
   if ((*meta)->info->api != GST_VIDEO_CAPTION_META_API_TYPE)
     return TRUE;
@@ -2058,7 +2056,7 @@ gst_d3d12_h264_enc_foreach_caption_meta (GstBuffer * buffer, GstMeta ** meta,
 
   rud->data = data;
 
-  g_array_append_val (cc_sei, sei);
+  g_array_append_val (sei_messages, sei);
 
   return TRUE;
 }
@@ -2194,21 +2192,32 @@ gst_d3d12_h264_enc_start_frame (GstD3D12Encoder * encoder,
     frame->output_buffer = output_buf;
   }
 
+  g_array_set_size (priv->sei_messages, 0);
+  if (GST_VIDEO_INFO_IS_INTERLACED (&priv->info)) {
+    GstH264SEIMessage sei = { };
+    sei.payloadType = GST_H264_SEI_PIC_TIMING;
+    auto & timing = sei.payload.pic_timing;
+    timing.pic_struct_present_flag = 1;
+    timing.pic_struct = gst_d3d12_encoder_get_pic_struct (&priv->info,
+        frame->input_buffer);
+    g_array_append_val (priv->sei_messages, sei);
+  }
+
   if (priv->cc_insert != GST_D3D12_ENCODER_SEI_DISABLED) {
-    g_array_set_size (priv->cc_sei, 0);
     gst_buffer_foreach_meta (frame->input_buffer,
         (GstBufferForeachMetaFunc) gst_d3d12_h264_enc_foreach_caption_meta,
-        priv->cc_sei);
-    if (priv->cc_sei->len > 0) {
-      auto mem = gst_h264_create_sei_memory (4, priv->cc_sei);
-      if (mem) {
-        GST_TRACE_OBJECT (self, "Inserting CC SEI");
+        priv->sei_messages);
+  }
 
-        if (!frame->output_buffer)
-          frame->output_buffer = gst_buffer_new ();
+  if (priv->sei_messages->len > 0) {
+    auto mem = gst_h264_create_sei_memory (4, priv->sei_messages);
+    if (mem) {
+      GST_TRACE_OBJECT (self, "Inserting SEI");
 
-        gst_buffer_append_memory (frame->output_buffer, mem);
-      }
+      if (!frame->output_buffer)
+        frame->output_buffer = gst_buffer_new ();
+
+      gst_buffer_append_memory (frame->output_buffer, mem);
     }
   }
 
@@ -2496,7 +2505,7 @@ gst_d3d12_h264_enc_register (GstPlugin * plugin, GstD3D12Device * device,
       std::to_string (feature_resolution.MinResolutionSupported.Height) + ", " +
       std::to_string (feature_resolution.MaxResolutionSupported.Height) + " ]";
   std::string sink_caps_str = "video/x-raw, format = (string) NV12, " +
-      resolution_str + ", interlace-mode = (string) progressive";
+      resolution_str;
 
   std::string src_caps_str = "video/x-h264, " + resolution_str +
       ", stream-format = (string) byte-stream, alignment = (string) au, ";

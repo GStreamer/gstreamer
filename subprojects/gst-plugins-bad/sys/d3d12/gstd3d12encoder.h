@@ -42,6 +42,16 @@ enum GstD3D12EncoderFrameType
   GST_D3D12_ENCODER_FRAME_B,
 };
 
+enum GstD3D12EncoderPicStruct
+{
+  GST_D3D12_ENCODER_PIC_STRUCT_FRAME = 0,
+  GST_D3D12_ENCODER_PIC_STRUCT_TOP_BOTTOM = 3,
+  GST_D3D12_ENCODER_PIC_STRUCT_BOTTOM_TOP = 4,
+};
+
+GstD3D12EncoderPicStruct gst_d3d12_encoder_get_pic_struct (const GstVideoInfo * info,
+                                                           GstBuffer * buffer);
+
 struct GstD3D12EncoderFrame
 {
   GstVideoCodecFrame *frame;

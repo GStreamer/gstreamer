@@ -60,11 +60,9 @@ GST_DEBUG_CATEGORY_STATIC (gst_d3d12_h265_enc_debug);
 #define DOC_SINK_CAPS \
     "video/x-raw(" GST_CAPS_FEATURE_MEMORY_D3D12_MEMORY "), " \
     "format = (string) { NV12, P010_10LE }, " \
-    "width = (int) [ 1, 8192 ], height = (int) [ 1, 8192 ], " \
-    "interlace-mode = (string) progressive; " \
+    "width = (int) [ 1, 8192 ], height = (int) [ 1, 8192 ]; " \
     "video/x-raw, format = (string) { NV12, P010_10LE }, " \
-    "width = (int) [ 1, 8192 ], height = (int) [ 1, 8192 ], " \
-    "interlace-mode = (string) progressive"
+    "width = (int) [ 1, 8192 ], height = (int) [ 1, 8192 ]"
 
 #define DOC_SRC_CAPS \
     "video/x-h265, " \
@@ -1239,8 +1237,21 @@ gst_d3d12_h265_enc_build_profile_tier_level (GstD3D12H265Enc * self)
 
   ptl.profile_compatibility_flag[1] = 1;
   ptl.profile_compatibility_flag[2] = 1;
-  ptl.progressive_source_flag = 1;
-  ptl.interlaced_source_flag = 0;
+
+  auto mode = GST_VIDEO_INFO_INTERLACE_MODE (&priv->info);
+  if (mode == GST_VIDEO_INTERLACE_MODE_PROGRESSIVE) {
+    ptl.progressive_source_flag = 1;
+    ptl.interlaced_source_flag = 0;
+  } else if (mode == GST_VIDEO_INTERLACE_MODE_INTERLEAVED) {
+    ptl.progressive_source_flag = 0;
+    ptl.interlaced_source_flag = 1;
+  } else {
+    /* For mixed input, set both flags to signal the scan type
+     * in the picture timing SEI of each picture */
+    ptl.progressive_source_flag = 1;
+    ptl.interlaced_source_flag = 1;
+  }
+
   ptl.non_packed_constraint_flag = 0;
   ptl.frame_only_constraint_flag = 1;
   ptl.level_idc = level_limits[priv->level_tier.Level].level_idc;
@@ -1428,7 +1439,7 @@ gst_d3d12_h265_enc_build_sps (GstD3D12H265Enc * self, const GstVideoInfo * info,
   vui.chroma_loc_info_present_flag = 0;
   vui.neutral_chroma_indication_flag = 0;
   vui.field_seq_flag = 0;
-  vui.frame_field_info_present_flag = 0;
+  vui.frame_field_info_present_flag = GST_VIDEO_INFO_IS_INTERLACED (info);
   vui.default_display_window_flag = 0;
   if (info->fps_n > 0 && info->fps_d > 0) {
     vui.timing_info_present_flag = 1;
@@ -2507,6 +2518,26 @@ gst_d3d12_h265_enc_start_frame (GstD3D12Encoder * encoder,
     frame->output_buffer = output_buf;
   }
 
+  if (GST_VIDEO_INFO_IS_INTERLACED (&priv->info)) {
+    auto pic_struct = gst_d3d12_encoder_get_pic_struct (&priv->info,
+        frame->input_buffer);
+    guint8 source_scan_type = pic_struct == GST_D3D12_ENCODER_PIC_STRUCT_FRAME;
+    /* Without HRD the payload is pic_struct (4), source_scan_type (2),
+     * duplicate_flag (0) and the payload alignment bit (1) */
+    /* TODO: Use gst_h265_bit_writer_sei() once it supports picture timing SEI */
+    guint8 timing_sei[] = {
+      0x00, 0x00, 0x00, 0x01, 0x4e, 0x01,
+      GST_H265_SEI_PIC_TIMING, 0x01,
+      (guint8) ((pic_struct << 4) | (source_scan_type << 2) | 1), 0x80
+    };
+
+    auto buf = gst_buffer_new_memdup (timing_sei, sizeof (timing_sei));
+    if (frame->output_buffer)
+      frame->output_buffer = gst_buffer_append (frame->output_buffer, buf);
+    else
+      frame->output_buffer = buf;
+  }
+
   if (priv->cc_insert != GST_D3D12_ENCODER_SEI_DISABLED) {
     g_array_set_size (priv->cc_sei, 0);
     gst_buffer_foreach_meta (frame->input_buffer,
@@ -2950,8 +2981,7 @@ gst_d3d12_h265_enc_register (GstPlugin * plugin, GstD3D12Device * device,
     format_str += "NV12, ";
   else
     format_str += " { NV12, P010_10LE }, ";
-  std::string sink_caps_str = "video/x-raw, " + format_str +
-      resolution_str + ", interlace-mode = (string) progressive";
+  std::string sink_caps_str = "video/x-raw, " + format_str + resolution_str;
 
   std::string src_caps_str = "video/x-h265, " + resolution_str +
       ", stream-format = (string) byte-stream, alignment = (string) au, ";

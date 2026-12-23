@@ -1499,6 +1499,25 @@ gst_d3d12_encoder_configure_rate_control (GstD3D12Encoder * self,
   }
 }
 
+GstD3D12EncoderPicStruct
+gst_d3d12_encoder_get_pic_struct (const GstVideoInfo * info, GstBuffer * buffer)
+{
+  auto order = GST_VIDEO_INFO_FIELD_ORDER (info);
+  if (GST_VIDEO_INFO_INTERLACE_MODE (info) == GST_VIDEO_INTERLACE_MODE_MIXED) {
+    if (!GST_BUFFER_FLAG_IS_SET (buffer, GST_VIDEO_BUFFER_FLAG_INTERLACED))
+      return GST_D3D12_ENCODER_PIC_STRUCT_FRAME;
+
+    order = GST_VIDEO_FIELD_ORDER_UNKNOWN;
+  }
+
+  bool tff = order == GST_VIDEO_FIELD_ORDER_TOP_FIELD_FIRST;
+  if (order == GST_VIDEO_FIELD_ORDER_UNKNOWN)
+    tff = GST_BUFFER_FLAG_IS_SET (buffer, GST_VIDEO_BUFFER_FLAG_TFF);
+
+  return tff ? GST_D3D12_ENCODER_PIC_STRUCT_TOP_BOTTOM :
+      GST_D3D12_ENCODER_PIC_STRUCT_BOTTOM_TOP;
+}
+
 guint
 gst_d3d12_encoder_reset_gop (GstD3D12Encoder * encoder, guint gop_size)
 {
