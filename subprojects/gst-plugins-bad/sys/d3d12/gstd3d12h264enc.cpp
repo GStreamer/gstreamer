@@ -1243,9 +1243,8 @@ gst_d3d12_h264_enc_build_pps (GstD3D12H264Enc * self, guint num_ref)
 
     pps.id = i;
     pps.sequence = &priv->sps.sps;
-    if ((priv->config_h264.ConfigurationFlags &
-            D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_H264_FLAG_ENABLE_CABAC_ENCODING)
-        != 0) {
+    if (has_flag (priv->config_h264.ConfigurationFlags,
+            CODEC_CONFIG_FLAG (H264, ENABLE_CABAC_ENCODING))) {
       pps.entropy_coding_mode_flag = 1;
     } else {
       pps.entropy_coding_mode_flag = 0;
@@ -1261,17 +1260,15 @@ gst_d3d12_h264_enc_build_pps (GstD3D12H264Enc * self, guint num_ref)
     pps.pic_init_qs_minus26 = 0;
     pps.chroma_qp_index_offset = 0;
     pps.deblocking_filter_control_present_flag = 1;
-    if ((priv->config_h264.ConfigurationFlags &
-            D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_H264_FLAG_USE_CONSTRAINED_INTRAPREDICTION)
-        != 0) {
+    if (has_flag (priv->config_h264.ConfigurationFlags,
+            CODEC_CONFIG_FLAG (H264, USE_CONSTRAINED_INTRAPREDICTION))) {
       pps.constrained_intra_pred_flag = 1;
     } else {
       pps.constrained_intra_pred_flag = 0;
     }
     pps.redundant_pic_cnt_present_flag = 0;
-    if ((priv->config_h264.ConfigurationFlags &
-            D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_H264_FLAG_USE_ADAPTIVE_8x8_TRANSFORM)
-        != 0) {
+    if (has_flag (priv->config_h264.ConfigurationFlags,
+            CODEC_CONFIG_FLAG (H264, USE_ADAPTIVE_8x8_TRANSFORM))) {
       /* double check. This is not allowed for baseline and main profiles */
       pps.transform_8x8_mode_flag = 1;
     } else {
@@ -1608,7 +1605,7 @@ gst_d3d12_h264_enc_update_slice (GstD3D12H264Enc * self,
       hr = video_device->CheckFeatureSupport
           (D3D12_FEATURE_VIDEO_ENCODER_SUPPORT, &support, sizeof (support));
       if (gst_d3d12_result (hr, encoder->device)
-          && CHECK_SUPPORT_FLAG (support.SupportFlags, GENERAL_SUPPORT_OK)
+          && has_flag (support.SupportFlags, SUPPORT_FLAG (GENERAL_SUPPORT_OK))
           && support.ValidationFlags == D3D12_VIDEO_ENCODER_VALIDATION_FLAG_NONE
           && limits.MaxSubregionsNumber > 1
           && limits.SubregionBlockPixelsSize > 0) {
@@ -1768,7 +1765,7 @@ gst_d3d12_h264_enc_reconfigure (GstD3D12H264Enc * self,
   /* This is our minimum/simplest configuration
    * TODO: negotiate again depending on validation flags */
   if (!gst_d3d12_result (hr, encoder->device) ||
-      !CHECK_SUPPORT_FLAG (support.SupportFlags, GENERAL_SUPPORT_OK) ||
+      !has_flag (support.SupportFlags, SUPPORT_FLAG (GENERAL_SUPPORT_OK)) ||
       (support.ValidationFlags != D3D12_VIDEO_ENCODER_VALIDATION_FLAG_NONE)) {
     GST_ERROR_OBJECT (self, "Couldn't query encoder support");
     return FALSE;
@@ -1776,8 +1773,8 @@ gst_d3d12_h264_enc_reconfigure (GstD3D12H264Enc * self,
 
   /* Update rate control flags based on support flags */
   if (priv->frame_analysis) {
-    if (CHECK_SUPPORT_FLAG (support.SupportFlags,
-            RATE_CONTROL_FRAME_ANALYSIS_AVAILABLE)) {
+    if (has_flag (support.SupportFlags,
+            SUPPORT_FLAG (RATE_CONTROL_FRAME_ANALYSIS_AVAILABLE))) {
       GST_INFO_OBJECT (self, "Frame analysis is enabled as requested");
       config->rate_control.Flags |=
           D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_ENABLE_FRAME_ANALYSIS;
@@ -1791,8 +1788,8 @@ gst_d3d12_h264_enc_reconfigure (GstD3D12H264Enc * self,
       case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CBR:
       case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_VBR:
       case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_QVBR:
-        if (CHECK_SUPPORT_FLAG (support.SupportFlags,
-                RATE_CONTROL_INITIAL_QP_AVAILABLE)) {
+        if (has_flag (support.SupportFlags,
+                SUPPORT_FLAG (RATE_CONTROL_INITIAL_QP_AVAILABLE))) {
           GST_INFO_OBJECT (self, "Initial QP %d is enabled as requested",
               priv->qp_init);
           config->rate_control.Flags |=
@@ -1811,8 +1808,8 @@ gst_d3d12_h264_enc_reconfigure (GstD3D12H264Enc * self,
       case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CBR:
       case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_VBR:
       case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_QVBR:
-        if (CHECK_SUPPORT_FLAG (support.SupportFlags,
-                RATE_CONTROL_ADJUSTABLE_QP_RANGE_AVAILABLE)) {
+        if (has_flag (support.SupportFlags,
+                SUPPORT_FLAG (RATE_CONTROL_ADJUSTABLE_QP_RANGE_AVAILABLE))) {
           GST_INFO_OBJECT (self, "QP range [%d, %d] is enabled as requested",
               priv->qp_min, priv->qp_max);
           config->rate_control.Flags |=
@@ -1855,9 +1852,8 @@ gst_d3d12_h264_enc_reconfigure (GstD3D12H264Enc * self,
     }
   }
 
-  bool gop_updated = !seq_flags ||
-      (*seq_flags &
-      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_GOP_SEQUENCE_CHANGE) != 0;
+  bool gop_updated = !seq_flags || has_flag (*seq_flags,
+      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_GOP_SEQUENCE_CHANGE);
 
   if (gop_updated || priv->level_h264 != prev_level) {
     gst_d3d12_h264_enc_build_sps (self, &priv->info, &config->resolution,
@@ -1866,8 +1862,8 @@ gst_d3d12_h264_enc_reconfigure (GstD3D12H264Enc * self,
   }
 
   if (gop_updated) {
-    bool array_of_textures = !CHECK_SUPPORT_FLAG (config->support_flags,
-        RECONSTRUCTED_FRAMES_REQUIRE_TEXTURE_ARRAYS);
+    bool array_of_textures = !has_flag (config->support_flags,
+        SUPPORT_FLAG (RECONSTRUCTED_FRAMES_REQUIRE_TEXTURE_ARRAYS));
     auto dpb = std::make_unique < GstD3D12H264EncDpb > (encoder->device,
         config->resolution.Width, config->resolution.Height,
         priv->selected_ref_frames,
@@ -2000,8 +1996,9 @@ gst_d3d12_h264_enc_new_sequence (GstD3D12Encoder * encoder,
       (D3D12_FEATURE_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT,
       &feature, sizeof (feature));
   priv->use_ref_idx_override = SUCCEEDED (hr) && feature.IsSupported &&
-      (codec_support.SupportFlags &
-      D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_H264_FLAG_NUM_REF_IDX_ACTIVE_OVERRIDE_FLAG_SLICE_SUPPORT);
+      has_flag (codec_support.SupportFlags,
+      CODEC_SUPPORT_FLAG (H264,
+          NUM_REF_IDX_ACTIVE_OVERRIDE_FLAG_SLICE_SUPPORT));
 
   if (priv->bframes) {
     const auto & support = priv->pic_ctrl_support;
@@ -2022,8 +2019,7 @@ gst_d3d12_h264_enc_new_sequence (GstD3D12Encoder * encoder,
     config->rate_control.TargetFrameRate.Denominator = 1;
   }
 
-  priv->config_h264.ConfigurationFlags =
-      D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_H264_FLAG_NONE;
+  priv->config_h264.ConfigurationFlags = CODEC_CONFIG_FLAG (H264, NONE);
   priv->config_h264.DirectModeConfig =
       D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_H264_DIRECT_MODES_DISABLED;
   priv->config_h264.DisableDeblockingFilterConfig =
@@ -2031,7 +2027,7 @@ gst_d3d12_h264_enc_new_sequence (GstD3D12Encoder * encoder,
 
   if (priv->selected_profile != GST_H264_PROFILE_BASELINE) {
     priv->config_h264.ConfigurationFlags |=
-        D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_H264_FLAG_ENABLE_CABAC_ENCODING;
+        CODEC_CONFIG_FLAG (H264, ENABLE_CABAC_ENCODING);
   }
 
   return gst_d3d12_h264_enc_reconfigure (self, video_device, config, nullptr);
@@ -2153,12 +2149,12 @@ gst_d3d12_h264_enc_start_frame (GstD3D12Encoder * encoder,
     count = MIN (count, priv->pic_ctrl_support.MaxL0ReferencesForP);
   }
 
-  ctrl.Flags = D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_H264_FLAG_NONE;
+  ctrl.Flags = PIC_CTRL_FLAG (H264, NONE);
   ctrl.pic_parameter_set_id = 0;
   if (ctrl.List0ReferenceFramesCount > 1) {
     if (priv->use_ref_idx_override) {
-      ctrl.Flags =
-          D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_H264_FLAG_REQUEST_NUM_REF_IDX_ACTIVE_OVERRIDE_FLAG_SLICE;
+      ctrl.Flags = PIC_CTRL_FLAG (H264,
+          REQUEST_NUM_REF_IDX_ACTIVE_OVERRIDE_FLAG_SLICE);
     } else {
       ctrl.pic_parameter_set_id = ctrl.List0ReferenceFramesCount - 1;
     }

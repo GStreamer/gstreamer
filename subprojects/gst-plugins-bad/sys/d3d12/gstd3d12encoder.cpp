@@ -755,19 +755,22 @@ gst_d3d12_encoder_set_format (GstVideoEncoder * encoder,
       "vbv-size: %d, frame-analysis: %d, texture-arrays: %d, delta-qp: %d, "
       "subregion-reconfig: %d, qp-range: %d, initial-qp: %d, "
       "max-frame-size: %d, gop-reconfigure: %d, me-precision-limit: %d",
-      CHECK_SUPPORT_FLAG (flags, RATE_CONTROL_RECONFIGURATION_AVAILABLE),
-      CHECK_SUPPORT_FLAG (flags, RESOLUTION_RECONFIGURATION_AVAILABLE),
-      CHECK_SUPPORT_FLAG (flags, RATE_CONTROL_VBV_SIZE_CONFIG_AVAILABLE),
-      CHECK_SUPPORT_FLAG (flags, RATE_CONTROL_FRAME_ANALYSIS_AVAILABLE),
-      CHECK_SUPPORT_FLAG (flags, RECONSTRUCTED_FRAMES_REQUIRE_TEXTURE_ARRAYS),
-      CHECK_SUPPORT_FLAG (flags, RATE_CONTROL_DELTA_QP_AVAILABLE),
-      CHECK_SUPPORT_FLAG (flags, SUBREGION_LAYOUT_RECONFIGURATION_AVAILABLE),
-      CHECK_SUPPORT_FLAG (flags, RATE_CONTROL_ADJUSTABLE_QP_RANGE_AVAILABLE),
-      CHECK_SUPPORT_FLAG (flags, RATE_CONTROL_INITIAL_QP_AVAILABLE),
-      CHECK_SUPPORT_FLAG (flags, RATE_CONTROL_MAX_FRAME_SIZE_AVAILABLE),
-      CHECK_SUPPORT_FLAG (flags, SEQUENCE_GOP_RECONFIGURATION_AVAILABLE),
-      CHECK_SUPPORT_FLAG (flags,
-          MOTION_ESTIMATION_PRECISION_MODE_LIMIT_AVAILABLE));
+      has_flag (flags, SUPPORT_FLAG (RATE_CONTROL_RECONFIGURATION_AVAILABLE)),
+      has_flag (flags, SUPPORT_FLAG (RESOLUTION_RECONFIGURATION_AVAILABLE)),
+      has_flag (flags, SUPPORT_FLAG (RATE_CONTROL_VBV_SIZE_CONFIG_AVAILABLE)),
+      has_flag (flags, SUPPORT_FLAG (RATE_CONTROL_FRAME_ANALYSIS_AVAILABLE)),
+      has_flag (flags,
+          SUPPORT_FLAG (RECONSTRUCTED_FRAMES_REQUIRE_TEXTURE_ARRAYS)),
+      has_flag (flags, SUPPORT_FLAG (RATE_CONTROL_DELTA_QP_AVAILABLE)),
+      has_flag (flags,
+          SUPPORT_FLAG (SUBREGION_LAYOUT_RECONFIGURATION_AVAILABLE)),
+      has_flag (flags,
+          SUPPORT_FLAG (RATE_CONTROL_ADJUSTABLE_QP_RANGE_AVAILABLE)),
+      has_flag (flags, SUPPORT_FLAG (RATE_CONTROL_INITIAL_QP_AVAILABLE)),
+      has_flag (flags, SUPPORT_FLAG (RATE_CONTROL_MAX_FRAME_SIZE_AVAILABLE)),
+      has_flag (flags, SUPPORT_FLAG (SEQUENCE_GOP_RECONFIGURATION_AVAILABLE)),
+      has_flag (flags,
+          SUPPORT_FLAG (MOTION_ESTIMATION_PRECISION_MODE_LIMIT_AVAILABLE)));
 
   auto video_device = priv->cmd->video_device;
 
@@ -784,7 +787,8 @@ gst_d3d12_encoder_set_format (GstVideoEncoder * encoder,
     return FALSE;
   }
 
-  if (CHECK_SUPPORT_FLAG (flags, RECONSTRUCTED_FRAMES_REQUIRE_TEXTURE_ARRAYS)) {
+  if (has_flag (flags,
+          SUPPORT_FLAG (RECONSTRUCTED_FRAMES_REQUIRE_TEXTURE_ARRAYS))) {
     GST_DEBUG_OBJECT (self, "Device requires texture array");
     priv->array_of_textures = false;
   } else {
@@ -1317,15 +1321,16 @@ gst_d3d12_encoder_set_quality_vs_speed (GstD3D12Encoder * self,
     auto hr = video_device->CheckFeatureSupport
         (D3D12_FEATURE_VIDEO_ENCODER_SUPPORT1, &query, sizeof (query));
     return SUCCEEDED (hr) &&
-        CHECK_SUPPORT_FLAG (query.SupportFlags, GENERAL_SUPPORT_OK) &&
+        has_flag (query.SupportFlags, SUPPORT_FLAG (GENERAL_SUPPORT_OK)) &&
         query.ValidationFlags == D3D12_VIDEO_ENCODER_VALIDATION_FLAG_NONE;
   };
   /* *INDENT-ON* */
 
   if (!check_support () ||
-      !CHECK_SUPPORT_FLAG (query.SupportFlags, RATE_CONTROL_EXTENSION1_SUPPORT)
-      || !CHECK_SUPPORT_FLAG (query.SupportFlags,
-          RATE_CONTROL_QUALITY_VS_SPEED_AVAILABLE)) {
+      !has_flag (query.SupportFlags,
+          SUPPORT_FLAG (RATE_CONTROL_EXTENSION1_SUPPORT)) ||
+      !has_flag (query.SupportFlags,
+          SUPPORT_FLAG (RATE_CONTROL_QUALITY_VS_SPEED_AVAILABLE))) {
     return FALSE;
   }
 
@@ -1436,24 +1441,24 @@ static gboolean
 gst_d3d12_encoder_check_needs_new_session (D3D12_VIDEO_ENCODER_SUPPORT_FLAGS
     support_flags, D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAGS seq_flags)
 {
-  bool rc_updated = (seq_flags &
-      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_RATE_CONTROL_CHANGE) != 0;
-  bool can_rc_update = CHECK_SUPPORT_FLAG (support_flags,
-      RATE_CONTROL_RECONFIGURATION_AVAILABLE);
+  bool rc_updated = has_flag (seq_flags,
+      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_RATE_CONTROL_CHANGE);
+  bool can_rc_update = has_flag (support_flags,
+      SUPPORT_FLAG (RATE_CONTROL_RECONFIGURATION_AVAILABLE));
   if (rc_updated && !can_rc_update)
     return TRUE;
 
-  bool layout_updated = (seq_flags &
-      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_SUBREGION_LAYOUT_CHANGE) != 0;
-  bool can_layout_update = CHECK_SUPPORT_FLAG (support_flags,
-      SUBREGION_LAYOUT_RECONFIGURATION_AVAILABLE);
+  bool layout_updated = has_flag (seq_flags,
+      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_SUBREGION_LAYOUT_CHANGE);
+  bool can_layout_update = has_flag (support_flags,
+      SUPPORT_FLAG (SUBREGION_LAYOUT_RECONFIGURATION_AVAILABLE));
   if (layout_updated && !can_layout_update)
     return TRUE;
 
-  bool gop_updated = (seq_flags &
-      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_GOP_SEQUENCE_CHANGE) != 0;
-  bool can_gop_update = CHECK_SUPPORT_FLAG (support_flags,
-      SEQUENCE_GOP_RECONFIGURATION_AVAILABLE);
+  bool gop_updated = has_flag (seq_flags,
+      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_GOP_SEQUENCE_CHANGE);
+  bool can_gop_update = has_flag (support_flags,
+      SUPPORT_FLAG (SEQUENCE_GOP_RECONFIGURATION_AVAILABLE));
   if (gop_updated && !can_gop_update)
     return TRUE;
 

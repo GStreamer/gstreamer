@@ -157,7 +157,23 @@ void gst_d3d12_encoder_configure_rate_control (GstD3D12Encoder * encoder,
                                                D3D12_VIDEO_ENCODER_FRAME_SUBREGION_LAYOUT_MODE layout,
                                                D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAGS * seq_flags);
 
-#define CHECK_SUPPORT_FLAG(flags, f) \
-    ((flags & D3D12_VIDEO_ENCODER_SUPPORT_FLAG_ ##f) != 0)
+#define SUPPORT_FLAG(f) \
+    D3D12_VIDEO_ENCODER_SUPPORT_FLAG_ ##f
+
+#define CODEC_SUPPORT_FLAG(codec, f) \
+    D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_ ##codec## _FLAG_ ##f
+
+#define CODEC_CONFIG_FLAG(codec, f) \
+    D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_ ##codec## _FLAG_ ##f
+
+#define PIC_CTRL_FLAG(codec, f) \
+    D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_ ##codec## _FLAG_ ##f
 
 G_END_DECLS
+
+template <typename T>
+static inline bool
+has_flag (T flags, T mask)
+{
+  return (flags & mask) == mask;
+}

@@ -1373,17 +1373,15 @@ gst_d3d12_h265_enc_build_sps (GstD3D12H265Enc * self, const GstVideoInfo * info,
   sps.max_transform_hierarchy_depth_intra =
       config_hevc.max_transform_hierarchy_depth_intra;
   sps.scaling_list_enabled_flag = 0;
-  if ((config_hevc.ConfigurationFlags &
-          D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_FLAG_USE_ASYMETRIC_MOTION_PARTITION)
-      != 0) {
+  if (has_flag (config_hevc.ConfigurationFlags,
+          CODEC_CONFIG_FLAG (HEVC, USE_ASYMETRIC_MOTION_PARTITION))) {
     sps.amp_enabled_flag = 1;
   } else {
     sps.amp_enabled_flag = 0;
   }
 
-  if ((config_hevc.ConfigurationFlags &
-          D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_FLAG_ENABLE_SAO_FILTER)
-      != 0) {
+  if (has_flag (config_hevc.ConfigurationFlags,
+          CODEC_CONFIG_FLAG (HEVC, ENABLE_SAO_FILTER))) {
     sps.sample_adaptive_offset_enabled_flag = 1;
   } else {
     sps.sample_adaptive_offset_enabled_flag = 0;
@@ -1496,17 +1494,15 @@ gst_d3d12_h265_enc_build_pps (GstD3D12H265Enc * self, guint num_ref)
     /* B-frames use only one future reference. */
     pps.num_ref_idx_l1_default_active_minus1 = 0;
     pps.init_qp_minus26 = 0;
-    if ((config_hevc.ConfigurationFlags &
-            D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_FLAG_USE_CONSTRAINED_INTRAPREDICTION)
-        != 0) {
+    if (has_flag (config_hevc.ConfigurationFlags,
+            CODEC_CONFIG_FLAG (HEVC, USE_CONSTRAINED_INTRAPREDICTION))) {
       pps.constrained_intra_pred_flag = 1;
     } else {
       pps.constrained_intra_pred_flag = 0;
     }
 
-    if ((config_hevc.ConfigurationFlags &
-            D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_FLAG_ENABLE_TRANSFORM_SKIPPING)
-        != 0) {
+    if (has_flag (config_hevc.ConfigurationFlags,
+            CODEC_CONFIG_FLAG (HEVC, ENABLE_TRANSFORM_SKIPPING))) {
       pps.transform_skip_enabled_flag = 1;
     } else {
       pps.transform_skip_enabled_flag = 0;
@@ -1523,9 +1519,8 @@ gst_d3d12_h265_enc_build_pps (GstD3D12H265Enc * self, guint num_ref)
     pps.tiles_enabled_flag = 0;
     pps.entropy_coding_sync_enabled_flag = 0;
 
-    if ((config_hevc.ConfigurationFlags &
-            D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_FLAG_DISABLE_LOOP_FILTER_ACROSS_SLICES)
-        != 0) {
+    if (has_flag (config_hevc.ConfigurationFlags,
+            CODEC_CONFIG_FLAG (HEVC, DISABLE_LOOP_FILTER_ACROSS_SLICES))) {
       pps.loop_filter_across_slices_enabled_flag = 0;
     } else {
       pps.loop_filter_across_slices_enabled_flag = 1;
@@ -1869,7 +1864,7 @@ gst_d3d12_h265_enc_update_slice (GstD3D12H265Enc * self,
       hr = video_device->CheckFeatureSupport
           (D3D12_FEATURE_VIDEO_ENCODER_SUPPORT, &support, sizeof (support));
       if (gst_d3d12_result (hr, encoder->device)
-          && CHECK_SUPPORT_FLAG (support.SupportFlags, GENERAL_SUPPORT_OK)
+          && has_flag (support.SupportFlags, SUPPORT_FLAG (GENERAL_SUPPORT_OK))
           && support.ValidationFlags == D3D12_VIDEO_ENCODER_VALIDATION_FLAG_NONE
           && limits.MaxSubregionsNumber > 1
           && limits.SubregionBlockPixelsSize > 0) {
@@ -2029,7 +2024,7 @@ gst_d3d12_h265_enc_reconfigure (GstD3D12H265Enc * self,
   /* This is our minimum/simplest configuration
    * TODO: negotiate again depending on validation flags */
   if (!gst_d3d12_result (hr, encoder->device) ||
-      !CHECK_SUPPORT_FLAG (support.SupportFlags, GENERAL_SUPPORT_OK) ||
+      !has_flag (support.SupportFlags, SUPPORT_FLAG (GENERAL_SUPPORT_OK)) ||
       (support.ValidationFlags != D3D12_VIDEO_ENCODER_VALIDATION_FLAG_NONE)) {
     GST_ERROR_OBJECT (self, "Couldn't query encoder support, 0x%x, 0x%x, 0x%x",
         (guint) hr, support.SupportFlags, support.ValidationFlags);
@@ -2053,8 +2048,8 @@ gst_d3d12_h265_enc_reconfigure (GstD3D12H265Enc * self,
 
   /* Update rate control flags based on support flags */
   if (priv->frame_analysis) {
-    if (CHECK_SUPPORT_FLAG (support.SupportFlags,
-            RATE_CONTROL_FRAME_ANALYSIS_AVAILABLE)) {
+    if (has_flag (support.SupportFlags,
+            SUPPORT_FLAG (RATE_CONTROL_FRAME_ANALYSIS_AVAILABLE))) {
       GST_INFO_OBJECT (self, "Frame analysis is enabled as requested");
       config->rate_control.Flags |=
           D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_ENABLE_FRAME_ANALYSIS;
@@ -2068,8 +2063,8 @@ gst_d3d12_h265_enc_reconfigure (GstD3D12H265Enc * self,
       case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CBR:
       case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_VBR:
       case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_QVBR:
-        if (CHECK_SUPPORT_FLAG (support.SupportFlags,
-                RATE_CONTROL_INITIAL_QP_AVAILABLE)) {
+        if (has_flag (support.SupportFlags,
+                SUPPORT_FLAG (RATE_CONTROL_INITIAL_QP_AVAILABLE))) {
           GST_INFO_OBJECT (self, "Initial QP %d is enabled as requested",
               priv->qp_init);
           config->rate_control.Flags |=
@@ -2088,8 +2083,8 @@ gst_d3d12_h265_enc_reconfigure (GstD3D12H265Enc * self,
       case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CBR:
       case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_VBR:
       case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_QVBR:
-        if (CHECK_SUPPORT_FLAG (support.SupportFlags,
-                RATE_CONTROL_ADJUSTABLE_QP_RANGE_AVAILABLE)) {
+        if (has_flag (support.SupportFlags,
+                SUPPORT_FLAG (RATE_CONTROL_ADJUSTABLE_QP_RANGE_AVAILABLE))) {
           GST_INFO_OBJECT (self, "QP range [%d, %d] is enabled as requested",
               priv->qp_min, priv->qp_max);
           config->rate_control.Flags |=
@@ -2134,9 +2129,8 @@ gst_d3d12_h265_enc_reconfigure (GstD3D12H265Enc * self,
     }
   }
 
-  bool gop_updated = !seq_flags ||
-      (*seq_flags &
-      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_GOP_SEQUENCE_CHANGE) != 0;
+  bool gop_updated = !seq_flags || has_flag (*seq_flags,
+      D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_GOP_SEQUENCE_CHANGE);
 
   if (gop_updated || priv->level_tier.Level != prev_level.Level ||
       priv->level_tier.Tier != prev_level.Tier) {
@@ -2148,8 +2142,8 @@ gst_d3d12_h265_enc_reconfigure (GstD3D12H265Enc * self,
   }
 
   if (gop_updated) {
-    bool array_of_textures = !CHECK_SUPPORT_FLAG (config->support_flags,
-        RECONSTRUCTED_FRAMES_REQUIRE_TEXTURE_ARRAYS);
+    bool array_of_textures = !has_flag (config->support_flags,
+        SUPPORT_FLAG (RECONSTRUCTED_FRAMES_REQUIRE_TEXTURE_ARRAYS));
     auto dpb = std::make_unique < GstD3D12H265EncDpb > (encoder->device,
         config->encoder_format, config->resolution.Width,
         config->resolution.Height, priv->selected_ref_frames,
@@ -2221,8 +2215,7 @@ gst_d3d12_h265_enc_new_sequence (GstD3D12Encoder * encoder,
    * or TU sizes. */
   if (config->quality_vs_speed < 75) {
     auto candidate = priv->config_support;
-    candidate.SupportFlags =
-        D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC_FLAG_NONE;
+    candidate.SupportFlags = CODEC_SUPPORT_FLAG (HEVC, NONE);
     candidate.MinLumaCodingUnitSize =
         D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_16x16;
 
@@ -2246,8 +2239,7 @@ gst_d3d12_h265_enc_new_sequence (GstD3D12Encoder * encoder,
       state);
   gst_video_codec_state_unref (output_state);
 
-  priv->config_hevc.ConfigurationFlags =
-      D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_FLAG_NONE;
+  priv->config_hevc.ConfigurationFlags = CODEC_CONFIG_FLAG (HEVC, NONE);
   priv->config_hevc.MinLumaCodingUnitSize =
       priv->config_support.MinLumaCodingUnitSize;
   priv->config_hevc.MaxLumaCodingUnitSize =
@@ -2261,15 +2253,14 @@ gst_d3d12_h265_enc_new_sequence (GstD3D12Encoder * encoder,
   priv->config_hevc.max_transform_hierarchy_depth_intra =
       priv->config_support.max_transform_hierarchy_depth_intra;
 
-  priv->use_ref_idx_override = (priv->config_support.SupportFlags &
-      D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC_FLAG_NUM_REF_IDX_ACTIVE_OVERRIDE_FLAG_SLICE_SUPPORT)
-      != 0;
+  priv->use_ref_idx_override = has_flag (priv->config_support.SupportFlags,
+      CODEC_SUPPORT_FLAG (HEVC,
+          NUM_REF_IDX_ACTIVE_OVERRIDE_FLAG_SLICE_SUPPORT));
 
-  if ((priv->config_support.SupportFlags &
-          D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC_FLAG_ASYMETRIC_MOTION_PARTITION_REQUIRED)
-      != 0) {
+  if (has_flag (priv->config_support.SupportFlags,
+          CODEC_SUPPORT_FLAG (HEVC, ASYMETRIC_MOTION_PARTITION_REQUIRED))) {
     priv->config_hevc.ConfigurationFlags |=
-        D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_FLAG_USE_ASYMETRIC_MOTION_PARTITION;
+        CODEC_CONFIG_FLAG (HEVC, USE_ASYMETRIC_MOTION_PARTITION);
   }
 
   GST_DEBUG_OBJECT (self, "Codec config, "
@@ -2446,12 +2437,12 @@ gst_d3d12_h265_enc_start_frame (GstD3D12Encoder * encoder,
     count = MIN (count, max_refs);
   }
 
-  ctrl.Flags = D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_HEVC_FLAG_NONE;
+  ctrl.Flags = PIC_CTRL_FLAG (HEVC, NONE);
   ctrl.slice_pic_parameter_set_id = 0;
   if (ctrl.List0ReferenceFramesCount > 1) {
     if (priv->use_ref_idx_override) {
-      ctrl.Flags =
-          D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_HEVC_FLAG_REQUEST_NUM_REF_IDX_ACTIVE_OVERRIDE_FLAG_SLICE;
+      ctrl.Flags = PIC_CTRL_FLAG (HEVC,
+          REQUEST_NUM_REF_IDX_ACTIVE_OVERRIDE_FLAG_SLICE);
     } else {
       ctrl.slice_pic_parameter_set_id = ctrl.List0ReferenceFramesCount - 1;
     }
@@ -2662,42 +2653,42 @@ gst_d3d12_h265_enc_register (GstPlugin * plugin, GstD3D12Device * device,
   static const D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC config_set[]
       = {
     {
-          D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC_FLAG_NONE,
+          CODEC_SUPPORT_FLAG (HEVC, NONE),
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_8x8,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_64x64,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_TUSIZE_4x4,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_TUSIZE_32x32,
         4, 4},
     {
-          D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC_FLAG_NONE,
+          CODEC_SUPPORT_FLAG (HEVC, NONE),
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_8x8,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_64x64,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_TUSIZE_4x4,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_TUSIZE_32x32,
         3, 3},
     {
-          D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC_FLAG_NONE,
+          CODEC_SUPPORT_FLAG (HEVC, NONE),
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_8x8,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_32x32,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_TUSIZE_4x4,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_TUSIZE_32x32,
         3, 3},
     {
-          D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC_FLAG_NONE,
+          CODEC_SUPPORT_FLAG (HEVC, NONE),
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_8x8,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_32x32,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_TUSIZE_4x4,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_TUSIZE_32x32,
         2, 2},
     {
-          D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC_FLAG_NONE,
+          CODEC_SUPPORT_FLAG (HEVC, NONE),
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_8x8,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_32x32,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_TUSIZE_4x4,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_TUSIZE_32x32,
         1, 1},
     {
-          D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC_FLAG_NONE,
+          CODEC_SUPPORT_FLAG (HEVC, NONE),
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_8x8,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_CUSIZE_32x32,
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_HEVC_TUSIZE_4x4,
