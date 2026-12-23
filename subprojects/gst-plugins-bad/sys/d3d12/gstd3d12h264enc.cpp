@@ -61,7 +61,8 @@ GST_DEBUG_CATEGORY_STATIC (gst_d3d12_h264_enc_debug);
     "video/x-h264, " \
     "width = (int) [ 1, 4096 ], height = (int) [ 1, 4096 ], " \
     "stream-format = (string) byte-stream, alignment = (string) au, " \
-    "profile = (string) { high, main, constrained-baseline }"
+    "profile = (string) { high, progressive-high, constrained-high, " \
+    "main, constrained-baseline }"
 
 enum
 {
@@ -410,6 +411,8 @@ struct GstD3D12H264EncPrivate
   GstD3D12H264SPS sps;
   std::vector<GstD3D12H264PPS> pps;
   GstH264Profile selected_profile;
+  bool constraint_set4 = false;
+  bool constraint_set5 = false;
   GstD3D12H264EncGop gop;
   std::unique_ptr<GstD3D12H264EncDpb> dpb;
   GArray *cc_sei;
@@ -1110,6 +1113,10 @@ gst_d3d12_h264_enc_build_sps (GstD3D12H264Enc * self, const GstVideoInfo * info,
       break;
     case GST_H264_PROFILE_MAIN:
       sps.constraint_set1_flag = 1;
+      break;
+    case GST_H264_PROFILE_HIGH:
+      sps.constraint_set4_flag = priv->constraint_set4;
+      sps.constraint_set5_flag = priv->constraint_set5;
       break;
     default:
       break;
@@ -1914,48 +1921,36 @@ gst_d3d12_h264_enc_new_sequence (GstD3D12Encoder * encoder,
 
   config->encoder_format = DXGI_FORMAT_NV12;
 
-  priv->selected_profile = GST_H264_PROFILE_MAIN;
-  priv->profile_h264 = D3D12_VIDEO_ENCODER_PROFILE_H264_MAIN;
-
+  const gchar *profile_str = "main";
   auto allowed_caps =
       gst_pad_get_allowed_caps (GST_VIDEO_ENCODER_SRC_PAD (encoder));
-  if (allowed_caps && !gst_caps_is_any (allowed_caps)) {
+  if (allowed_caps && !gst_caps_is_any (allowed_caps) &&
+      !gst_caps_is_empty (allowed_caps)) {
     allowed_caps = gst_caps_fixate (gst_caps_make_writable (allowed_caps));
     auto s = gst_caps_get_structure (allowed_caps, 0);
-    auto profile_str = gst_structure_get_string (s, "profile");
-    if (g_strcmp0 (profile_str, "high") == 0) {
-      priv->selected_profile = GST_H264_PROFILE_HIGH;
-      priv->profile_h264 = D3D12_VIDEO_ENCODER_PROFILE_H264_HIGH;
-    } else if (g_strcmp0 (profile_str, "constrained-baseline") == 0) {
-      priv->selected_profile = GST_H264_PROFILE_BASELINE;
-      priv->profile_h264 = D3D12_VIDEO_ENCODER_PROFILE_H264_MAIN;
-    } else {
-      priv->selected_profile = GST_H264_PROFILE_MAIN;
-      priv->profile_h264 = D3D12_VIDEO_ENCODER_PROFILE_H264_MAIN;
-    }
+    auto profile = gst_structure_get_string (s, "profile");
+    if (profile)
+      profile_str = profile;
   }
 
-  gst_clear_caps (&allowed_caps);
+  priv->constraint_set5 = g_str_equal (profile_str, "constrained-high");
+  priv->constraint_set4 = priv->constraint_set5 ||
+      g_str_equal (profile_str, "progressive-high");
 
-  const gchar *profile_str = nullptr;
-  switch (priv->selected_profile) {
-    case GST_H264_PROFILE_BASELINE:
-      profile_str = "constrained-baseline";
-      break;
-    case GST_H264_PROFILE_MAIN:
-      profile_str = "main";
-      break;
-    case GST_H264_PROFILE_HIGH:
-      profile_str = "high";
-      break;
-    default:
-      g_assert_not_reached ();
-      break;
+  if (strstr (profile_str, "high")) {
+    priv->selected_profile = GST_H264_PROFILE_HIGH;
+    priv->profile_h264 = D3D12_VIDEO_ENCODER_PROFILE_H264_HIGH;
+  } else {
+    priv->selected_profile = g_str_equal (profile_str, "constrained-baseline") ?
+        GST_H264_PROFILE_BASELINE : GST_H264_PROFILE_MAIN;
+    priv->profile_h264 = D3D12_VIDEO_ENCODER_PROFILE_H264_MAIN;
   }
 
   auto caps = gst_caps_new_simple ("video/x-h264",
       "alignment", G_TYPE_STRING, "au", "profile", G_TYPE_STRING, profile_str,
       "stream-format", G_TYPE_STRING, "byte-stream", nullptr);
+  gst_clear_caps (&allowed_caps);
+
   auto output_state =
       gst_video_encoder_set_output_state (GST_VIDEO_ENCODER (self), caps,
       state);
@@ -1993,8 +1988,9 @@ gst_d3d12_h264_enc_new_sequence (GstD3D12Encoder * encoder,
   if (priv->bframes) {
     const auto & support = priv->pic_ctrl_support;
     if (priv->selected_profile == GST_H264_PROFILE_BASELINE ||
-        !support.MaxL0ReferencesForP || !support.MaxL0ReferencesForB ||
-        !support.MaxL1ReferencesForB || support.MaxDPBCapacity < 2) {
+        priv->constraint_set5 || !support.MaxL0ReferencesForP ||
+        !support.MaxL0ReferencesForB || !support.MaxL1ReferencesForB ||
+        support.MaxDPBCapacity < 2) {
       GST_WARNING_OBJECT (self, "B-frames not supported, disabling");
     } else {
       config->max_bframes = priv->bframes;
@@ -2316,6 +2312,8 @@ gst_d3d12_h264_enc_register (GstPlugin * plugin, GstD3D12Device * device,
       (D3D12_FEATURE_VIDEO_ENCODER_PROFILE_LEVEL, &feature_profile_level,
       sizeof (feature_profile_level));
   if (SUCCEEDED (hr) && feature_profile_level.IsSupported) {
+    profiles.push_back ("constrained-high");
+    profiles.push_back ("progressive-high");
     profiles.push_back ("high");
     GST_INFO_OBJECT (device, "High profile is supported, level [%d, %d]",
         level_h264_min, level_h264_max);
