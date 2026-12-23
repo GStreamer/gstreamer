@@ -2563,17 +2563,18 @@ gst_adaptive_demux_handle_seek_event (GstAdaptiveDemux * demux,
 
       /* Handle fragment info waiting on BUSY */
       while (flow_ret == GST_ADAPTIVE_DEMUX_FLOW_BUSY) {
-        if (!gst_adaptive_demux2_stream_wait_prepared (stream))
+        if (!gst_adaptive_demux2_stream_wait_prepared (stream)) {
+          flow_ret = GST_FLOW_FLUSHING;
           break;
+        }
         flow_ret = gst_adaptive_demux2_stream_update_fragment_info (stream);
       }
 
       if (flow_ret != GST_FLOW_OK) {
-        GST_DEBUG_OBJECT (demux,
-            "Seek on stream %" GST_PTR_FORMAT " failed with flow return %s",
-            stream, gst_flow_get_name (flow_ret));
-        GST_ADAPTIVE_DEMUX_SEGMENT_UNLOCK (demux);
-        goto unlock_return;
+        GST_DEBUG_OBJECT (demux, "Snap seek failed with flow return %s",
+            gst_flow_get_name (flow_ret));
+        ret = FALSE;
+        goto seek_cleanup;
       }
       /* replace event with a new one without snapping to seek on all streams */
       gst_event_unref (event);
@@ -2598,6 +2599,7 @@ gst_adaptive_demux_handle_seek_event (GstAdaptiveDemux * demux,
     ret = demux_class->seek (demux, event);
   }
 
+seek_cleanup:
   if (!ret) {
     /* Is there anything else we can do if it fails? */
     gst_segment_copy_into (&oldsegment, &demux->segment);
@@ -2654,17 +2656,29 @@ gst_adaptive_demux_handle_seek_event (GstAdaptiveDemux * demux,
   gst_adaptive_demux_start_tasks (demux);
 
 unlock_return:
-  GST_ADAPTIVE_SCHEDULER_UNLOCK (demux);
-
-flush_stop_return:
-  /* If the seek bailed out after flush-start was sent, rebalance with a
-   * flush-stop so that the parsebins and downstream resume dataflow. */
   if (need_flush_stop) {
+    GST_DEBUG_OBJECT (demux, "Sending flush stop on all pad");
     flush_event = gst_event_new_flush_stop (TRUE);
     gst_event_set_seqnum (flush_event, seqnum);
     gst_adaptive_demux_send_flush_event (demux, flush_event);
+    need_flush_stop = FALSE;
+  }
+  GST_ADAPTIVE_SCHEDULER_UNLOCK (demux);
+  goto event_unref;
+
+flush_stop_return:
+  /* The scheduler lock could not be acquired. Use manifest_lock to serialize
+   * with reset while balancing the flush-start. */
+  if (need_flush_stop) {
+    GST_MANIFEST_LOCK (demux);
+    flush_event = gst_event_new_flush_stop (TRUE);
+    gst_event_set_seqnum (flush_event, seqnum);
+    gst_adaptive_demux_send_flush_event (demux, flush_event);
+    GST_MANIFEST_UNLOCK (demux);
+    need_flush_stop = FALSE;
   }
 
+event_unref:
   gst_event_unref (event);
 
   return ret;
