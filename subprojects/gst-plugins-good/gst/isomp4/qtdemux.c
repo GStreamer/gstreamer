@@ -410,6 +410,8 @@ static void qtdemux_clear_protection_events_on_all_streams (GstQTDemux *
 static GstFlowReturn gst_qtdemux_combine_flows (GstQTDemux * demux,
     QtDemuxStream * stream, GstFlowReturn ret);
 
+static guint round_up_pow2 (guint n);
+
 static void
 gst_qtdemux_class_init (GstQTDemuxClass * klass)
 {
@@ -16957,7 +16959,7 @@ qtdemux_parse_trak (GstQTDemux * qtdemux, GNode * trak, guint32 * mvhd_matrix)
                 GST_DEBUG ("setting min/max buffer sizes to %d/%d",
                     stream->min_buffer_size, stream->max_buffer_size);
 
-                stream->alignment = pcm_sample_size / 8;
+                stream->alignment = round_up_pow2 (pcm_sample_size / 8);
               } else {
                 GST_WARNING_OBJECT (qtdemux,
                     "Unsupported pcmC version/flags %08x", version_flags);
