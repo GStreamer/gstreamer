@@ -57,6 +57,7 @@
 #include <string.h>
 
 #define APE_VERSION_MAJOR(ver)  ((ver)/1000)
+#define APE_TAG_HEADER_FOOTER_SIZE 32
 
 GST_DEBUG_CATEGORY_STATIC (apedemux_debug);
 #define GST_CAT_DEFAULT (apedemux_debug)
@@ -103,8 +104,8 @@ gst_ape_demux_class_init (GstApeDemuxClass * klass)
    * tags (APEv2) over end tags (usually APEv1, but could theoretically also
    * be APEv2) is fine */
 
-  tagdemux_class->min_start_size = 32;
-  tagdemux_class->min_end_size = 32;
+  tagdemux_class->min_start_size = APE_TAG_HEADER_FOOTER_SIZE;
+  tagdemux_class->min_end_size = APE_TAG_HEADER_FOOTER_SIZE;
 }
 
 static void
@@ -171,12 +172,13 @@ ape_demux_parse_tags (const guint8 * data, gint size)
   GST_LOG ("Reading tags from chunk of size %u bytes", size);
 
   /* get rid of header/footer */
-  if (size >= 32 && memcmp (data, "APETAGEX", 8) == 0) {
-    data += 32;
-    size -= 32;
+  if (size >= APE_TAG_HEADER_FOOTER_SIZE && memcmp (data, "APETAGEX", 8) == 0) {
+    data += APE_TAG_HEADER_FOOTER_SIZE;
+    size -= APE_TAG_HEADER_FOOTER_SIZE;
   }
-  if (size > 32 && memcmp (data + size - 32, "APETAGEX", 8) == 0) {
-    size -= 32;
+  if (size > APE_TAG_HEADER_FOOTER_SIZE &&
+      memcmp (data + size - APE_TAG_HEADER_FOOTER_SIZE, "APETAGEX", 8) == 0) {
+    size -= APE_TAG_HEADER_FOOTER_SIZE;
   }
 
   /* read actual tags - at least 10 bytes for tag header */
@@ -371,7 +373,8 @@ gst_ape_demux_identify_tag (GstTagDemux * demux, GstBuffer * buffer,
 {
   GstMapInfo map;
 
-  gst_buffer_map (buffer, &map, GST_MAP_READ);
+  if (!gst_buffer_map (buffer, &map, GST_MAP_READ))
+    return FALSE;
 
   if (memcmp (map.data, "APETAGEX", 8) != 0) {
     GST_DEBUG_OBJECT (demux, "No APETAGEX marker at %s - not an APE file",
@@ -382,8 +385,8 @@ gst_ape_demux_identify_tag (GstTagDemux * demux, GstBuffer * buffer,
 
   *tag_size = GST_READ_UINT32_LE (map.data + 12);
 
-  /* size is without header, so add 32 to account for that */
-  *tag_size += 32;
+  /* size is without header, so add the header size to account for it */
+  *tag_size += APE_TAG_HEADER_FOOTER_SIZE;
 
   gst_buffer_unmap (buffer, &map);
 
@@ -402,20 +405,23 @@ gst_ape_demux_parse_tag (GstTagDemux * demux, GstBuffer * buffer,
   guint version, footer_size;
   GstMapInfo map;
   gsize size;
+  GstTagDemuxResult result = GST_TAG_DEMUX_RESULT_BROKEN_TAG;
 
-  gst_buffer_map (buffer, &map, GST_MAP_READ);
+  if (!gst_buffer_map (buffer, &map, GST_MAP_READ))
+    return GST_TAG_DEMUX_RESULT_BROKEN_TAG;
+
   data = map.data;
   size = map.size;
 
   GST_LOG_OBJECT (demux, "Parsing buffer of size %" G_GSIZE_FORMAT, size);
 
-  footer = data + size - 32;
+  footer = data + size - APE_TAG_HEADER_FOOTER_SIZE;
 
   GST_LOG_OBJECT (demux, "Checking for footer at offset 0x%04x",
       (guint) (footer - data));
   if (footer > data && memcmp (footer, "APETAGEX", 8) == 0) {
     GST_DEBUG_OBJECT (demux, "Found footer");
-    footer_size = 32;
+    footer_size = APE_TAG_HEADER_FOOTER_SIZE;
   } else {
     GST_DEBUG_OBJECT (demux, "No footer");
     footer_size = 0;
@@ -424,7 +430,7 @@ gst_ape_demux_parse_tag (GstTagDemux * demux, GstBuffer * buffer,
   /* APE tags at the end must have a footer */
   if (end_tag && footer_size == 0) {
     GST_WARNING_OBJECT (demux, "Tag at end of file without footer!");
-    return GST_TAG_DEMUX_RESULT_BROKEN_TAG;
+    goto done;
   }
 
   /* don't trust the header/footer flags, better detect them ourselves */
@@ -432,12 +438,12 @@ gst_ape_demux_parse_tag (GstTagDemux * demux, GstBuffer * buffer,
 
   if (start_tag && !have_header) {
     GST_DEBUG_OBJECT (demux, "Tag at beginning of file without header!");
-    return GST_TAG_DEMUX_RESULT_BROKEN_TAG;
+    goto done;
   }
 
   if (end_tag && !have_header) {
     GST_DEBUG_OBJECT (demux, "Tag at end of file has no header (APEv1)");
-    *tag_size -= 32;            /* adjust tag size */
+    *tag_size -= APE_TAG_HEADER_FOOTER_SIZE;    /* adjust tag size */
   }
 
   if (have_header) {
@@ -448,17 +454,19 @@ gst_ape_demux_parse_tag (GstTagDemux * demux, GstBuffer * buffer,
 
   /* skip header */
   if (have_header) {
-    data += 32;
+    data += APE_TAG_HEADER_FOOTER_SIZE;
   }
 
   GST_DEBUG_OBJECT (demux, "APE tag with version %u, size %u at offset 0x%08"
       G_GINT64_MODIFIER "x", version, *tag_size,
-      GST_BUFFER_OFFSET (buffer) + ((have_header) ? 0 : 32));
+      GST_BUFFER_OFFSET (buffer) +
+      ((have_header) ? 0 : APE_TAG_HEADER_FOOTER_SIZE));
 
   if (APE_VERSION_MAJOR (version) != 1 && APE_VERSION_MAJOR (version) != 2) {
     GST_WARNING ("APE tag is version %u.%03u, but decoder only supports "
         "v1 or v2. Ignoring.", APE_VERSION_MAJOR (version), version % 1000);
-    return GST_TAG_DEMUX_RESULT_OK;
+    result = GST_TAG_DEMUX_RESULT_OK;
+    goto done;
   }
 
   *tags = ape_demux_parse_tags (data, *tag_size - footer_size);
@@ -468,9 +476,11 @@ gst_ape_demux_parse_tag (GstTagDemux * demux, GstBuffer * buffer,
       GST_TAG_CONTAINER_FORMAT, sink_caps);
   gst_caps_unref (sink_caps);
 
-  gst_buffer_unmap (buffer, &map);
+  result = GST_TAG_DEMUX_RESULT_OK;
 
-  return GST_TAG_DEMUX_RESULT_OK;
+done:
+  gst_buffer_unmap (buffer, &map);
+  return result;
 }
 
 static gboolean
