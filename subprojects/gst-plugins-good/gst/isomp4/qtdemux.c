@@ -19184,6 +19184,8 @@ static gboolean
 qtdemux_parse_redirects (GstQTDemux * qtdemux)
 {
   GNode *rmra, *rmda, *rdrf;
+  const guint32 rmdr_min_size = 16;
+  const guint32 rmvc_min_size = 26;
 
   rmra = qtdemux_tree_get_child_by_type (qtdemux->moov_node, FOURCC_rmra);
   if (rmra) {
@@ -19195,26 +19197,40 @@ qtdemux_parse_redirects (GstQTDemux * qtdemux)
       GNode *rmdr, *rmvc;
 
       if ((rmdr = qtdemux_tree_get_child_by_type (rmda, FOURCC_rmdr))) {
-        ref.min_req_bitrate = QT_UINT32 ((guint8 *) rmdr->data + 12);
-        GST_LOG_OBJECT (qtdemux, "data rate atom, required bitrate = %u",
-            ref.min_req_bitrate);
+        guint32 rmdr_size = QT_UINT32 (rmdr->data);
+
+        if (rmdr_size < rmdr_min_size) {
+          GST_WARNING_OBJECT (qtdemux, "Invalid rmdr size (%u < %u)",
+              rmdr_size, rmdr_min_size);
+        } else {
+          ref.min_req_bitrate = QT_UINT32 ((guint8 *) rmdr->data + 12);
+          GST_LOG_OBJECT (qtdemux, "data rate atom, required bitrate = %u",
+              ref.min_req_bitrate);
+        }
       }
 
       if ((rmvc = qtdemux_tree_get_child_by_type (rmda, FOURCC_rmvc))) {
-        guint32 package = QT_FOURCC ((guint8 *) rmvc->data + 12);
-        guint version = QT_UINT32 ((guint8 *) rmvc->data + 16);
+        guint32 rmvc_size = QT_UINT32 (rmvc->data);
+
+        if (rmvc_size < rmvc_min_size) {
+          GST_WARNING_OBJECT (qtdemux, "Invalid rmvc size (%u < %u)",
+              rmvc_size, rmvc_min_size);
+        } else {
+          guint32 package = QT_FOURCC ((guint8 *) rmvc->data + 12);
+          guint version = QT_UINT32 ((guint8 *) rmvc->data + 16);
 
 #ifndef GST_DISABLE_GST_DEBUG
-        guint bitmask = QT_UINT32 ((guint8 *) rmvc->data + 20);
+          guint bitmask = QT_UINT32 ((guint8 *) rmvc->data + 20);
 #endif
-        guint check_type = QT_UINT16 ((guint8 *) rmvc->data + 24);
+          guint check_type = QT_UINT16 ((guint8 *) rmvc->data + 24);
 
-        GST_LOG_OBJECT (qtdemux,
-            "version check atom [%" GST_FOURCC_FORMAT "], version=0x%08x"
-            ", mask=%08x, check_type=%u", GST_FOURCC_ARGS (package), version,
-            bitmask, check_type);
-        if (package == FOURCC_qtim && check_type == 0) {
-          ref.min_req_qt_version = version;
+          GST_LOG_OBJECT (qtdemux,
+              "version check atom [%" GST_FOURCC_FORMAT "], version=0x%08x"
+              ", mask=%08x, check_type=%u", GST_FOURCC_ARGS (package), version,
+              bitmask, check_type);
+          if (package == FOURCC_qtim && check_type == 0) {
+            ref.min_req_qt_version = version;
+          }
         }
       }
 
