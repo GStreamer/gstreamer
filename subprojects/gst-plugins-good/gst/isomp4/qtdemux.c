@@ -6351,7 +6351,11 @@ gst_qtdemux_align_buffer (GstQTDemux * demux,
 {
   GstMapInfo map;
 
-  gst_buffer_map (buffer, &map, GST_MAP_READ);
+  if (!gst_buffer_map (buffer, &map, GST_MAP_READ)) {
+    GST_ERROR_OBJECT (demux, "Failed to map buffer");
+    gst_buffer_unref (buffer);
+    return NULL;
+  }
 
   if (map.size < sizeof (guintptr)) {
     gst_buffer_unmap (buffer, &map);
@@ -6364,6 +6368,12 @@ gst_qtdemux_align_buffer (GstQTDemux * demux,
 
     new_buffer = gst_buffer_new_allocate (NULL,
         gst_buffer_get_size (buffer), &params);
+    if (new_buffer == NULL) {
+      GST_ERROR_OBJECT (demux, "Failed to allocate aligned buffer");
+      gst_buffer_unmap (buffer, &map);
+      gst_buffer_unref (buffer);
+      return NULL;
+    }
 
     /* Copy data "by hand", so ensure alignment is kept: */
     gst_buffer_fill (new_buffer, 0, map.data, map.size);
@@ -6449,6 +6459,7 @@ error:
   if (new_buffer) {
     gst_buffer_unref (new_buffer);
   }
+  gst_buffer_unref (pre_buffer);
   return NULL;
 }
 
@@ -6924,16 +6935,16 @@ gst_qtdemux_push_buffer (GstQTDemux * qtdemux, QtDemuxStream * stream,
   /* Copy buffer to ensure alignment */
   if (stream->needs_row_alignment) {
     buf = gst_qtdemux_row_align_buffer (qtdemux, stream, buf);
-    if (buf == NULL) {
-      ret = GST_FLOW_ERROR;
-      goto exit;
-    }
   } else if (stream->alignment > 1) {
     buf = gst_qtdemux_align_buffer (qtdemux, buf, stream->alignment);
   }
-
-  if (CUR_STREAM (stream)->needs_reorder)
+  if (buf != NULL && CUR_STREAM (stream)->needs_reorder)
     buf = gst_qtdemux_reorder_audio_channels (qtdemux, stream, buf);
+
+  if (buf == NULL) {
+    ret = GST_FLOW_ERROR;
+    goto exit;
+  }
 
   GST_BUFFER_DTS (buf) = (dts == -1) ? GST_CLOCK_TIME_NONE :
       QTSTREAMTIME_TO_GSTTIME (stream, dts);
@@ -7152,8 +7163,14 @@ gst_qtdemux_decorate_and_push_buffer (GstQTDemux * qtdemux,
 
     if (stream->alignment > 1)
       buffer = gst_qtdemux_align_buffer (qtdemux, buffer, stream->alignment);
-    if (CUR_STREAM (stream)->needs_reorder)
+    if (buffer != NULL && CUR_STREAM (stream)->needs_reorder)
       buffer = gst_qtdemux_reorder_audio_channels (qtdemux, stream, buffer);
+    if (buffer == NULL) {
+      stream->buffers = g_slist_delete_link (stream->buffers, stream->buffers);
+      gst_buffer_unref (buf);
+      ret = GST_FLOW_ERROR;
+      goto exit;
+    }
 
     if (stream->segment.rate < 0.0 && stream->need_reorder) {
       g_queue_push_head (&stream->reorder_queue, buffer);
