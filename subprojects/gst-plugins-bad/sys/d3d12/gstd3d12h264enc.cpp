@@ -433,6 +433,7 @@ struct GstD3D12H264EncPrivate
       DEFAULT_SLICE_MODE;
   guint selected_ref_frames = 0;
   D3D12_VIDEO_ENCODER_CODEC_PICTURE_CONTROL_SUPPORT_H264 pic_ctrl_support = { };
+  bool use_ref_idx_override = false;
 
   /* properties */
   gboolean aud = DEFAULT_AUD;
@@ -1229,10 +1230,9 @@ gst_d3d12_h264_enc_build_pps (GstD3D12H264Enc * self, guint num_ref)
 {
   auto priv = self->priv;
 
-  /* Driver does not seem to use num_ref_idx_active_override_flag.
-   * Needs multiple PPS to signal ref pics */
-  /* B-frames use a single L1 reference. */
-  guint num_pps = MAX (1, num_ref);
+  /* Without slice header overrides we need one PPS per L0 reference count.
+   * B-frames use a single L1 reference. */
+  guint num_pps = priv->use_ref_idx_override ? 1 : MAX (1, num_ref);
   priv->pps.resize (num_pps);
   for (size_t i = 0; i < priv->pps.size (); i++) {
     guint8 pps_buf[1024] = { 0, };
@@ -1990,6 +1990,19 @@ gst_d3d12_h264_enc_new_sequence (GstD3D12Encoder * encoder,
     return FALSE;
   }
 
+  D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_H264 codec_support = { };
+  D3D12_FEATURE_DATA_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT feature = { };
+  feature.Codec = D3D12_VIDEO_ENCODER_CODEC_H264;
+  feature.Profile = feature_pic_ctrl.Profile;
+  feature.CodecSupportLimits.DataSize = sizeof (codec_support);
+  feature.CodecSupportLimits.pH264Support = &codec_support;
+  hr = video_device->CheckFeatureSupport
+      (D3D12_FEATURE_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT,
+      &feature, sizeof (feature));
+  priv->use_ref_idx_override = SUCCEEDED (hr) && feature.IsSupported &&
+      (codec_support.SupportFlags &
+      D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_H264_FLAG_NUM_REF_IDX_ACTIVE_OVERRIDE_FLAG_SLICE_SUPPORT);
+
   if (priv->bframes) {
     const auto & support = priv->pic_ctrl_support;
     if (priv->selected_profile == GST_H264_PROFILE_BASELINE ||
@@ -2131,19 +2144,26 @@ gst_d3d12_h264_enc_start_frame (GstD3D12Encoder * encoder,
     return FALSE;
   }
 
-  priv->pic_control_h264.Flags =
-      D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_H264_FLAG_NONE;
+  auto & ctrl = priv->pic_control_h264;
 
   /* A device may support two pictures in the DPB but only one L0
    * reference for P-frames. Keep the most recent references. */
   if (enc_frame->type == GST_D3D12_ENCODER_FRAME_P) {
-    auto & count = priv->pic_control_h264.List0ReferenceFramesCount;
+    auto & count = ctrl.List0ReferenceFramesCount;
     count = MIN (count, priv->pic_ctrl_support.MaxL0ReferencesForP);
   }
 
-  priv->pic_control_h264.pic_parameter_set_id =
-      priv->pic_control_h264.List0ReferenceFramesCount > 1 ?
-      priv->pic_control_h264.List0ReferenceFramesCount - 1 : 0;
+  ctrl.Flags = D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_H264_FLAG_NONE;
+  ctrl.pic_parameter_set_id = 0;
+  if (ctrl.List0ReferenceFramesCount > 1) {
+    if (priv->use_ref_idx_override) {
+      ctrl.Flags =
+          D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_H264_FLAG_REQUEST_NUM_REF_IDX_ACTIVE_OVERRIDE_FLAG_SLICE;
+    } else {
+      ctrl.pic_parameter_set_id = ctrl.List0ReferenceFramesCount - 1;
+    }
+  }
+
   priv->pic_control_h264.adaptive_ref_pic_marking_mode_flag = 0;
   priv->pic_control_h264.RefPicMarkingOperationsCommandsCount = 0;
   priv->pic_control_h264.pRefPicMarkingOperationsCommands = nullptr;

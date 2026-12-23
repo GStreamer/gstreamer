@@ -422,6 +422,7 @@ struct GstD3D12H265EncPrivate
   guint selected_ref_frames = 0;
   D3D12_VIDEO_ENCODER_CODEC_PICTURE_CONTROL_SUPPORT_HEVC pic_ctrl_support = { };
   D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC config_support;
+  bool use_ref_idx_override = false;
 
   /* properties */
   gboolean aud = DEFAULT_AUD;
@@ -1472,9 +1473,9 @@ gst_d3d12_h265_enc_build_pps (GstD3D12H265Enc * self, guint num_ref)
   auto priv = self->priv;
   const auto & config_hevc = priv->config_hevc;
 
-  /* Driver does not seem to use num_ref_idx_active_override_flag.
-   * Needs multiple PPS to signal ref pics */
-  guint num_pps = MAX (1, num_ref);
+  /* Without slice header overrides we need one PPS per L0 reference count.
+   * B-frames use a single L1 reference. */
+  guint num_pps = priv->use_ref_idx_override ? 1 : MAX (1, num_ref);
   priv->pps.resize (num_pps);
   for (size_t i = 0; i < priv->pps.size (); i++) {
     guint8 pps_buf[1024] = { 0, };
@@ -2260,6 +2261,10 @@ gst_d3d12_h265_enc_new_sequence (GstD3D12Encoder * encoder,
   priv->config_hevc.max_transform_hierarchy_depth_intra =
       priv->config_support.max_transform_hierarchy_depth_intra;
 
+  priv->use_ref_idx_override = (priv->config_support.SupportFlags &
+      D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC_FLAG_NUM_REF_IDX_ACTIVE_OVERRIDE_FLAG_SLICE_SUPPORT)
+      != 0;
+
   if ((priv->config_support.SupportFlags &
           D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_HEVC_FLAG_ASYMETRIC_MOTION_PARTITION_REQUIRED)
       != 0) {
@@ -2426,13 +2431,11 @@ gst_d3d12_h265_enc_start_frame (GstD3D12Encoder * encoder,
     return FALSE;
   }
 
-  priv->pic_control_hevc.Flags =
-      D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_HEVC_FLAG_NONE;
+  auto & ctrl = priv->pic_control_hevc;
 
   /* A device may support two pictures in the DPB but only one L0
    * reference for P-frames. Keep the most recent references. */
   if (enc_frame->type == GST_D3D12_ENCODER_FRAME_P) {
-    auto & ctrl = priv->pic_control_hevc;
     auto & count = ctrl.List0ReferenceFramesCount;
     auto max_refs = priv->pic_ctrl_support.MaxL0ReferencesForP;
     for (UINT i = max_refs; i < count; i++) {
@@ -2443,9 +2446,17 @@ gst_d3d12_h265_enc_start_frame (GstD3D12Encoder * encoder,
     count = MIN (count, max_refs);
   }
 
-  priv->pic_control_hevc.slice_pic_parameter_set_id =
-      priv->pic_control_hevc.List0ReferenceFramesCount > 1 ?
-      priv->pic_control_hevc.List0ReferenceFramesCount - 1 : 0;
+  ctrl.Flags = D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_HEVC_FLAG_NONE;
+  ctrl.slice_pic_parameter_set_id = 0;
+  if (ctrl.List0ReferenceFramesCount > 1) {
+    if (priv->use_ref_idx_override) {
+      ctrl.Flags =
+          D3D12_VIDEO_ENCODER_PICTURE_CONTROL_CODEC_DATA_HEVC_FLAG_REQUEST_NUM_REF_IDX_ACTIVE_OVERRIDE_FLAG_SLICE;
+    } else {
+      ctrl.slice_pic_parameter_set_id = ctrl.List0ReferenceFramesCount - 1;
+    }
+  }
+
   priv->pic_control_hevc.List0RefPicModificationsCount = 0;
   priv->pic_control_hevc.pList0RefPicModifications = nullptr;
   priv->pic_control_hevc.List1RefPicModificationsCount = 0;
