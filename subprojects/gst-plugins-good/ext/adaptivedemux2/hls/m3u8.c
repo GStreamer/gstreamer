@@ -1334,6 +1334,7 @@ gst_hls_media_playlist_seek (GstHLSMediaPlaylist * playlist, gboolean forward,
 
   for (idx = 0; idx < playlist->segments->len; idx++) {
     GstM3U8MediaSegment *cand = g_ptr_array_index (playlist->segments, idx);
+    GstClockTimeDiff segment_end = cand->stream_time + cand->duration;
 
     if (flags & GST_HLS_M3U8_SEEK_FLAG_ALLOW_PARTIAL &&
         GST_CLOCK_TIME_IS_VALID (partial_window_start) &&
@@ -1420,7 +1421,7 @@ gst_hls_media_playlist_seek (GstHLSMediaPlaylist * playlist, gboolean forward,
         goto out;
       }
     } else if ((cand->stream_time <= ts || idx == 0)
-        && ts < (GstClockTimeDiff) (cand->stream_time + cand->duration)) {
+        && (ts < segment_end || (!forward && ts == segment_end))) {
       res = cand;
       goto out;
     }

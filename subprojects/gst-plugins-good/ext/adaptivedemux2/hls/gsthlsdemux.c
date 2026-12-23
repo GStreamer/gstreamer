@@ -299,8 +299,8 @@ gst_hls_demux_wait_for_variant_playlist (GstHLSDemux * hlsdemux)
 {
   GstFlowReturn flow_ret;
 
-  while ((flow_ret = gst_hls_demux_check_variant_playlist_loaded (hlsdemux)
-          == GST_ADAPTIVE_DEMUX_FLOW_BUSY)) {
+  while ((flow_ret = gst_hls_demux_check_variant_playlist_loaded (hlsdemux))
+      == GST_ADAPTIVE_DEMUX_FLOW_BUSY) {
     GstAdaptiveDemux2Stream *stream =
         GST_ADAPTIVE_DEMUX2_STREAM (hlsdemux->main_stream);
 
@@ -403,7 +403,7 @@ gst_hls_demux_seek (GstAdaptiveDemux * demux, GstEvent * seek)
 
     while ((flow_ret =
             gst_hls_demux_stream_seek (stream, rate >= 0, flags, target_pos,
-                &current_pos) == GST_ADAPTIVE_DEMUX_FLOW_BUSY)) {
+                &current_pos)) == GST_ADAPTIVE_DEMUX_FLOW_BUSY) {
       if (!gst_adaptive_demux2_stream_wait_prepared (GST_ADAPTIVE_DEMUX2_STREAM
               (stream))) {
         GST_DEBUG_OBJECT (hlsdemux,
