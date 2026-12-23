@@ -19133,7 +19133,8 @@ qtdemux_parse_redirects (GstQTDemux * qtdemux)
               record_len = QT_UINT16 (ref_data + 4);
               record_version = QT_UINT16 (ref_data + 4 + 2);
               fn_len = QT_UINT8 (ref_data + 50);
-              if (record_len > 50 && record_version == 2 && fn_len > 0) {
+              if (record_len > 50 && record_version == 2 && fn_len > 0
+                  && fn_len <= ref_len - 71) {
                 ref.location = g_strndup ((gchar *) ref_data + 51, fn_len);
               }
             } else {
@@ -19141,7 +19142,7 @@ qtdemux_parse_redirects (GstQTDemux * qtdemux)
                   ref_len);
             }
           } else if (ref_type == FOURCC_url_) {
-            ref.location = g_strndup ((gchar *) ref_data, ref_len - 8);
+            ref.location = g_strndup ((gchar *) ref_data, ref_len - 20);
           } else {
             GST_DEBUG_OBJECT (qtdemux,
                 "unknown rdrf reference type %" GST_FOURCC_FORMAT,
