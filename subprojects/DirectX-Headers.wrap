@@ -1,9 +1,9 @@
 [wrap-file]
-directory = DirectX-Headers-1.619.1
-source_url = https://github.com/microsoft/DirectX-Headers/archive/refs/tags/v1.619.1.tar.gz
-source_fallback_url = https://gstreamer.freedesktop.org/src/mirror/DirectX-Headers/v1.619.1.tar.gz
-source_filename = v1.619.1.tar.gz
-source_hash = 6193774904c940eebb9b0c51b816b93dd776cfeb25a951f0f4a58f22387e5008
+directory = DirectX-Headers-1.619.5
+source_url = https://github.com/microsoft/DirectX-Headers/archive/refs/tags/v1.619.5.tar.gz
+source_fallback_url = https://gstreamer.freedesktop.org/src/mirror/DirectX-Headers/v1.619.5.tar.gz
+source_filename = v1.619.5.tar.gz
+source_hash = 24a0b7d8079a2dbbc90753c0d8bc812040d052acce2302e69a97c5d873b313b8
 
 [provide]
 dependency_names = DirectX-Headers

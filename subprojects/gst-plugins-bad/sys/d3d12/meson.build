@@ -149,7 +149,7 @@ d3d11_lib = cc.find_library('d3d11', required : d3d12_option)
 d2d_lib = cc.find_library('d2d1', required: d3d12_option)
 dwmapi_lib = cc.find_library('dwmapi', required: d3d12_wgc_option)
 dx_headers_dep = dependency('DirectX-Headers',
-    version: '>= 1.611',
+    version: '>= 1.619',
     allow_fallback: true,
     required: d3d12_option)
 

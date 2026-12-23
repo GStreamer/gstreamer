@@ -79,7 +79,7 @@ endif
 d3d12_lib = cc.find_library('d3d12', required : d3d12_option)
 dxgi_lib = cc.find_library('dxgi', required : d3d12_option)
 dx_headers_dep = dependency('DirectX-Headers',
-    version: '>= 1.611',
+    version: '>= 1.619',
     allow_fallback: true,
     required: d3d12_option)
 
