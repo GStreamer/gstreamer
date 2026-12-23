@@ -21079,7 +21079,7 @@ qtdemux_audio_caps (GstQTDemux * qtdemux, QtDemuxStream * stream,
             "format", G_TYPE_STRING, gst_audio_format_to_string (format),
             "layout", G_TYPE_STRING, (flags & FLAG_IS_NON_INTERLEAVED) ?
             "non-interleaved" : "interleaved", NULL);
-        stream->alignment = width / 8;
+        stream->alignment = round_up_pow2 (width / 8);
       }
       break;
     }
