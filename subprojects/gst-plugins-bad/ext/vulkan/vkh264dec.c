@@ -1072,33 +1072,34 @@ _fill_h264_slot (GstH264Picture * picture,
   };
   /* *INDENT-ON* */
 
-  switch (picture->field) {
-    case GST_H264_PICTURE_FIELD_FRAME:
-      stdh264_ref->PicOrderCnt[0] = picture->top_field_order_cnt;
-      stdh264_ref->PicOrderCnt[1] = picture->bottom_field_order_cnt;
-      break;
-    case GST_H264_PICTURE_FIELD_BOTTOM_FIELD:
-      stdh264_ref->flags.bottom_field_flag = 1;
-      if (picture->other_field) {
-        stdh264_ref->PicOrderCnt[0] = picture->other_field->top_field_order_cnt;
-        stdh264_ref->flags.top_field_flag = 1;
-      } else
-        stdh264_ref->PicOrderCnt[0] = 0;
-      stdh264_ref->PicOrderCnt[1] = picture->bottom_field_order_cnt;
-      break;
-    case GST_H264_PICTURE_FIELD_TOP_FIELD:
-      stdh264_ref->PicOrderCnt[0] = picture->top_field_order_cnt;
-      stdh264_ref->flags.top_field_flag = 1;
-      if (picture->other_field) {
+  if (!picture->field_pic_flag) {
+    stdh264_ref->PicOrderCnt[0] = picture->top_field_order_cnt;
+    stdh264_ref->PicOrderCnt[1] = picture->bottom_field_order_cnt;
+  } else {
+    gboolean other_is_ref = picture->other_field &&
+        !picture->other_field->nonexisting &&
+        GST_H264_PICTURE_IS_REF (picture->other_field);
+
+    switch (picture->field) {
+      case GST_H264_PICTURE_FIELD_BOTTOM_FIELD:
         stdh264_ref->flags.bottom_field_flag = 1;
-        stdh264_ref->PicOrderCnt[1] =
-            picture->other_field->bottom_field_order_cnt;
-      } else {
-        stdh264_ref->PicOrderCnt[1] = 0;
-      }
-      break;
-    default:
-      break;
+        stdh264_ref->PicOrderCnt[0] = picture->other_field ?
+            picture->other_field->top_field_order_cnt : 0;
+        stdh264_ref->PicOrderCnt[1] = picture->bottom_field_order_cnt;
+        if (other_is_ref)
+          stdh264_ref->flags.top_field_flag = 1;
+        break;
+      case GST_H264_PICTURE_FIELD_TOP_FIELD:
+        stdh264_ref->PicOrderCnt[0] = picture->top_field_order_cnt;
+        stdh264_ref->flags.top_field_flag = 1;
+        stdh264_ref->PicOrderCnt[1] = picture->other_field ?
+            picture->other_field->bottom_field_order_cnt : 0;
+        if (other_is_ref)
+          stdh264_ref->flags.bottom_field_flag = 1;
+        break;
+      default:
+        break;
+    }
   }
 
   /* *INDENT-OFF* */
