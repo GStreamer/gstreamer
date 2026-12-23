@@ -403,6 +403,7 @@ struct GstD3D12H265EncPrivate
   GArray *cc_sei;
 
   std::mutex prop_lock;
+  GstD3D12EncoderDirtyFlags dirty_flags = GST_D3D12_ENCODER_DIRTY_NONE;
 
   GstD3D12EncoderConfig encoder_config = { };
 
@@ -431,12 +432,10 @@ struct GstD3D12H265EncPrivate
   guint gop_size = DEFAULT_GOP_SIZE;
   guint bframes = 0;
   guint ref_frames = DEFAULT_REF_FRAMES;
-  gboolean gop_updated = FALSE;
 
   /* rate control config */
   D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE rc_mode = DEFAULT_RATE_CONTROL;
   gboolean frame_analysis = DEFAULT_FRAME_ANALYSIS;
-  gboolean rc_flag_updated = FALSE;
   guint bitrate = DEFAULT_BITRATE;
   guint max_bitrate = DEFAULT_MAX_BITRATE;
   guint qvbr_quality = DEFAULT_QVBR_QUALITY;
@@ -446,13 +445,11 @@ struct GstD3D12H265EncPrivate
   guint qp_i = DEFAULT_CQP;
   guint qp_p = DEFAULT_CQP;
   guint qp_b = DEFAULT_CQP;
-  gboolean rc_updated = FALSE;
 
   /* slice mode */
   D3D12_VIDEO_ENCODER_FRAME_SUBREGION_LAYOUT_MODE slice_mode =
       DEFAULT_SLICE_MODE;
   guint slice_partition = DEFAULT_SLICE_PARTITION;
-  gboolean slice_updated = FALSE;
 
   GstD3D12EncoderSeiInsertMode cc_insert = DEFAULT_CC_INSERT;
 };
@@ -724,7 +721,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
       auto gop_size = g_value_get_uint (value);
       if (gop_size != priv->gop_size) {
         priv->gop_size = gop_size;
-        priv->gop_updated = TRUE;
+        priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_GOP;
       }
       break;
     }
@@ -733,7 +730,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
       auto ref_frames = g_value_get_uint (value);
       if (ref_frames != priv->ref_frames) {
         priv->ref_frames = ref_frames;
-        priv->gop_updated = TRUE;
+        priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_GOP;
       }
       break;
     }
@@ -742,7 +739,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
       auto frame_analysis = g_value_get_boolean (value);
       if (frame_analysis != priv->frame_analysis) {
         priv->frame_analysis = frame_analysis;
-        priv->rc_updated = TRUE;
+        priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_RC;
       }
       break;
     }
@@ -752,7 +749,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
           g_value_get_enum (value);
       if (mode != priv->rc_mode) {
         priv->rc_mode = mode;
-        priv->rc_updated = TRUE;
+        priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_RC;
       }
       break;
     }
@@ -765,7 +762,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
       if (bitrate != priv->bitrate) {
         priv->bitrate = bitrate;
         if (priv->selected_rc_mode != D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CQP)
-          priv->rc_updated = TRUE;
+          priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_RC;
       }
       break;
     }
@@ -780,7 +777,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
         switch (priv->selected_rc_mode) {
           case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_VBR:
           case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_QVBR:
-            priv->rc_updated = TRUE;
+            priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_RC;
             break;
           default:
             break;
@@ -795,7 +792,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
         priv->qvbr_quality = qvbr_quality;
         if (priv->selected_rc_mode ==
             D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_QVBR) {
-          priv->rc_updated = TRUE;
+          priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_RC;
         }
       }
       break;
@@ -809,7 +806,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
           case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CBR:
           case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_VBR:
           case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_QVBR:
-            priv->rc_updated = TRUE;
+            priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_RC;
             break;
           default:
             break;
@@ -826,7 +823,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
           case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CBR:
           case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_VBR:
           case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_QVBR:
-            priv->rc_updated = TRUE;
+            priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_RC;
             break;
           default:
             break;
@@ -843,7 +840,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
           case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CBR:
           case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_VBR:
           case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_QVBR:
-            priv->rc_updated = TRUE;
+            priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_RC;
             break;
           default:
             break;
@@ -857,7 +854,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
       if (qp_i != priv->qp_i) {
         priv->qp_i = qp_i;
         if (priv->selected_rc_mode == D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CQP)
-          priv->rc_updated = TRUE;
+          priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_RC;
       }
       break;
     }
@@ -867,7 +864,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
       if (qp_p != priv->qp_p) {
         priv->qp_p = qp_p;
         if (priv->selected_rc_mode == D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CQP)
-          priv->rc_updated = TRUE;
+          priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_RC;
       }
       break;
     }
@@ -877,7 +874,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
       if (qp_b != priv->qp_b) {
         priv->qp_b = qp_b;
         if (priv->selected_rc_mode == D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CQP)
-          priv->rc_updated = TRUE;
+          priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_RC;
       }
       break;
     }
@@ -888,7 +885,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
       if (slice_mode != priv->slice_mode) {
         priv->slice_mode = slice_mode;
         if (priv->selected_slice_mode != slice_mode)
-          priv->slice_updated = TRUE;
+          priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_SLICE;
       }
       break;
     }
@@ -899,7 +896,7 @@ gst_d3d12_h265_enc_set_property (GObject * object, guint prop_id,
         priv->slice_partition = slice_partition;
         if (priv->selected_slice_mode !=
             D3D12_VIDEO_ENCODER_FRAME_SUBREGION_LAYOUT_MODE_FULL_FRAME) {
-          priv->slice_updated = TRUE;
+          priv->dirty_flags |= GST_D3D12_ENCODER_DIRTY_SLICE;
         }
       }
       break;
@@ -1595,7 +1592,7 @@ gst_d3d12_h265_enc_update_gop (GstD3D12H265Enc * self,
 {
   auto priv = self->priv;
 
-  if (seq_flags && !priv->gop_updated)
+  if (seq_flags && !has_flag (priv->dirty_flags, GST_D3D12_ENCODER_DIRTY_GOP))
     return TRUE;
 
   auto ref_frames = gst_d3d12_h265_enc_get_max_ref_frames (self);
@@ -1637,8 +1634,6 @@ gst_d3d12_h265_enc_update_gop (GstD3D12H265Enc * self,
       priv->gop_struct_hevc.PPicturePeriod,
       priv->gop_struct_hevc.log2_max_pic_order_cnt_lsb_minus4);
 
-  priv->gop_updated = FALSE;
-
   return TRUE;
 }
 
@@ -1656,7 +1651,7 @@ gst_d3d12_h265_enc_update_rate_control (GstD3D12H265Enc * self,
     D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CQP,
   };
 
-  if (seq_flags && !priv->rc_updated)
+  if (seq_flags && !has_flag (priv->dirty_flags, GST_D3D12_ENCODER_DIRTY_RC))
     return TRUE;
 
   GstD3D12EncoderConfig prev_config = *config;
@@ -1796,8 +1791,6 @@ gst_d3d12_h265_enc_update_rate_control (GstD3D12H265Enc * self,
     }
   }
 
-  priv->rc_updated = FALSE;
-
   return TRUE;
 }
 
@@ -1810,7 +1803,7 @@ gst_d3d12_h265_enc_update_slice (GstD3D12H265Enc * self,
 {
   auto priv = self->priv;
 
-  if (seq_flags && !priv->slice_updated)
+  if (seq_flags && !has_flag (priv->dirty_flags, GST_D3D12_ENCODER_DIRTY_SLICE))
     return TRUE;
 
   auto encoder = GST_D3D12_ENCODER (self);
@@ -1973,8 +1966,6 @@ gst_d3d12_h265_enc_update_slice (GstD3D12H265Enc * self,
         D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_SUBREGION_LAYOUT_CHANGE;
   }
 
-  priv->slice_updated = FALSE;
-
   return TRUE;
 }
 
@@ -1985,6 +1976,10 @@ gst_d3d12_h265_enc_reconfigure (GstD3D12H265Enc * self,
 {
   auto encoder = GST_D3D12_ENCODER (self);
   auto priv = self->priv;
+
+  if (seq_flags && priv->dirty_flags == GST_D3D12_ENCODER_DIRTY_NONE)
+    return TRUE;
+
   auto prev_config = *config;
   auto prev_level = priv->level_tier;
 
@@ -2158,6 +2153,8 @@ gst_d3d12_h265_enc_reconfigure (GstD3D12H265Enc * self,
     priv->dpb = nullptr;
     priv->dpb = std::move (dpb);
   }
+
+  priv->dirty_flags = GST_D3D12_ENCODER_DIRTY_NONE;
 
   return TRUE;
 }

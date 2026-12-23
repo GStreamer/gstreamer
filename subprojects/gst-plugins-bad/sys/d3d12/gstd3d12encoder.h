@@ -171,6 +171,16 @@ void gst_d3d12_encoder_configure_rate_control (GstD3D12Encoder * encoder,
 
 G_END_DECLS
 
+enum GstD3D12EncoderDirtyFlags
+{
+  GST_D3D12_ENCODER_DIRTY_NONE = 0,
+  GST_D3D12_ENCODER_DIRTY_GOP = (1 << 0),
+  GST_D3D12_ENCODER_DIRTY_RC = (1 << 1),
+  GST_D3D12_ENCODER_DIRTY_SLICE = (1 << 2),
+};
+
+DEFINE_ENUM_FLAG_OPERATORS (GstD3D12EncoderDirtyFlags);
+
 template <typename T>
 static inline bool
 has_flag (T flags, T mask)
