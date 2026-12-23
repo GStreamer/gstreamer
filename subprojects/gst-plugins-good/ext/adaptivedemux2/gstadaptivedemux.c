@@ -1259,8 +1259,11 @@ handle_incoming_manifest (GstAdaptiveDemux * demux)
   TRACKS_UNLOCK (demux);
 
   gst_adaptive_demux_set_streams_can_download_fragments (demux, FALSE);
-  gst_adaptive_demux_prepare_streams (demux,
-      gst_adaptive_demux_is_live (demux));
+  if (!gst_adaptive_demux_prepare_streams (demux,
+          gst_adaptive_demux_is_live (demux))) {
+    ret = FALSE;
+    goto unlock_out;
+  }
   gst_adaptive_demux_set_streams_can_download_fragments (demux, TRUE);
   gst_adaptive_demux_start_tasks (demux);
   gst_adaptive_demux_start_manifest_update_task (demux);
@@ -1878,8 +1881,10 @@ gst_adaptive_demux_prepare_streams (GstAdaptiveDemux * demux,
 
       /* Handle fragment info waiting on BUSY */
       while (flow_ret == GST_ADAPTIVE_DEMUX_FLOW_BUSY) {
-        if (!gst_adaptive_demux2_stream_wait_prepared (stream))
-          break;
+        if (!gst_adaptive_demux2_stream_wait_prepared (stream)) {
+          GST_DEBUG_OBJECT (demux, "Interrupted while preparing streams");
+          return FALSE;
+        }
         flow_ret = gst_adaptive_demux2_stream_update_fragment_info (stream);
       }
 
