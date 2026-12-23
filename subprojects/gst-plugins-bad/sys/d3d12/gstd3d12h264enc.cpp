@@ -1397,7 +1397,6 @@ gst_d3d12_h264_enc_update_rate_control (GstD3D12H264Enc * self,
 
   GstD3D12EncoderConfig prev_config = *config;
 
-  config->rate_control.Flags = D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_NONE;
   UINT64 bitrate = priv->bitrate;
   if (bitrate == 0)
     bitrate = DEFAULT_BITRATE;
@@ -1732,6 +1731,8 @@ gst_d3d12_h264_enc_reconfigure (GstD3D12H264Enc * self,
     return FALSE;
   }
 
+  config->rate_control.Flags = D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_NONE;
+
   D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT support = { };
   D3D12_FEATURE_DATA_VIDEO_ENCODER_RESOLUTION_SUPPORT_LIMITS limits = { };
   D3D12_VIDEO_ENCODER_PROFILE_H264 suggested_profile = priv->profile_h264;
@@ -1767,16 +1768,7 @@ gst_d3d12_h264_enc_reconfigure (GstD3D12H264Enc * self,
   }
 
   /* Update rate control flags based on support flags */
-  if (priv->frame_analysis) {
-    if (has_flag (support.SupportFlags,
-            SUPPORT_FLAG (RATE_CONTROL_FRAME_ANALYSIS_AVAILABLE))) {
-      GST_INFO_OBJECT (self, "Frame analysis is enabled as requested");
-      config->rate_control.Flags |=
-          D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_ENABLE_FRAME_ANALYSIS;
-    } else {
-      GST_INFO_OBJECT (self, "Frame analysis is not supported");
-    }
-  }
+  config->frame_analysis = priv->frame_analysis;
 
   if (priv->qp_init > 0) {
     switch (priv->selected_rc_mode) {
@@ -1819,7 +1811,8 @@ gst_d3d12_h264_enc_reconfigure (GstD3D12H264Enc * self,
   }
 
   if (seq_flags) {
-    if (prev_config.rate_control.Flags != config->rate_control.Flags) {
+    if (prev_config.frame_analysis != config->frame_analysis ||
+        prev_config.rate_control.Flags != config->rate_control.Flags) {
       GST_DEBUG_OBJECT (self, "Rate control flag updated");
       *seq_flags |=
           D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_RATE_CONTROL_CHANGE;

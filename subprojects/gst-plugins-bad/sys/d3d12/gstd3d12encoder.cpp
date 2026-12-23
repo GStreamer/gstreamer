@@ -1290,6 +1290,79 @@ gst_d3d12_encoder_output_loop (GstD3D12Encoder * self)
   return nullptr;
 }
 
+template < typename T > static void
+gst_d3d12_encoder_init_support_query (T & query,
+    const GstD3D12EncoderConfig & config,
+    const D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT * support,
+    D3D12_VIDEO_ENCODER_FRAME_SUBREGION_LAYOUT_MODE layout)
+{
+  query.Codec = support->Codec;
+  query.InputFormat = support->InputFormat;
+  query.CodecConfiguration = support->CodecConfiguration;
+  query.CodecGopSequence = support->CodecGopSequence;
+  query.IntraRefresh = support->IntraRefresh;
+  query.SubregionFrameEncoding = layout;
+  query.SubregionFrameEncodingData = config.layout;
+  query.ResolutionsListCount = 1;
+  query.pResolutionList = &config.resolution;
+  query.MaxReferenceFramesInDPB = support->MaxReferenceFramesInDPB;
+  query.SuggestedProfile = support->SuggestedProfile;
+}
+
+static gboolean
+gst_d3d12_encoder_check_frame_analysis (GstD3D12Encoder * self,
+    const D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT * support,
+    D3D12_VIDEO_ENCODER_FRAME_SUBREGION_LAYOUT_MODE layout)
+{
+  auto priv = self->priv;
+  auto & config = priv->config;
+  D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT2 query = { };
+  D3D12_FEATURE_DATA_VIDEO_ENCODER_RESOLUTION_SUPPORT_LIMITS1 limits = { };
+  gst_d3d12_encoder_init_support_query (query, config, support, layout);
+  query.RateControl = config.effective_rate_control;
+  query.RateControl.Flags |=
+      D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_ENABLE_FRAME_ANALYSIS;
+  query.SuggestedLevel = support->SuggestedLevel;
+  query.pResolutionDependentSupport = &limits;
+  query.FrameAnalysis.Enabled = TRUE;
+  query.FrameAnalysis.Pow2DownscaleFactor = 0;
+
+  auto hr = priv->cmd->video_device->CheckFeatureSupport
+      (D3D12_FEATURE_VIDEO_ENCODER_SUPPORT2, &query, sizeof (query));
+  if (SUCCEEDED (hr)) {
+    if (!has_flag (query.SupportFlags, SUPPORT_FLAG (GENERAL_SUPPORT_OK)) ||
+        !has_flag (query.SupportFlags,
+            SUPPORT_FLAG (RATE_CONTROL_FRAME_ANALYSIS_AVAILABLE)) ||
+        query.ValidationFlags != D3D12_VIDEO_ENCODER_VALIDATION_FLAG_NONE) {
+      return FALSE;
+    }
+
+    auto required = ANALYSIS_FLAG (INTRACODED_FRAME_SUPPORTED);
+    if (priv->gop_size != 1)
+      required |= ANALYSIS_FLAG (UNIDIR_INTER_FRAME_SUPPORTED);
+    if (priv->bframes)
+      required |= ANALYSIS_FLAG (BIDIR_INTER_FRAME_SUPPORTED);
+
+    GST_DEBUG_OBJECT (self, "Frame analysis flags 0x%x, required 0x%x",
+        limits.FrameAnalysis.SupportFlags, required);
+    if (!has_flag (limits.FrameAnalysis.SupportFlags, required))
+      return FALSE;
+
+    if (query.Codec == D3D12_VIDEO_ENCODER_CODEC_H264) {
+      *config.level.pH264LevelSetting = *query.SuggestedLevel.pH264LevelSetting;
+    } else {
+      *config.level.pHEVCLevelSetting = *query.SuggestedLevel.pHEVCLevelSetting;
+    }
+    return TRUE;
+  }
+
+  GST_DEBUG_OBJECT (self, "SUPPORT2 query failed, hr: 0x%x", (guint) hr);
+
+  /* Legacy queries do not report per-picture support. NVIDIA drivers
+   * can report frame analysis support but fail to encode B-frames */
+  return priv->bframes == 0;
+}
+
 static gboolean
 gst_d3d12_encoder_set_quality_vs_speed (GstD3D12Encoder * self,
     const D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT * support,
@@ -1301,19 +1374,9 @@ gst_d3d12_encoder_set_quality_vs_speed (GstD3D12Encoder * self,
   D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT1 query = { };
   D3D12_FEATURE_DATA_VIDEO_ENCODER_RESOLUTION_SUPPORT_LIMITS limits = { };
 
-  query.Codec = support->Codec;
-  query.InputFormat = support->InputFormat;
-  query.CodecConfiguration = support->CodecConfiguration;
-  query.CodecGopSequence = support->CodecGopSequence;
+  gst_d3d12_encoder_init_support_query (query, config, support, layout);
   query.RateControl = config.rate_control;
-  query.IntraRefresh = support->IntraRefresh;
-  query.SubregionFrameEncoding = layout;
-  query.SubregionFrameEncodingData = config.layout;
-  query.ResolutionsListCount = 1;
-  query.pResolutionList = &config.resolution;
-  query.MaxReferenceFramesInDPB = support->MaxReferenceFramesInDPB;
   query.pResolutionDependentSupport = &limits;
-  query.SuggestedProfile = support->SuggestedProfile;
   query.SuggestedLevel = config.level;
 
   /* *INDENT-OFF* */
@@ -1414,7 +1477,23 @@ gst_d3d12_encoder_configure_rate_control (GstD3D12Encoder * self,
     }
   }
 
-  if (seq_flags && (prev_flags != config.effective_rate_control.Flags ||
+  /* A GOP change can enable or disable B-frames, which affects
+   * whether frame analysis can be used */
+  auto & flags = config.effective_rate_control.Flags;
+  if (config.frame_analysis) {
+    if (!has_flag (support->SupportFlags,
+            SUPPORT_FLAG (RATE_CONTROL_FRAME_ANALYSIS_AVAILABLE))) {
+      GST_INFO_OBJECT (self, "Frame analysis is not supported");
+    } else if (gst_d3d12_encoder_check_frame_analysis (self, support, layout)) {
+      flags |= D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_ENABLE_FRAME_ANALYSIS;
+      GST_INFO_OBJECT (self, "Frame analysis is enabled as requested");
+    } else {
+      GST_WARNING_OBJECT (self,
+          "Disabling frame analysis for the current encoder configuration");
+    }
+  }
+
+  if (seq_flags && (prev_flags != flags ||
           prev_quality != priv->selected_quality)) {
     *seq_flags |= D3D12_VIDEO_ENCODER_SEQUENCE_CONTROL_FLAG_RATE_CONTROL_CHANGE;
   }
