@@ -696,29 +696,20 @@ _copy_scaling_list (const GstH265ScalingList * scaling_list,
 {
   int i;
 
-  for (i = 0; i < STD_VIDEO_H265_SCALING_LIST_4X4_NUM_LISTS; i++) {
-    gst_h265_quant_matrix_4x4_get_raster_from_uprightdiagonal
-        (vk_scaling_lists->ScalingList4x4[i],
-        scaling_list->scaling_lists_4x4[i]);
-  }
-
-  for (i = 0; i < STD_VIDEO_H265_SCALING_LIST_8X8_NUM_LISTS; i++) {
-    gst_h265_quant_matrix_8x8_get_raster_from_uprightdiagonal
-        (vk_scaling_lists->ScalingList8x8[i],
-        scaling_list->scaling_lists_8x8[i]);
-  }
-
-  for (i = 0; i < STD_VIDEO_H265_SCALING_LIST_16X16_NUM_LISTS; i++) {
-    gst_h265_quant_matrix_16x16_get_raster_from_uprightdiagonal
-        (vk_scaling_lists->ScalingList16x16[i],
-        scaling_list->scaling_lists_16x16[i]);
-  }
-
-  for (i = 0; i < STD_VIDEO_H265_SCALING_LIST_32X32_NUM_LISTS; i++) {
-    gst_h265_quant_matrix_32x32_get_raster_from_uprightdiagonal
-        (vk_scaling_lists->ScalingList32x32[i],
-        scaling_list->scaling_lists_32x32[i]);
-  }
+  /* Vulkan expects the scaling lists in the same up-right diagonal scan
+   * order as they appear in the bitstream. */
+  memcpy (vk_scaling_lists->ScalingList4x4,
+      scaling_list->scaling_lists_4x4,
+      sizeof (vk_scaling_lists->ScalingList4x4));
+  memcpy (vk_scaling_lists->ScalingList8x8,
+      scaling_list->scaling_lists_8x8,
+      sizeof (vk_scaling_lists->ScalingList8x8));
+  memcpy (vk_scaling_lists->ScalingList16x16,
+      scaling_list->scaling_lists_16x16,
+      sizeof (vk_scaling_lists->ScalingList16x16));
+  memcpy (vk_scaling_lists->ScalingList32x32,
+      scaling_list->scaling_lists_32x32,
+      sizeof (vk_scaling_lists->ScalingList32x32));
 
   for (i = 0; i < STD_VIDEO_H265_SCALING_LIST_16X16_NUM_LISTS; i++) {
     vk_scaling_lists->ScalingListDCCoef16x16[i] =
