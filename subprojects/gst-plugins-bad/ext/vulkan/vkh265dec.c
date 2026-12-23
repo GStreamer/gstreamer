@@ -526,6 +526,16 @@ gst_vulkan_h265_decoder_new_sequence (GstH265Decoder * decoder,
 
   gst_vulkan_video_profile_from_h265_sps (&profile, sps);
 
+  if (profile.profile.lumaBitDepth == VK_VIDEO_COMPONENT_BIT_DEPTH_INVALID_KHR
+      || profile.profile.chromaBitDepth ==
+      VK_VIDEO_COMPONENT_BIT_DEPTH_INVALID_KHR) {
+    GST_WARNING_OBJECT (self,
+        "Unsupported bit depth (luma: %u, chroma: %u)",
+        (guint) sps->bit_depth_luma_minus8 + 8,
+        (guint) sps->bit_depth_chroma_minus8 + 8);
+    return GST_FLOW_NOT_NEGOTIATED;
+  }
+
   if (gst_vulkan_decoder_is_started (self->decoder)) {
     if (!gst_vulkan_video_profile_is_equal (&self->decoder->profile, &profile)) {
       if (gst_vulkan_decoder_out_format (self->decoder, &format_prop))
