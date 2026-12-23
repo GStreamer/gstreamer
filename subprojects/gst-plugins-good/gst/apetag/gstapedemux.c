@@ -58,6 +58,7 @@
 
 #define APE_VERSION_MAJOR(ver)  ((ver)/1000)
 #define APE_TAG_HEADER_FOOTER_SIZE 32
+#define APE_TAG_FLAG_CONTAINS_HEADER (1U << 31)
 
 GST_DEBUG_CATEGORY_STATIC (apedemux_debug);
 #define GST_CAT_DEFAULT (apedemux_debug)
@@ -385,8 +386,11 @@ gst_ape_demux_identify_tag (GstTagDemux * demux, GstBuffer * buffer,
 
   *tag_size = GST_READ_UINT32_LE (map.data + 12);
 
-  /* size is without header, so add the header size to account for it */
-  *tag_size += APE_TAG_HEADER_FOOTER_SIZE;
+  /* The stored size includes the footer but not the header. */
+  if (start_tag ||
+      (GST_READ_UINT32_LE (map.data + 20) & APE_TAG_FLAG_CONTAINS_HEADER)) {
+    *tag_size += APE_TAG_HEADER_FOOTER_SIZE;
+  }
 
   gst_buffer_unmap (buffer, &map);
 
@@ -417,9 +421,16 @@ gst_ape_demux_parse_tag (GstTagDemux * demux, GstBuffer * buffer,
 
   footer = data + size - APE_TAG_HEADER_FOOTER_SIZE;
 
+  /* The footer flags distinguish an APEv1 footer from an APEv2 header. */
+  have_header = (memcmp (data, "APETAGEX", 8) == 0);
+  if (end_tag) {
+    have_header = have_header &&
+        (GST_READ_UINT32_LE (footer + 20) & APE_TAG_FLAG_CONTAINS_HEADER);
+  }
+
   GST_LOG_OBJECT (demux, "Checking for footer at offset 0x%04x",
       (guint) (footer - data));
-  if (footer > data && memcmp (footer, "APETAGEX", 8) == 0) {
+  if ((end_tag || footer > data) && memcmp (footer, "APETAGEX", 8) == 0) {
     GST_DEBUG_OBJECT (demux, "Found footer");
     footer_size = APE_TAG_HEADER_FOOTER_SIZE;
   } else {
@@ -433,9 +444,6 @@ gst_ape_demux_parse_tag (GstTagDemux * demux, GstBuffer * buffer,
     goto done;
   }
 
-  /* don't trust the header/footer flags, better detect them ourselves */
-  have_header = (memcmp (data, "APETAGEX", 8) == 0);
-
   if (start_tag && !have_header) {
     GST_DEBUG_OBJECT (demux, "Tag at beginning of file without header!");
     goto done;
@@ -443,7 +451,6 @@ gst_ape_demux_parse_tag (GstTagDemux * demux, GstBuffer * buffer,
 
   if (end_tag && !have_header) {
     GST_DEBUG_OBJECT (demux, "Tag at end of file has no header (APEv1)");
-    *tag_size -= APE_TAG_HEADER_FOOTER_SIZE;    /* adjust tag size */
   }
 
   if (have_header) {
