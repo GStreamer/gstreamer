@@ -652,12 +652,10 @@ gst_vulkan_av1_decoder_new_sequence (GstAV1Decoder * decoder,
     return GST_FLOW_ERROR;
   }
 
-  self->coded_width = width;
-  self->coded_height = height;
-
-  self->resolution_changed = self->coded_width > 0 && self->coded_height > 0
-      && (width != self->coded_width || height != self->coded_height);
-  self->need_negotiation &= (width != self->width || height != self->height);
+  self->resolution_changed = self->width > 0 && self->height > 0
+      && (width != self->width || height != self->height);
+  if (self->resolution_changed)
+    self->need_negotiation = TRUE;
   self->width = width;
   self->height = height;
 
