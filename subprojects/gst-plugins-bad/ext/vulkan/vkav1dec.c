@@ -335,7 +335,7 @@ gst_vulkan_av1_decoder_decide_allocation (GstVideoDecoder * decoder,
     GstQuery * query)
 {
   GstVulkanAV1Decoder *self = GST_VULKAN_AV1_DECODER (decoder);
-  GstCaps *new_caps, *profile_caps, *caps = NULL, *dpb_caps = NULL;
+  GstCaps *new_caps, *profile_caps, *caps = NULL;
   GstBufferPool *pool = NULL;
   GstStructure *config;
   guint size, min, max;
@@ -407,15 +407,9 @@ gst_vulkan_av1_decoder_decide_allocation (GstVideoDecoder * decoder,
 
   gst_clear_object (&pool);
 
-  dpb_caps = gst_caps_copy (caps);
-  gst_caps_set_simple (dpb_caps, "width", G_TYPE_INT,
-      vk_caps.caps.maxCodedExtent.width, "height", G_TYPE_INT,
-      vk_caps.caps.maxCodedExtent.height, NULL);
-
-  if (!gst_vulkan_decoder_create_dpb_pool (self->decoder, dpb_caps))
+  if (!gst_vulkan_decoder_create_dpb_pool (self->decoder, new_caps))
     goto bail;
 
-  gst_caps_unref (dpb_caps);
   gst_caps_unref (new_caps);
 
   return TRUE;
@@ -423,7 +417,6 @@ gst_vulkan_av1_decoder_decide_allocation (GstVideoDecoder * decoder,
 bail:
   {
     gst_clear_caps (&new_caps);
-    gst_clear_caps (&dpb_caps);
     gst_clear_object (&pool);
     return FALSE;
   }
@@ -500,7 +493,7 @@ gst_vulkan_video_profile_from_av1_sequence_hdr (GstVulkanVideoProfile * profile,
     .codec.av1dec = {
       .sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_AV1_PROFILE_INFO_KHR,
       .stdProfile = _get_av1_profile (seq_hdr),
-      .filmGrainSupport = VK_FALSE,
+      .filmGrainSupport = !!seq_hdr->film_grain_params_present,
     },
   };
   /* *INDENT-ON* */
@@ -701,11 +694,13 @@ gst_vulkan_av1_decoder_new_sequence (GstAV1Decoder * decoder,
 }
 
 static GstVulkanAV1Picture *
-gst_vulkan_av1_picture_new (GstVulkanAV1Decoder * self, GstBuffer * out)
+gst_vulkan_av1_picture_new (GstVulkanAV1Decoder * self, GstBuffer * out,
+    gboolean use_dpb)
 {
   GstVulkanAV1Picture *pic;
 
   pic = g_new0 (GstVulkanAV1Picture, 1);
+  pic->base.dedicated_dpb = use_dpb;
   gst_vulkan_decoder_picture_init (self->decoder, &pic->base, out);
 
   pic->tile_sizes = g_array_new (TRUE, TRUE, sizeof (guint32));
@@ -830,7 +825,8 @@ gst_vulkan_av1_decoder_new_picture (GstAV1Decoder * decoder,
   if (ret != GST_FLOW_OK)
     goto allocation_failed;
 
-  pic = gst_vulkan_av1_picture_new (self, frame->output_buffer);
+  pic = gst_vulkan_av1_picture_new (self, frame->output_buffer,
+      picture->apply_grain);
   gst_av1_picture_set_user_data (picture, pic, gst_vulkan_av1_picture_free);
 
   return GST_FLOW_OK;
@@ -878,7 +874,7 @@ _fill_ref_slot (GstVulkanAV1Decoder * self, GstAV1Picture * picture,
   *res = (VkVideoPictureResourceInfoKHR) {
     .sType = VK_STRUCTURE_TYPE_VIDEO_PICTURE_RESOURCE_INFO_KHR,
     .codedExtent = { fh->frame_width, fh->frame_height },
-    .baseArrayLayer = (self->decoder->layered_dpb && self->decoder->dedicated_dpb) ? pic->slot_idx : 0,
+    .baseArrayLayer = self->decoder->layered_dpb ? pic->slot_idx : 0,
     .imageViewBinding = pic->base.img_view_ref->view,
   };
 
@@ -1052,7 +1048,7 @@ gst_vulkan_av1_decoder_start_picture (GstAV1Decoder * decoder,
     .flags = (StdVideoAV1FilmGrainFlags) {
       .chroma_scaling_from_luma = fg->chroma_scaling_from_luma,
       .overlap_flag = fg->overlap_flag,
-      fg->clip_to_restricted_range = fg->clip_to_restricted_range,
+      .clip_to_restricted_range = fg->clip_to_restricted_range,
     },
     .grain_scaling_minus_8 = fg->grain_scaling_minus_8,
     .ar_coeff_lag = fg->ar_coeff_lag,
@@ -1130,6 +1126,7 @@ gst_vulkan_av1_decoder_start_picture (GstAV1Decoder * decoder,
       .segmentation_temporal_update = seg->segmentation_temporal_update,
       .segmentation_update_data = seg->segmentation_update_data,
       .UsesLr = lr->uses_lr,
+      .apply_grain = fg->apply_grain,
     },
     .frame_type = (StdVideoAV1FrameType)fh->frame_type,
     .current_frame_id = fh->current_frame_id,
@@ -1151,7 +1148,7 @@ gst_vulkan_av1_decoder_start_picture (GstAV1Decoder * decoder,
     .pCDEF = &pic->cdef,
     .pLoopRestoration = &pic->loop_restoration,
     .pGlobalMotion = &pic->global_motion,
-    .pFilmGrain = &pic->film_grain,
+    .pFilmGrain = fg->apply_grain ? &pic->film_grain : NULL,
   };
   /* *INDENT-ON* */
 

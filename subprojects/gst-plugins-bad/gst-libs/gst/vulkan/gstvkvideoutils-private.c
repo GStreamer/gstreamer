@@ -642,7 +642,9 @@ gst_vulkan_video_profile_is_equal (const GstVulkanVideoProfile * a,
     case VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR:
       return (a->codec.vp9dec.stdProfile == b->codec.vp9dec.stdProfile);
     case VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR:
-      return (a->codec.av1dec.stdProfile == b->codec.av1dec.stdProfile);
+      return (a->codec.av1dec.stdProfile == b->codec.av1dec.stdProfile
+          && a->codec.av1dec.filmGrainSupport ==
+          b->codec.av1dec.filmGrainSupport);
     default:
       return FALSE;
   }

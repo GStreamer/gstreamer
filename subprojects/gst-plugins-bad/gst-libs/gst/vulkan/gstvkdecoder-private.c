@@ -372,7 +372,7 @@ gst_vulkan_decoder_start (GstVulkanDecoder * self,
    * be created as a separate VkImage for each DPB picture. If not supported,
    * the DPB must be created as single multi-layered image where each layer
    * represents one of the DPB Video Picture Resources. */
-  self->layered_dpb = ((priv->caps.caps.flags &
+  self->layered_dpb = self->dedicated_dpb && ((priv->caps.caps.flags &
           VK_VIDEO_CAPABILITY_SEPARATE_REFERENCE_IMAGES_BIT_KHR) == 0);
 
   /* find the best output format */
@@ -636,7 +636,9 @@ gst_vulkan_decoder_create_dpb_pool (GstVulkanDecoder * self, GstCaps * caps)
     return FALSE;
   }
 
-  if (!self->dedicated_dpb)
+  if (!self->dedicated_dpb
+      && !(self->codec == VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR
+          && self->profile.codec.av1dec.filmGrainSupport))
     return TRUE;
 
   if (self->layered_dpb) {
@@ -800,7 +802,7 @@ again:
     goto reset_and_error;
   }
 
-  new_layout = ((self->layered_dpb && self->dedicated_dpb) || pic->dpb) ?
+  new_layout = (self->layered_dpb || pic->dpb) ?
       VK_IMAGE_LAYOUT_VIDEO_DECODE_DST_KHR :
       VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR;
   if (!gst_vulkan_operation_add_frame_barrier (priv->exec, pic->out,
@@ -879,7 +881,7 @@ again:
    * per submission orders all prior work, references included, so they need no
    * semaphores or dependencies, and image barriers only for initial layout
    * transitions. */
-  if (self->layered_dpb && self->dedicated_dpb) {
+  if (self->layered_dpb) {
     VkMemoryBarrier2KHR mem_bar = {
       .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2_KHR,
       .srcStageMask = VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR,
@@ -1246,6 +1248,7 @@ gst_vulkan_decoder_picture_init (GstVulkanDecoder * self,
 {
   GstVulkanDecoderPrivate *priv;
   GstFlowReturn ret;
+  gboolean use_dpb;
 
   g_return_val_if_fail (GST_IS_VULKAN_DECODER (self), FALSE);
   g_return_val_if_fail (pic, FALSE);
@@ -1253,9 +1256,11 @@ gst_vulkan_decoder_picture_init (GstVulkanDecoder * self,
 
   priv = gst_vulkan_decoder_get_instance_private (self);
 
-  if (self->layered_dpb && self->dedicated_dpb)
+  use_dpb = self->dedicated_dpb || pic->dedicated_dpb;
+
+  if (self->layered_dpb)
     g_return_val_if_fail (GST_IS_BUFFER (self->layered_buffer), FALSE);
-  else if (self->dedicated_dpb)
+  else if (use_dpb)
     g_return_val_if_fail (GST_IS_BUFFER_POOL (priv->dpb_pool), FALSE);
 
   pic->out = gst_buffer_ref (out);
@@ -1266,11 +1271,11 @@ gst_vulkan_decoder_picture_init (GstVulkanDecoder * self,
   pic->dpb = NULL;
   pic->img_view_ref = NULL;
 
-  if (self->layered_dpb && self->dedicated_dpb) {
+  if (self->layered_dpb) {
     pic->img_view_ref =
         gst_vulkan_decoder_picture_create_view (self, self->layered_buffer,
         FALSE);
-  } else if (self->dedicated_dpb) {
+  } else if (use_dpb) {
     ret = gst_buffer_pool_acquire_buffer (priv->dpb_pool, &pic->dpb, NULL);
     if (ret != GST_FLOW_OK)
       return FALSE;

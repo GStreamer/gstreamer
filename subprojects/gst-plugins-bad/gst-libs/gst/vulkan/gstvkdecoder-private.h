@@ -60,6 +60,7 @@ struct _GstVulkanDecoderPicture
 {
   GstBuffer *out;
   GstBuffer *dpb; /* only used for out-of-place decoding */
+  gboolean dedicated_dpb; /* request out-of-place decoding for this picture */
 
   GstVulkanImageView *img_view_ref; /* Image representation view (reference) */
   GstVulkanImageView *img_view_out; /* Image representation view (output-only) */
