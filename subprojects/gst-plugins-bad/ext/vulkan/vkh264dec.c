@@ -742,6 +742,19 @@ gst_vulkan_h264_decoder_new_field_picture (GstH264Decoder * decoder,
   return GST_FLOW_OK;
 }
 
+/* The scaling lists are numbered 0-5 for the 4x4 lists and 6-11 for the 8x8
+ * ones, though only the first two 8x8 lists are coded unless the chroma
+ * format is 4:4:4. The parser resolves the effective matrix of every list,
+ * including the ones inferred from the fallback rules, so all of them can be
+ * submitted as present. */
+static guint16
+_scaling_list_present_mask (guint chroma_format_idc, gboolean include_8x8)
+{
+  guint n_lists = 6 + ((chroma_format_idc != 3) ? 2 : 6) * include_8x8;
+
+  return (1 << n_lists) - 1;
+}
+
 static void
 _fill_sps (const GstH264SPS * sps, SPS * std_sps)
 {
@@ -751,7 +764,8 @@ _fill_sps (const GstH264SPS * sps, SPS * std_sps)
 
   /* *INDENT-OFF* */
   std_sps->scaling_lists = (StdVideoH264ScalingLists) {
-    .scaling_list_present_mask = sps->scaling_matrix_present_flag,
+    .scaling_list_present_mask = sps->scaling_matrix_present_flag ?
+        _scaling_list_present_mask (sps->chroma_format_idc, TRUE) : 0,
     .use_default_scaling_matrix_mask = 0, /* We already fill in the default matrix */
   };
 
@@ -889,7 +903,9 @@ _fill_pps (const GstH264PPS * pps, PPS * std_pps)
 
   /* *INDENT-OFF* */
   std_pps->scaling_lists = (StdVideoH264ScalingLists) {
-    .scaling_list_present_mask = pps->pic_scaling_matrix_present_flag,
+    .scaling_list_present_mask = pps->pic_scaling_matrix_present_flag ?
+        _scaling_list_present_mask (pps->sequence->chroma_format_idc,
+        pps->transform_8x8_mode_flag) : 0,
     .use_default_scaling_matrix_mask = 0, /* We already fill in the default matrix */
   };
 
