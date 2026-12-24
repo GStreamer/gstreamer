@@ -131,6 +131,7 @@ struct _GstVulkanAV1Picture
   StdVideoDecodeAV1PictureInfo std_av1pic;
 
   gint32 slot_idx;
+  gatomicrefcount ref_count;
 
   // Used to update the mask when this picture is freed.
   guint32 *free_slot_mask;
@@ -709,7 +710,16 @@ gst_vulkan_av1_picture_new (GstVulkanAV1Decoder * self, GstBuffer * out)
   pic->tile_offsets = g_array_new (TRUE, TRUE, sizeof (guint32));
   pic->tile_data_sz = 0;
   pic->slot_idx = -1;
+  g_atomic_ref_count_init (&pic->ref_count);
   pic->free_slot_mask = &self->free_slot_mask;
+
+  return pic;
+}
+
+static GstVulkanAV1Picture *
+gst_vulkan_av1_picture_ref (GstVulkanAV1Picture * pic)
+{
+  g_atomic_ref_count_inc (&pic->ref_count);
 
   return pic;
 }
@@ -718,6 +728,9 @@ static void
 gst_vulkan_av1_picture_free (gpointer data)
 {
   GstVulkanAV1Picture *pic = data;
+
+  if (!g_atomic_ref_count_dec (&pic->ref_count))
+    return;
 
   // Mark our slot as free in the decoder, if we were assigned any.
   if (pic->slot_idx >= 0)
@@ -1330,7 +1343,11 @@ gst_vulkan_av1_decoder_duplicate_picture (GstAV1Decoder * decoder,
 
   new_picture = gst_av1_picture_new ();
   new_picture->frame_hdr = picture->frame_hdr;
-  new_pic = gst_vulkan_av1_picture_new (self, pic->base.out);
+  /* The duplicate is the same decoded picture, so share its DPB slot and
+   * picture resources. Creating a new picture here would give it a fresh
+   * DPB slot (or none at all, as it is not started) and an undecoded image,
+   * while the DPB is refreshed with it when showing an existing key frame. */
+  new_pic = gst_vulkan_av1_picture_ref (pic);
 
   frame->output_buffer = gst_buffer_ref (new_pic->base.out);
 
