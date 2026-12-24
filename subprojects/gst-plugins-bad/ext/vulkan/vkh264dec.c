@@ -98,7 +98,6 @@ struct _GstVulkanH264Decoder
   GstVulkanDecoder *decoder;
 
   gboolean need_negotiation;
-  gboolean need_sps_update;
 
   gint width;
   gint height;
@@ -114,6 +113,12 @@ struct _GstVulkanH264Decoder
 
   SPS std_sps;
   PPS std_pps;
+
+  /* Parameter sets in use by the current session parameters. Their pointers
+   * must not be dereferenced */
+  gboolean params_valid;
+  GstH264SPS sps;
+  GstH264PPS pps;
 };
 
 struct _GstVulkanH264DecoderClass
@@ -603,6 +608,7 @@ gst_vulkan_h264_decoder_new_sequence (GstH264Decoder * decoder,
 
   if (!gst_vulkan_decoder_is_started (self->decoder)) {
     self->need_negotiation = TRUE;
+    self->params_valid = FALSE;
     if (!gst_vulkan_decoder_start (self->decoder, &profile, &error)) {
       GST_ERROR_OBJECT (self, "Couldn't start decoder: %s",
           error ? error->message : "");
@@ -676,8 +682,6 @@ gst_vulkan_h264_decoder_new_sequence (GstH264Decoder * decoder,
       }
     }
   }
-
-  self->need_sps_update = TRUE;
 
   return GST_FLOW_OK;
 }
@@ -935,8 +939,6 @@ static GstFlowReturn
 _update_parameters (GstVulkanH264Decoder * self, const GstH264SPS * sps,
     const GstH264PPS * pps)
 {
-  gboolean update = FALSE;
-
   VkVideoDecodeH264SessionParametersAddInfoKHR params = {
     .sType =
         VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_SESSION_PARAMETERS_ADD_INFO_KHR,
@@ -956,18 +958,23 @@ _update_parameters (GstVulkanH264Decoder * self, const GstH264SPS * sps,
   };
 
   GError *error = NULL;
-  if (sps) {
-    _fill_sps (sps, &self->std_sps);
-    update = TRUE;
-  }
 
-  if (pps) {
-    _fill_pps (pps, &self->std_pps);
-    update = TRUE;
-  }
-
-  if (!update)
+  /* The parameter sets can change without triggering a new sequence */
+  if (self->params_valid
+      && memcmp (&self->sps, sps, sizeof (*sps)) == 0
+      && memcmp (&self->pps, pps, sizeof (*pps)) == 0)
     return GST_FLOW_OK;
+
+  GST_DEBUG_OBJECT (self, "Updating session parameters");
+
+  self->params_valid = FALSE;
+
+  memcpy (&self->sps, sps, sizeof (*sps));
+  memcpy (&self->pps, pps, sizeof (*pps));
+
+  /* use the copy since the Vulkan SPS points to its offset_for_ref_frame */
+  _fill_sps (&self->sps, &self->std_sps);
+  _fill_pps (pps, &self->std_pps);
 
   if (!gst_vulkan_decoder_update_video_session_parameters (self->decoder,
           &(GstVulkanDecoderParameters) {
@@ -980,6 +987,8 @@ _update_parameters (GstVulkanH264Decoder * self, const GstH264SPS * sps,
     }
     return GST_FLOW_ERROR;
   }
+
+  self->params_valid = TRUE;
 
   return GST_FLOW_OK;
 }
@@ -1190,11 +1199,9 @@ gst_vulkan_h264_decoder_start_picture (GstH264Decoder * decoder,
 
   GST_TRACE_OBJECT (self, "Start picture");
 
-  ret = _update_parameters (self, self->need_sps_update ? sps : NULL, pps);
+  ret = _update_parameters (self, sps, pps);
   if (ret != GST_FLOW_OK)
     return ret;
-  if (self->need_sps_update)
-    self->need_sps_update = FALSE;
 
   pic = gst_h264_picture_get_user_data (picture);
   g_assert (pic);
