@@ -486,23 +486,38 @@ _get_component_bit_depth (guint8 bit_depth)
 }
 
 static StdVideoH264ProfileIdc
-_get_h264_profile (GstH264Profile profile_idc)
+_get_h264_profile (GstVulkanH264Decoder * self, const GstH264SPS * sps)
 {
-  switch (profile_idc) {
+  switch (sps->profile_idc) {
     case GST_H264_PROFILE_BASELINE:
-      return STD_VIDEO_H264_PROFILE_IDC_BASELINE;
+    {
+      GstH264DecoderCompliance compliance;
+
+      g_object_get (self, "compliance", &compliance, NULL);
+
+      /* A.2 compliant or not strict */
+      if (sps->constraint_set0_flag || sps->constraint_set1_flag
+          || sps->constraint_set2_flag
+          || compliance != GST_H264_DECODER_COMPLIANCE_STRICT)
+        return STD_VIDEO_H264_PROFILE_IDC_BASELINE;
+      break;
+    }
     case GST_H264_PROFILE_MAIN:
-      /* Similar to baseline and constrained-baseline, extended is the same as
-       * main if we ignore ASO/FMO features. */
-    case GST_H264_PROFILE_EXTENDED:
       return STD_VIDEO_H264_PROFILE_IDC_MAIN;
+    case GST_H264_PROFILE_EXTENDED:
+      /* A.2.2 (main profile) */
+      if (sps->constraint_set1_flag)
+        return STD_VIDEO_H264_PROFILE_IDC_MAIN;
+      break;
     case GST_H264_PROFILE_HIGH:
       return STD_VIDEO_H264_PROFILE_IDC_HIGH;
     case GST_H264_PROFILE_HIGH_444:
       return STD_VIDEO_H264_PROFILE_IDC_HIGH_444_PREDICTIVE;
     default:
-      return STD_VIDEO_H264_PROFILE_IDC_INVALID;
+      break;
   }
+
+  return STD_VIDEO_H264_PROFILE_IDC_INVALID;
 }
 
 static StdVideoH264LevelIdc
@@ -554,7 +569,7 @@ _get_h264_level_idc (int level_idc)
 
 static void
 gst_vulkan_video_profile_from_h264_sps (GstVulkanVideoProfile * profile,
-    const GstH264SPS * sps)
+    const GstH264SPS * sps, StdVideoH264ProfileIdc profile_idc)
 {
   /* *INDENT-OFF* */
   *profile = (GstVulkanVideoProfile) {
@@ -573,7 +588,7 @@ gst_vulkan_video_profile_from_h264_sps (GstVulkanVideoProfile * profile,
     },
     .codec.h264dec = {
       .sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_PROFILE_INFO_KHR,
-      .stdProfileIdc = _get_h264_profile (sps->profile_idc),
+      .stdProfileIdc = profile_idc,
       .pictureLayout = sps->frame_mbs_only_flag ?
           VK_VIDEO_DECODE_H264_PICTURE_LAYOUT_PROGRESSIVE_KHR :
           VK_VIDEO_DECODE_H264_PICTURE_LAYOUT_INTERLACED_INTERLEAVED_LINES_BIT_KHR,
@@ -593,8 +608,16 @@ gst_vulkan_h264_decoder_new_sequence (GstH264Decoder * decoder,
   gint width, height;
   VkFormat old_format = VK_FORMAT_UNDEFINED;
   VkVideoFormatPropertiesKHR format_prop;
+  StdVideoH264ProfileIdc profile_idc;
 
-  gst_vulkan_video_profile_from_h264_sps (&profile, sps);
+  profile_idc = _get_h264_profile (self, sps);
+
+  if (profile_idc == STD_VIDEO_H264_PROFILE_IDC_INVALID) {
+    GST_WARNING_OBJECT (self, "Unsupported profile: %d", sps->profile_idc);
+    return GST_FLOW_NOT_NEGOTIATED;
+  }
+
+  gst_vulkan_video_profile_from_h264_sps (&profile, sps, profile_idc);
 
   if (gst_vulkan_decoder_is_started (self->decoder)) {
     if (!gst_vulkan_video_profile_is_equal (&self->decoder->profile, &profile)) {
