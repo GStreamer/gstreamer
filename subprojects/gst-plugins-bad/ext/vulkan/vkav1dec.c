@@ -68,7 +68,9 @@ struct _GstVulkanAV1Decoder
   gboolean need_negotiation;
   gboolean resolution_changed;
 
+  /* Maximum frame size, as signaled by the sequence header. */
   gint width, height;
+  /* Aligned size of the current frame, used for the output buffers. */
   gint coded_width, coded_height;
   gint dpb_size;
 
@@ -742,36 +744,62 @@ gst_vulkan_av1_picture_free (gpointer data)
   g_free (pic);
 }
 
+static void
+_get_coded_size (GstVulkanAV1Decoder * self,
+    const GstAV1FrameHeaderOBU * frame_hdr, gint * width, gint * height)
+{
+  GstVulkanVideoCapabilities vk_caps;
+  VkVideoChromaSubsamplingFlagBitsKHR subsampling;
+  guint granularity_w = 1, granularity_h = 1;
+
+  if (gst_vulkan_decoder_caps (self->decoder, &vk_caps)) {
+    granularity_w = MAX (vk_caps.caps.pictureAccessGranularity.width, 1);
+    granularity_h = MAX (vk_caps.caps.pictureAccessGranularity.height, 1);
+  }
+
+  /* Subsampled chroma planes have to be an integral number of pixels wide and
+   * tall, which subsampled Vulkan formats enforce on the image extent. */
+  subsampling = self->decoder->profile.profile.chromaSubsampling;
+  if (subsampling & (VK_VIDEO_CHROMA_SUBSAMPLING_420_BIT_KHR |
+          VK_VIDEO_CHROMA_SUBSAMPLING_422_BIT_KHR))
+    granularity_w = MAX (granularity_w, 2);
+  if (subsampling & VK_VIDEO_CHROMA_SUBSAMPLING_420_BIT_KHR)
+    granularity_h = MAX (granularity_h, 2);
+
+  *width = GST_ROUND_UP_N (frame_hdr->frame_width, granularity_w);
+  *height = GST_ROUND_UP_N (frame_hdr->frame_height, granularity_h);
+}
+
 static GstFlowReturn
 _check_resolution_change (GstVulkanAV1Decoder * self, GstAV1Picture * picture)
 {
   const GstAV1FrameHeaderOBU *frame_hdr = &picture->frame_hdr;
+  gint coded_width, coded_height;
 
   if (!self->output_state) {
     GST_DEBUG_OBJECT (self, "output_state not yet initialized");
     /* The output buffer pool is configured with the coded size, which must be
      * known before the first frame is allocated. */
-    self->coded_width = frame_hdr->frame_width;
-    self->coded_height = frame_hdr->frame_height;
+    _get_coded_size (self, frame_hdr, &self->coded_width, &self->coded_height);
     return GST_FLOW_OK;
   }
 
-  if (self->resolution_changed
-      || self->coded_width != frame_hdr->frame_width
-      || self->coded_height != frame_hdr->frame_height) {
-    GstVideoInfo *info = &self->output_state->info;
-    GST_VIDEO_INFO_WIDTH (info) = self->coded_width = frame_hdr->frame_width;
-    GST_VIDEO_INFO_HEIGHT (info) = self->coded_height = frame_hdr->frame_height;
+  _get_coded_size (self, frame_hdr, &coded_width, &coded_height);
 
-    self->need_negotiation = TRUE;
+  if (!self->resolution_changed && coded_width == self->coded_width
+      && coded_height == self->coded_height)
+    return GST_FLOW_OK;
 
-    if (!gst_video_decoder_negotiate (GST_VIDEO_DECODER (self))) {
-      GST_ERROR_OBJECT (self, "Resolution changed, but failed to"
-          " negotiate with downstream");
-      return GST_FLOW_NOT_NEGOTIATED;
-    }
-    self->resolution_changed = TRUE;
+  self->coded_width = coded_width;
+  self->coded_height = coded_height;
+  self->need_negotiation = TRUE;
+
+  if (!gst_video_decoder_negotiate (GST_VIDEO_DECODER (self))) {
+    GST_ERROR_OBJECT (self, "Resolution changed, but failed to"
+        " negotiate with downstream");
+    return GST_FLOW_NOT_NEGOTIATED;
   }
+  self->resolution_changed = TRUE;
 
   return GST_FLOW_OK;
 }
@@ -849,7 +877,7 @@ _fill_ref_slot (GstVulkanAV1Decoder * self, GstAV1Picture * picture,
 
   *res = (VkVideoPictureResourceInfoKHR) {
     .sType = VK_STRUCTURE_TYPE_VIDEO_PICTURE_RESOURCE_INFO_KHR,
-    .codedExtent = { self->coded_width, self->coded_height },
+    .codedExtent = { fh->frame_width, fh->frame_height },
     .baseArrayLayer = (self->decoder->layered_dpb && self->decoder->dedicated_dpb) ? pic->slot_idx : 0,
     .imageViewBinding = pic->base.img_view_ref->view,
   };
@@ -1209,7 +1237,7 @@ gst_vulkan_av1_decoder_start_picture (GstAV1Decoder * decoder,
     .dstPictureResource = {
       .sType = VK_STRUCTURE_TYPE_VIDEO_PICTURE_RESOURCE_INFO_KHR,
       // .codedOffset = {0, 0} /* is there any cropping rectangle in AV1? */
-      .codedExtent = { self->coded_width, self->coded_height },
+      .codedExtent = { fh->frame_width, fh->frame_height },
       .baseArrayLayer = 0,
       .imageViewBinding = pic->base.img_view_out->view,
     },
