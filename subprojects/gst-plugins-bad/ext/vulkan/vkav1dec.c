@@ -738,6 +738,10 @@ _check_resolution_change (GstVulkanAV1Decoder * self, GstAV1Picture * picture)
 
   if (!self->output_state) {
     GST_DEBUG_OBJECT (self, "output_state not yet initialized");
+    /* The output buffer pool is configured with the coded size, which must be
+     * known before the first frame is allocated. */
+    self->coded_width = frame_hdr->frame_width;
+    self->coded_height = frame_hdr->frame_height;
     return GST_FLOW_OK;
   }
 
