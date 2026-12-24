@@ -20,6 +20,7 @@
 #include "config.h"
 #endif
 
+#include <string.h>
 #include <gio/gio.h>
 #include <gst/check/check.h>
 #include <gst/rtp/rtp.h>
@@ -36,13 +37,15 @@ static GstBuffer *
 make_rtp (guint16 seqnum)
 {
   GstRTPBuffer rtp = GST_RTP_BUFFER_INIT;
-  GstBuffer *buf = gst_rtp_buffer_new_allocate (188, 0, 0);
+  const guint payload_size = 188;
+  GstBuffer *buf = gst_rtp_buffer_new_allocate (payload_size, 0, 0);
 
   gst_rtp_buffer_map (buf, GST_MAP_WRITE, &rtp);
   gst_rtp_buffer_set_payload_type (&rtp, 33);
   gst_rtp_buffer_set_ssrc (&rtp, MEDIA_SSRC);
   gst_rtp_buffer_set_seq (&rtp, seqnum);
   gst_rtp_buffer_set_timestamp (&rtp, seqnum * 90);
+  memset (gst_rtp_buffer_get_payload (&rtp), 0, payload_size);
   gst_rtp_buffer_unmap (&rtp);
   return buf;
 }
