@@ -1155,7 +1155,7 @@ gst_vulkan_av1_decoder_start_picture (GstAV1Decoder * decoder,
   };
   /* *INDENT-ON* */
 
-  for (i = 0; i < VK_MAX_VIDEO_AV1_REFERENCES_PER_FRAME_KHR; i++)
+  for (i = 0; i < STD_VIDEO_AV1_NUM_REF_FRAMES; i++)
     pic->std_av1pic.OrderHints[i] = fh->order_hints[i];
 
   /* *INDENT-OFF* */
