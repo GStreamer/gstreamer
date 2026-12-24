@@ -79,6 +79,9 @@ struct _GstVulkanVp9Decoder
   gboolean need_negotiation;
   gboolean resolution_changed;
 
+  /* Frame size, as signaled by the bitstream. */
+  gint width, height;
+  /* Aligned frame size, used for the Vulkan picture resources. */
   gint coded_width, coded_height;
   gint dpb_size;
 
@@ -296,8 +299,8 @@ gst_vulkan_vp9_decoder_negotiate (GstVideoDecoder * decoder)
 
   format = gst_vulkan_format_to_video_format (format_prop.format);
   self->output_state = gst_video_decoder_set_interlaced_output_state (decoder,
-      format, GST_VIDEO_INTERLACE_MODE_PROGRESSIVE, self->coded_width,
-      self->coded_height, self->input_state);
+      format, GST_VIDEO_INTERLACE_MODE_PROGRESSIVE, self->width, self->height,
+      self->input_state);
 
   self->output_state->caps = gst_video_info_to_caps (&self->output_state->info);
   gst_caps_set_features_simple (self->output_state->caps,
@@ -498,6 +501,27 @@ gst_vulkan_video_profile_from_vp9_frame_hdr (GstVulkanVideoProfile * profile,
   /* *INDENT-ON* */
 }
 
+static void
+_update_coded_size (GstVulkanVp9Decoder * self,
+    const GstVp9FrameHeader * frame_hdr,
+    const GstVulkanVideoCapabilities * vk_caps)
+{
+  guint granularity_w, granularity_h;
+
+  granularity_w = MAX (vk_caps->caps.pictureAccessGranularity.width, 1);
+  granularity_h = MAX (vk_caps->caps.pictureAccessGranularity.height, 1);
+
+  /* Subsampled chroma planes have to be an integral number of pixels wide and
+   * tall, which subsampled Vulkan formats enforce on the image extent. */
+  if (frame_hdr->subsampling_x)
+    granularity_w = MAX (granularity_w, 2);
+  if (frame_hdr->subsampling_y)
+    granularity_h = MAX (granularity_h, 2);
+
+  self->coded_width = GST_ROUND_UP_N (frame_hdr->width, granularity_w);
+  self->coded_height = GST_ROUND_UP_N (frame_hdr->height, granularity_h);
+}
+
 static GstFlowReturn
 gst_vulkan_vp9_decoder_new_sequence (GstVp9Decoder * decoder,
     const GstVp9FrameHeader * frame_hdr, gint max_dpb_size)
@@ -538,26 +562,29 @@ gst_vulkan_vp9_decoder_new_sequence (GstVp9Decoder * decoder,
 
   gst_vulkan_decoder_caps (self->decoder, &vk_caps);
 
+  _update_coded_size (self, frame_hdr, &vk_caps);
+
   if (frame_hdr->width < vk_caps.caps.minCodedExtent.width
       || frame_hdr->height < vk_caps.caps.minCodedExtent.height
-      || frame_hdr->width > vk_caps.caps.maxCodedExtent.width
-      || frame_hdr->height > vk_caps.caps.maxCodedExtent.height) {
+      || self->coded_width > vk_caps.caps.maxCodedExtent.width
+      || self->coded_height > vk_caps.caps.maxCodedExtent.height) {
 
     GST_ERROR_OBJECT (self,
         "The following sequence can not be decoded because the frame dimension does not fit the decoder bounds: %dx%d"
-        ", minCodedExtent=%dx%d, maxCodedExtent=%dx%d",
-        frame_hdr->width, frame_hdr->height, vk_caps.caps.minCodedExtent.width,
+        " (aligned %dx%d), minCodedExtent=%dx%d, maxCodedExtent=%dx%d",
+        frame_hdr->width, frame_hdr->height, self->coded_width,
+        self->coded_height, vk_caps.caps.minCodedExtent.width,
         vk_caps.caps.minCodedExtent.height, vk_caps.caps.maxCodedExtent.width,
         vk_caps.caps.maxCodedExtent.height);
     return GST_FLOW_ERROR;
   }
-  self->resolution_changed = self->coded_width > 0 && self->coded_height > 0
-      && (width != self->coded_width || height != self->coded_height);
-  self->need_negotiation &= (width != self->coded_width
-      || height != self->coded_height);
 
-  self->coded_width = frame_hdr->width;
-  self->coded_height = frame_hdr->height;
+  self->resolution_changed = self->width > 0 && self->height > 0
+      && (width != self->width || height != self->height);
+  self->need_negotiation |= (width != self->width || height != self->height);
+
+  self->width = width;
+  self->height = height;
 
   self->vk.color_config = (StdVideoVP9ColorConfig) {
     /* *INDENT-OFF* */
@@ -640,27 +667,34 @@ static GstFlowReturn
 _check_resolution_change (GstVulkanVp9Decoder * self, GstVp9Picture * picture)
 {
   const GstVp9FrameHeader *frame_hdr = &picture->frame_hdr;
+  GstVulkanVideoCapabilities vk_caps;
+
   if (!self->output_state) {
     GST_DEBUG_OBJECT (self, "output_state not yet initialized");
     return GST_FLOW_OK;
   }
 
-  if (self->resolution_changed
-      || self->coded_width != frame_hdr->width
-      || self->coded_height != frame_hdr->height) {
-    GstVideoInfo *info = &self->output_state->info;
-    GST_VIDEO_INFO_WIDTH (info) = self->coded_width = frame_hdr->width;
-    GST_VIDEO_INFO_HEIGHT (info) = self->coded_height = frame_hdr->height;
+  /* new_sequence() already updated the sizes and requested the negotiation for
+   * keyframe resolution changes. */
+  if (frame_hdr->width == self->width && frame_hdr->height == self->height)
+    return GST_FLOW_OK;
 
-    self->need_negotiation = TRUE;
+  if (gst_vulkan_decoder_caps (self->decoder, &vk_caps))
+    _update_coded_size (self, frame_hdr, &vk_caps);
 
-    if (!gst_video_decoder_negotiate (GST_VIDEO_DECODER (self))) {
-      GST_ERROR_OBJECT (self, "Resolution changed, but failed to"
-          " negotiate with downstream");
-      return GST_FLOW_NOT_NEGOTIATED;
-    }
-    self->resolution_changed = TRUE;
+  self->width = frame_hdr->width;
+  self->height = frame_hdr->height;
+  self->need_negotiation = TRUE;
+
+  if (!gst_video_decoder_negotiate (GST_VIDEO_DECODER (self))) {
+    GST_ERROR_OBJECT (self, "Resolution changed, but failed to"
+        " negotiate with downstream");
+    return GST_FLOW_NOT_NEGOTIATED;
   }
+
+  /* The previous frame motion vectors can not be reused across a resolution
+   * change. */
+  self->resolution_changed = TRUE;
 
   return GST_FLOW_OK;
 }
