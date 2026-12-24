@@ -31,6 +31,9 @@
 #include <gst/vulkan/vulkan.h>
 
 #if GST_VULKAN_HAVE_WINDOW_XCB
+#ifdef HAVE_VALGRIND
+#include <valgrind/valgrind.h>
+#endif
 #include <xcb/xcb.h>
 
 #include <gst/vulkan/xcb/gstvkdisplay_xcb.h>
@@ -566,6 +569,12 @@ vkwindow_suite (void)
   if (have_instance) {
     tcase_add_test (tc_basic, test_window_new);
 #if GST_VULKAN_HAVE_WINDOW_XCB
+#ifdef HAVE_VALGRIND
+    /* FIXME: Re-enable once the XKB leaks and uninitialised event bytes
+     * reported by Valgrind are fixed. */
+    if (RUNNING_ON_VALGRIND)
+      return s;
+#endif
     tcase_add_test (tc_xcb, test_xcb_window_initial_size);
     tcase_add_test (tc_xcb, test_xcb_window_resize_redraw);
     tcase_add_test (tc_xcb, test_xcb_window_resize_dedup);
