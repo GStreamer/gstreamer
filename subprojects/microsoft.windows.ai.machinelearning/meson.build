@@ -1,5 +1,5 @@
 project('microsoft.windows.ai.machinelearning', 'c', 'cpp',
-  version : '2.2.12')
+  version : '2.6.93')
 
 py3 = import('python3').find_python()
 
@@ -14,7 +14,7 @@ if arch not in ['x86_64', 'aarch64']
   error(f'Unexpected architecture @arch@')
 endif
 
-zip_hash = '9cb60543337e6e4eac2a95c2fcb9650a880697ae7190d15499d801c907849da3'
+zip_hash = '219bd7862a617f63f95e598c1c7e3b7c21c1e0fa28bf54ff9e6484d72ff6eba6'
 version = meson.project_version()
 ret = run_command(py3, files('download-binary.py'), version, zip_hash,
     check: true)
