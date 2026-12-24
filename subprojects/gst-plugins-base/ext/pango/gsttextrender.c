@@ -415,15 +415,22 @@ gst_text_renderer_image_to_ayuv (GstTextRender * render, guchar * pixbuf,
   guchar *p, *bitp;
   guchar a, r, g, b;
   int width, height;
+  int x0, y0, x1, y1;
 
   width = render->image_width;
   height = render->image_height;
 
-  for (y = 0; y < height && ypos + y < render->height; y++) {
+  /* clip the text image to the output frame */
+  x0 = MAX (0, -xpos);
+  y0 = MAX (0, -ypos);
+  x1 = MIN (width, render->width - xpos);
+  y1 = MIN (height, render->height - ypos);
+
+  for (y = y0; y < y1; y++) {
     int n;
-    p = pixbuf + (ypos + y) * stride + xpos * 4;
-    bitp = render->text_image + y * width * 4;
-    for (n = 0; n < width && n < render->width; n++) {
+    p = pixbuf + (ypos + y) * stride + (xpos + x0) * 4;
+    bitp = render->text_image + (y * width + x0) * 4;
+    for (n = x0; n < x1; n++) {
       b = bitp[CAIRO_ARGB_B];
       g = bitp[CAIRO_ARGB_G];
       r = bitp[CAIRO_ARGB_R];
@@ -451,14 +458,21 @@ gst_text_renderer_image_to_argb (GstTextRender * render, guchar * pixbuf,
   int i, j;
   guchar *p, *bitp;
   int width, height;
+  int x0, y0, x1, y1;
 
   width = render->image_width;
   height = render->image_height;
 
-  for (i = 0; i < height && ypos + i < render->height; i++) {
-    p = pixbuf + (ypos + i) * stride + xpos * 4;
-    bitp = render->text_image + i * width * 4;
-    for (j = 0; j < width && j < render->width; j++) {
+  /* clip the text image to the output frame */
+  x0 = MAX (0, -xpos);
+  y0 = MAX (0, -ypos);
+  x1 = MIN (width, render->width - xpos);
+  y1 = MIN (height, render->height - ypos);
+
+  for (i = y0; i < y1; i++) {
+    p = pixbuf + (ypos + i) * stride + (xpos + x0) * 4;
+    bitp = render->text_image + (i * width + x0) * 4;
+    for (j = x0; j < x1; j++) {
       p[0] = bitp[CAIRO_ARGB_A];
       p[1] = bitp[CAIRO_ARGB_R];
       p[2] = bitp[CAIRO_ARGB_G];
