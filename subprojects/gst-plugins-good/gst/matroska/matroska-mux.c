@@ -3870,7 +3870,7 @@ gst_matroska_mux_finish (GstMatroskaMux * mux)
     guint64 master, pointentry_master, trackpos_master;
 
     mux->cues_pos = ebml->pos;
-    gst_ebml_write_set_cache (ebml, 12 + 41 * mux->num_indexes);
+    gst_ebml_write_set_cache (ebml, 12 + 47 * mux->num_indexes);
     master = gst_ebml_write_master_start (ebml, GST_MATROSKA_ID_CUES);
 
     for (n = 0; n < mux->num_indexes; n++) {
@@ -3885,6 +3885,9 @@ gst_matroska_mux_finish (GstMatroskaMux * mux)
       gst_ebml_write_uint (ebml, GST_MATROSKA_ID_CUETRACK, idx->track);
       gst_ebml_write_uint (ebml, GST_MATROSKA_ID_CUECLUSTERPOSITION,
           idx->pos - mux->segment_master);
+      if (idx->relative)
+        gst_ebml_write_uint (ebml, GST_MATROSKA_ID_CUERELATIVEPOSITION,
+            idx->offset);
       gst_ebml_write_master_finish (ebml, trackpos_master);
       gst_ebml_write_master_finish (ebml, pointentry_master);
     }
@@ -4378,6 +4381,7 @@ gst_matroska_mux_write_data (GstMatroskaMux * mux, GstMatroskaMuxPad * mux_pad,
         (GST_CLOCK_DIFF (mux->index[last_idx].time, buffer_timestamp)
             >= mux->min_index_interval)) {
       GstMatroskaIndex *idx;
+      guint64 block_pos;
 
       if (mux->num_indexes % 32 == 0) {
         mux->index = g_renew (GstMatroskaIndex, mux->index,
@@ -4388,6 +4392,10 @@ gst_matroska_mux_write_data (GstMatroskaMux * mux, GstMatroskaMuxPad * mux_pad,
       idx->pos = mux->cluster_pos;
       idx->time = buffer_timestamp;
       idx->track = mux_pad->track->num;
+
+      block_pos = ebml->pos - (mux->cluster + 8);
+      idx->relative = block_pos <= G_MAXUINT32;
+      idx->offset = idx->relative ? block_pos : 0;
     }
   }
 
