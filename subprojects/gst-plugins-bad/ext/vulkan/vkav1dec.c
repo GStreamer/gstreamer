@@ -591,6 +591,62 @@ _update_parameters (GstVulkanAV1Decoder * self,
   return GST_FLOW_OK;
 }
 
+static gboolean
+_profile_unsupported (const GError * error)
+{
+  if (!error || error->domain != GST_VULKAN_ERROR)
+    return FALSE;
+
+  return error->code == VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR ||
+      error->code == VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR;
+}
+
+/* TODO: Add an opt-in fallback for devices without filmGrainSupport:
+ *
+ * Add an element property or caps feature. When enabled, build the profile
+ * with filmGrainSupport = VK_FALSE, keep the fallback session instead of
+ * erroring, and remember the decision per profile base so new_sequence()
+ * does not stop/restart because profile equality includes
+ * filmGrainSupport. For that session, force apply_grain = FALSE and
+ * pFilmGrain = NULL in start_picture(), skip per-picture dedicated DPB
+ * allocation in new_picture()/gst_vulkan_decoder_create_dpb_pool(), and
+ * attach GstAV1FrameHeaderOBU.film_grain_params to output buffers as a
+ * GstMeta or side data for a downstream software film grain element.
+ */
+static gboolean
+_start_decoder (GstVulkanAV1Decoder * self, GstVulkanVideoProfile * profile,
+    const GstAV1SequenceHeaderOBU * seq_hdr, GError ** error)
+{
+  g_return_val_if_fail (error != NULL, FALSE);
+
+  if (gst_vulkan_decoder_start (self->decoder, profile, error))
+    return TRUE;
+
+  if (!profile->codec.av1dec.filmGrainSupport || !_profile_unsupported (*error))
+    return FALSE;
+
+  GST_INFO_OBJECT (self,
+      "Profile not supported with film grain, retrying without filmGrainSupport");
+
+  g_clear_error (error);
+  profile->codec.av1dec.filmGrainSupport = VK_FALSE;
+
+  if (!gst_vulkan_decoder_start (self->decoder, profile, error)) {
+    profile->codec.av1dec.filmGrainSupport = VK_TRUE;
+    return FALSE;
+  }
+
+  if (seq_hdr->film_grain_params_present) {
+    gst_vulkan_decoder_stop (self->decoder);
+    g_set_error_literal (error, GST_VULKAN_ERROR,
+        VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR,
+        "The device does not support AV1 film grain");
+    return FALSE;
+  }
+
+  return TRUE;
+}
+
 static GstFlowReturn
 gst_vulkan_av1_decoder_new_sequence (GstAV1Decoder * decoder,
     const GstAV1SequenceHeaderOBU * seq_hdr, gint max_dpb_size)
@@ -619,7 +675,7 @@ gst_vulkan_av1_decoder_new_sequence (GstAV1Decoder * decoder,
 
   if (!gst_vulkan_decoder_is_started (self->decoder)) {
     self->need_negotiation = TRUE;
-    if (!gst_vulkan_decoder_start (self->decoder, &profile, &error)) {
+    if (!_start_decoder (self, &profile, seq_hdr, &error)) {
       GST_ERROR_OBJECT (self, "Couldn't start decoder: %s",
           error ? error->message : "");
       g_clear_error (&error);
