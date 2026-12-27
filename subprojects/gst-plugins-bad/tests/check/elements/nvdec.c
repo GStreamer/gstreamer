@@ -19,6 +19,7 @@
 
 #include <gst/check/gstcheck.h>
 #include <gst/check/gstharness.h>
+#include <gst/video/video.h>
 #include <string.h>
 
 /* 64x64 h264 byte-stream format keyframe with sps/pps
@@ -174,6 +175,294 @@ GST_START_TEST (test_downstream_reconfigure)
 
 GST_END_TEST;
 
+GST_START_TEST (test_cuda_convert_and_reconfigure)
+{
+  GstElementFactory *conv_factory;
+  GstElementFactory *dl_factory;
+  GstHarness *h;
+  GstElement *out_capsfilter;
+  GstCaps *caps;
+  GstBuffer *in_buf, *out_buf = NULL;
+  GstMapInfo map;
+  GstFlowReturn ret;
+  gint i = 0;
+  gint pulled = 0;
+  gboolean saw_reconfigured = FALSE;
+
+  conv_factory = gst_element_factory_find ("cudaconvertscale");
+  dl_factory = gst_element_factory_find ("cudadownload");
+  if (!conv_factory || !dl_factory) {
+    gst_clear_object (&conv_factory);
+    gst_clear_object (&dl_factory);
+    GST_DEBUG ("Skipping test: cudaconvertscale or cudadownload unavailable");
+    return;
+  }
+  gst_object_unref (conv_factory);
+  gst_object_unref (dl_factory);
+
+  h = gst_harness_new_parse
+      ("h264parse ! nvh264dec num-output-surfaces=4 ! "
+      "video/x-raw(memory:CUDAMemory) ! "
+      "cudaconvertscale ! capsfilter name=out_cf ! cudadownload");
+  fail_unless (h != NULL);
+
+  out_capsfilter = gst_bin_get_by_name (GST_BIN (h->element), "out_cf");
+  fail_unless (out_capsfilter != NULL);
+
+  caps = gst_caps_from_string
+      ("video/x-raw(memory:CUDAMemory),format=RGBA,width=128,height=128");
+  g_object_set (out_capsfilter, "caps", caps, NULL);
+  gst_caps_unref (caps);
+
+  gst_harness_play (h);
+
+  gst_harness_set_src_caps_str (h, "video/x-h264,width=64,height=64,"
+      "stream-format=byte-stream,alignment=au");
+
+  in_buf = gst_buffer_new_and_alloc (h264_frame_len);
+  gst_buffer_map (in_buf, &map, GST_MAP_WRITE);
+  memcpy (map.data, h264_frame, h264_frame_len);
+  gst_buffer_unmap (in_buf, &map);
+  GST_BUFFER_DURATION (in_buf) = GST_SECOND;
+
+  /* Decode and convert multiple frames to exercise zero-copy NVDEC output
+   * release after cudaconvertscale reads. */
+  while (pulled < 10) {
+    GstBuffer *buf = gst_buffer_copy (in_buf);
+
+    fail_if (i > MAX_PUSH_BUFFER);
+
+    GST_BUFFER_PTS (buf) = GST_BUFFER_DTS (buf) = i * GST_SECOND;
+    ret = gst_harness_push (h, buf);
+    fail_unless (ret == GST_FLOW_OK, "GstFlowReturn was %s",
+        gst_flow_get_name (ret));
+
+    while ((out_buf = gst_harness_try_pull (h)) != NULL) {
+      GstVideoMeta *vmeta = gst_buffer_get_video_meta (out_buf);
+
+      if (vmeta) {
+        fail_unless_equals_int (vmeta->width, 128);
+        fail_unless_equals_int (vmeta->height, 128);
+        fail_unless_equals_int (vmeta->format, GST_VIDEO_FORMAT_RGBA);
+      } else {
+        fail_unless_equals_int (gst_buffer_get_size (out_buf), 128 * 128 * 4);
+      }
+      gst_buffer_unref (out_buf);
+      pulled++;
+    }
+    i++;
+  }
+
+  /* Trigger downstream caps reconfiguration mid-stream (switches output pool
+   * and CUDA stream) and continue decoding. */
+  caps = gst_caps_from_string
+      ("video/x-raw(memory:CUDAMemory),format=BGRA,width=96,height=96");
+  g_object_set (out_capsfilter, "caps", caps, NULL);
+  gst_caps_unref (caps);
+
+  pulled = 0;
+  while (pulled < 10) {
+    GstBuffer *buf = gst_buffer_copy (in_buf);
+
+    fail_if (i > 2 * MAX_PUSH_BUFFER);
+
+    GST_BUFFER_PTS (buf) = GST_BUFFER_DTS (buf) = i * GST_SECOND;
+    ret = gst_harness_push (h, buf);
+    fail_unless (ret == GST_FLOW_OK, "GstFlowReturn was %s",
+        gst_flow_get_name (ret));
+
+    while ((out_buf = gst_harness_try_pull (h)) != NULL) {
+      GstVideoMeta *vmeta = gst_buffer_get_video_meta (out_buf);
+
+      if (vmeta) {
+        if (vmeta->width == 96 && vmeta->height == 96 &&
+            vmeta->format == GST_VIDEO_FORMAT_BGRA)
+          saw_reconfigured = TRUE;
+      } else if (gst_buffer_get_size (out_buf) == 96 * 96 * 4) {
+        saw_reconfigured = TRUE;
+      }
+      gst_buffer_unref (out_buf);
+      pulled++;
+    }
+    i++;
+  }
+  fail_unless (saw_reconfigured);
+
+  gst_buffer_unref (in_buf);
+  gst_object_unref (out_capsfilter);
+  gst_harness_teardown (h);
+}
+
+GST_END_TEST;
+
+static GstBuffer *
+encode_h264_keyframe (gint width, gint height)
+{
+  GstHarness *enc;
+  GstBuffer *out = NULL;
+  gchar *src_caps;
+  gsize frame_size = (gsize) width * (gsize) height * 3 / 2;
+  gint i;
+
+  enc = gst_harness_new_parse
+      ("nvh264enc gop-size=1 ! h264parse config-interval=-1");
+  fail_unless (enc != NULL);
+
+  src_caps = g_strdup_printf ("video/x-raw,format=NV12,width=%d,height=%d,"
+      "framerate=30/1", width, height);
+  gst_harness_set_src_caps_str (enc, src_caps);
+  gst_harness_set_sink_caps_str (enc,
+      "video/x-h264,stream-format=byte-stream,alignment=au");
+  g_free (src_caps);
+
+  gst_harness_play (enc);
+
+  for (i = 0; i < 16 && !out; i++) {
+    GstBuffer *in_buf = gst_buffer_new_and_alloc (frame_size);
+    GstMapInfo map;
+
+    gst_buffer_map (in_buf, &map, GST_MAP_WRITE);
+    memset (map.data, 0x80, frame_size);
+    gst_buffer_unmap (in_buf, &map);
+    GST_BUFFER_PTS (in_buf) = GST_BUFFER_DTS (in_buf) = i * GST_SECOND / 30;
+    GST_BUFFER_DURATION (in_buf) = GST_SECOND / 30;
+
+    if (gst_harness_push (enc, in_buf) != GST_FLOW_OK)
+      break;
+    out = gst_harness_try_pull (enc);
+  }
+
+  if (!out) {
+    gst_harness_push_event (enc, gst_event_new_eos ());
+    out = gst_harness_try_pull (enc);
+  }
+
+  gst_harness_teardown (enc);
+  return out;
+}
+
+GST_START_TEST (test_nvdec_reconfigure_with_held_cuda_output)
+{
+  GstElementFactory *enc_factory;
+  GstHarness *h;
+  GstBuffer *kf_small;
+  GstBuffer *kf_large;
+  GstBuffer *held_buf = NULL;
+  GstBuffer *new_buf = NULL;
+  GstBuffer *drain_buf;
+  GstVideoMeta *vmeta;
+  GstMapInfo map;
+  GstFlowReturn ret;
+  gint i = 0;
+
+  enc_factory = gst_element_factory_find ("nvh264enc");
+  if (!enc_factory) {
+    GST_DEBUG ("Skipping test: nvh264enc is not available");
+    return;
+  }
+  gst_object_unref (enc_factory);
+
+  /* Use >= 256x256 to stay above NVENC hardware minimum dimensions. */
+  kf_small = encode_h264_keyframe (256, 256);
+  kf_large = encode_h264_keyframe (320, 256);
+  fail_unless (kf_small != NULL);
+  fail_unless (kf_large != NULL);
+
+  /* Use max-display-delay=0 so each IDR outputs immediately without leaving
+   * queued surfaces inside the decoder across resolution switches. */
+  h = gst_harness_new_parse
+      ("h264parse ! nvh264dec num-output-surfaces=4 max-display-delay=0");
+  fail_unless (h != NULL);
+  gst_harness_set_sink_caps_str (h, "video/x-raw(memory:CUDAMemory)");
+  gst_harness_play (h);
+
+  gst_harness_set_src_caps_str (h,
+      "video/x-h264,stream-format=byte-stream,alignment=au");
+
+  /* Push 320x256 first so decoder's ulMaxWidth/ulMaxHeight >= 320x256. */
+  while (!held_buf) {
+    GstBuffer *buf = gst_buffer_copy (kf_large);
+
+    fail_if (i > MAX_PUSH_BUFFER);
+    GST_BUFFER_PTS (buf) = GST_BUFFER_DTS (buf) = i * GST_SECOND;
+    GST_BUFFER_DURATION (buf) = GST_SECOND;
+    ret = gst_harness_push (h, buf);
+    fail_unless_equals_int (ret, GST_FLOW_OK);
+    held_buf = gst_harness_try_pull (h);
+    i++;
+  }
+  vmeta = gst_buffer_get_video_meta (held_buf);
+  fail_unless (vmeta != NULL);
+  fail_unless_equals_int (vmeta->width, 320);
+  fail_unless_equals_int (vmeta->height, 256);
+
+  /* Release all buffers (num_mapped == 0) and switch to 256x256 to exercise
+   * in-place gst_nv_dec_object_reconfigure() + cached wrapper cleanup. */
+  gst_clear_buffer (&held_buf);
+  while ((drain_buf = gst_harness_try_pull (h)) != NULL)
+    gst_buffer_unref (drain_buf);
+
+  while (!held_buf) {
+    GstBuffer *buf = gst_buffer_copy (kf_small);
+
+    fail_if (i > 2 * MAX_PUSH_BUFFER);
+    GST_BUFFER_PTS (buf) = GST_BUFFER_DTS (buf) = i * GST_SECOND;
+    GST_BUFFER_DURATION (buf) = GST_SECOND;
+    ret = gst_harness_push (h, buf);
+    fail_unless_equals_int (ret, GST_FLOW_OK);
+    while ((drain_buf = gst_harness_try_pull (h)) != NULL) {
+      vmeta = gst_buffer_get_video_meta (drain_buf);
+      if (vmeta && vmeta->width == 256 && vmeta->height == 256) {
+        held_buf = drain_buf;
+        break;
+      }
+      gst_buffer_unref (drain_buf);
+    }
+    i++;
+  }
+
+  /* Keep held_buf alive (surface still mapped in NVDEC, num_mapped >= 1)
+   * while switching back to 320x256 (within ulMaxWidth/ulMaxHeight) to verify
+   * gst_nv_dec_object_reconfigure() refuses in-place reconfigure and creates
+   * a fresh decoder instance while keeping held_buf valid. */
+  while (!new_buf) {
+    GstBuffer *buf = gst_buffer_copy (kf_large);
+
+    fail_if (i > 3 * MAX_PUSH_BUFFER);
+    GST_BUFFER_PTS (buf) = GST_BUFFER_DTS (buf) = i * GST_SECOND;
+    GST_BUFFER_DURATION (buf) = GST_SECOND;
+    ret = gst_harness_push (h, buf);
+    fail_unless_equals_int (ret, GST_FLOW_OK);
+    while ((drain_buf = gst_harness_try_pull (h)) != NULL) {
+      vmeta = gst_buffer_get_video_meta (drain_buf);
+      if (vmeta && vmeta->width == 320 && vmeta->height == 256) {
+        new_buf = drain_buf;
+        break;
+      }
+      gst_buffer_unref (drain_buf);
+    }
+    i++;
+  }
+
+  /* Both the pre-reconfigure held buffer and post-reconfigure buffer must
+   * remain safely downloadable/readable with no CUDA fault. */
+  fail_unless (gst_buffer_map (held_buf, &map, GST_MAP_READ));
+  fail_unless (map.size > 0);
+  gst_buffer_unmap (held_buf, &map);
+
+  fail_unless (gst_buffer_map (new_buf, &map, GST_MAP_READ));
+  fail_unless (map.size > 0);
+  gst_buffer_unmap (new_buf, &map);
+
+  gst_buffer_unref (held_buf);
+  gst_buffer_unref (new_buf);
+  gst_buffer_unref (kf_small);
+  gst_buffer_unref (kf_large);
+  gst_harness_teardown (h);
+}
+
+GST_END_TEST;
+
 static gboolean
 check_nvcodec_available (void)
 {
@@ -216,6 +505,8 @@ nvdec_suite (void)
   }
 
   tcase_add_test (tc_chain, test_downstream_reconfigure);
+  tcase_add_test (tc_chain, test_cuda_convert_and_reconfigure);
+  tcase_add_test (tc_chain, test_nvdec_reconfigure_with_held_cuda_output);
 
 end:
   return s;

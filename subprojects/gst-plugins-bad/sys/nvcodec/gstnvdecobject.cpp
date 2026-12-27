@@ -202,10 +202,33 @@ gst_nv_dec_object_reconfigure (GstNvDecObject * object,
     pool_size /= 2;
 
   std::lock_guard < std::mutex > lk (priv->lock);
+
+  /* Do not reconfigure the decoder in place while mapped output surfaces are
+   * still held downstream: CuvidReconfigureDecoder() can invalidate mapped
+   * device pointers that downstream GPU work is still reading. Returning FALSE
+   * lets GstNvDecoder create a fresh decoder instance while keeping this
+   * GstNvDecObject alive until all exported buffers are released. */
+  if (object->num_mapped > 0) {
+    GST_DEBUG_OBJECT (object,
+        "Cannot reconfigure decoder while %u output surface(s) are still mapped",
+        object->num_mapped);
+    return FALSE;
+  }
+
   if (!gst_cuda_context_push (object->context)) {
     GST_ERROR_OBJECT (object, "Couldn't push context");
     return FALSE;
   }
+
+  /* Release cached output wrappers (and their CUtexObjects) before
+   * reconfiguring the decoder, as device addresses and layouts may change. */
+  /* *INDENT-OFF* */
+  for (auto it : priv->free_output_map) {
+    priv->output_map.erase (it.first);
+    gst_memory_unref (it.second);
+  }
+  /* *INDENT-ON* */
+  priv->free_output_map.clear ();
 
   ret = CuvidReconfigureDecoder (object->handle, reconfigure_info);
   gst_cuda_context_pop (nullptr);
@@ -405,6 +428,12 @@ gst_nv_dec_output_release (GstCudaMemory * mem)
 
   gst_memory_ref (GST_MEMORY_CAST (mem));
   GST_MINI_OBJECT_CAST (mem)->dispose = nullptr;
+
+  /* Synchronize before unmapping so any pending GPU work on @mem's stream
+   * completes before NVDEC unmaps or reuses @output->devptr. Called outside
+   * @priv->lock to avoid stalling decoder operations or inverting lock
+   * ordering with @mem's lock. */
+  gst_cuda_memory_sync (mem);
 
   output->self = nullptr;
 

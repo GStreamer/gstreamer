@@ -880,8 +880,9 @@ gst_nv_decoder_copy_frame_to_cuda (GstNvDecoder * decoder,
   }
 
   /* Don't sync if we are using downstream memory's stream */
-  if (!stream)
-    gst_cuda_result (CuStreamSynchronize (nullptr));
+  if (!stream ||
+      gst_cuda_memory_get_stream (GST_CUDA_MEMORY_CAST (mem)) != stream)
+    gst_cuda_result (CuStreamSynchronize (stream_handle));
   else
     GST_MINI_OBJECT_FLAG_SET (mem, GST_CUDA_MEMORY_TRANSFER_NEED_SYNC);
 
