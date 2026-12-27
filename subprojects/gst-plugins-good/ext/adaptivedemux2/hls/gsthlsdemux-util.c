@@ -826,6 +826,7 @@ gst_hlsdemux_handle_content_webvtt (GstHLSDemux * demux,
     GstHLSDemuxStream * hls_stream, gboolean draining, GstBuffer ** buffer)
 {
   GstHLSParserResult ret = GST_HLS_PARSER_RESULT_DONE;
+  GstMapInfo info;
   gchar *original_content;
   guint i, nb;
   gchar **original_lines;
@@ -846,10 +847,12 @@ gst_hlsdemux_handle_content_webvtt (GstHLSDemux * demux,
   if (!draining)
     return GST_HLS_PARSER_RESULT_NEED_MORE_DATA;
 
-  original_content = gst_hls_buf_to_utf8_text (*buffer);
-
-  if (!original_content)
+  if (!gst_buffer_map (*buffer, &info, GST_MAP_READ))
     return GST_HLS_PARSER_RESULT_ERROR;
+
+  /* The WebVTT spec requires replacing invalid UTF-8 with U+FFFD, not failing */
+  original_content = g_utf8_make_valid ((gchar *) info.data, info.size);
+  gst_buffer_unmap (*buffer, &info);
 
   segment_start = current_segment->stream_time;
   segment_end = segment_start + current_segment->duration;
