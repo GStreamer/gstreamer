@@ -596,7 +596,7 @@ build vs2022 amd64:
     - .\gst-env.py gst-inspect-1.0.exe --version
     - .\gst-env.py gst-inspect-1.0.exe
     - mkdir destdir
-    - meson install -C build --destdir installdir
+    - meson install -q -C build --destdir installdir
     - Remove-Item -Recurse -Force build\installdir
   variables:
     # FIXME: https://github.com/mesonbuild/meson/pull/11007
