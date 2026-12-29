@@ -3221,44 +3221,49 @@ chain_remove_old_groups (GstParseChain * chain)
 static gboolean
 gst_parse_chain_accept_caps (GstParseChain * chain, GstCaps * caps)
 {
-  GstParseElement *initial_element;
+  GstElement *initial_element;
   GList *lastlist;
   GstPad *sink;
   gboolean ret;
 
-  if (!chain->elements)
+  CHAIN_MUTEX_LOCK (chain);
+  if (!chain->elements) {
+    CHAIN_MUTEX_UNLOCK (chain);
     return TRUE;
+  }
 
   lastlist = g_list_last (chain->elements);
-  initial_element = lastlist->data;
+  initial_element =
+      gst_object_ref (((GstParseElement *) lastlist->data)->element);
+  CHAIN_MUTEX_UNLOCK (chain);
 
   GST_DEBUG_OBJECT (chain->parsebin, "element %s caps %" GST_PTR_FORMAT,
-      GST_ELEMENT_NAME (initial_element->element), caps);
+      GST_ELEMENT_NAME (initial_element), caps);
 
-  sink = gst_element_get_static_pad (initial_element->element, "sink");
+  sink = gst_element_get_static_pad (initial_element, "sink");
   if (sink) {
     ret = gst_pad_query_accept_caps (sink, caps);
     gst_object_unref (sink);
   } else {
-    GST_OBJECT_LOCK (initial_element->element);
-    if (G_UNLIKELY (!initial_element->element->numsinkpads)) {
+    GST_OBJECT_LOCK (initial_element);
+    if (G_UNLIKELY (!initial_element->numsinkpads)) {
       GST_ERROR_OBJECT (chain->parsebin,
-          "element %" GST_PTR_FORMAT " has no sink pad",
-          initial_element->element);
-      GST_OBJECT_UNLOCK (initial_element->element);
+          "element %" GST_PTR_FORMAT " has no sink pad", initial_element);
+      GST_OBJECT_UNLOCK (initial_element);
+      gst_object_unref (initial_element);
       return FALSE;
     }
     GstPad *pad =
-        GST_PAD_CAST (gst_object_ref (initial_element->element->
-            sinkpads->data));
-    GST_OBJECT_UNLOCK (initial_element->element);
+        GST_PAD_CAST (gst_object_ref (initial_element->sinkpads->data));
+    GST_OBJECT_UNLOCK (initial_element);
     GST_DEBUG_OBJECT (chain->parsebin,
         "element %" GST_PTR_FORMAT
         " doesn't have a 'sink' pad, sending accept-caps query to "
-        "%" GST_PTR_FORMAT, initial_element->element, pad);
+        "%" GST_PTR_FORMAT, initial_element, pad);
     ret = gst_pad_query_accept_caps (pad, caps);
     gst_object_unref (pad);
   }
+  gst_object_unref (initial_element);
   GST_DEBUG_OBJECT (chain->parsebin, "Chain can%s handle caps",
       ret ? "" : " NOT");
 
