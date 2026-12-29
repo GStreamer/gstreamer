@@ -55,6 +55,8 @@ struct GstNvDecObjectPrivate
   std::map < CUdeviceptr, GstMemory *> output_map;
   std::map < CUdeviceptr, GstMemory *> free_output_map;
 
+  GstCudaStream *last_stream = nullptr;
+
   std::mutex lock;
   std::condition_variable cond;
 };
@@ -101,6 +103,24 @@ gst_nv_dec_object_init (GstNvDecObject * self)
   self->priv = new GstNvDecObjectPrivate ();
 }
 
+/* The caller must have the decoder context current */
+static gboolean
+gst_nv_dec_object_sync_last_stream (GstNvDecObject * self)
+{
+  auto priv = self->priv;
+
+  if (!priv->last_stream)
+    return TRUE;
+
+  auto handle = gst_cuda_stream_get_handle (priv->last_stream);
+  if (!gst_cuda_result (CuStreamSynchronize (handle)))
+    return FALSE;
+
+  gst_clear_cuda_stream (&priv->last_stream);
+
+  return TRUE;
+}
+
 static void
 gst_nv_dec_object_finalize (GObject * object)
 {
@@ -110,6 +130,9 @@ gst_nv_dec_object_finalize (GObject * object)
   GST_DEBUG_OBJECT (self, "Finalize");
 
   gst_cuda_context_push (self->context);
+  if (!gst_nv_dec_object_sync_last_stream (self))
+    gst_clear_cuda_stream (&priv->last_stream);
+
   /* *INDENT-OFF* */
   for (auto it : priv->surface_queue)
     gst_nv_dec_surface_unref (it);
@@ -217,6 +240,12 @@ gst_nv_dec_object_reconfigure (GstNvDecObject * object,
 
   if (!gst_cuda_context_push (object->context)) {
     GST_ERROR_OBJECT (object, "Couldn't push context");
+    return FALSE;
+  }
+
+  if (!gst_nv_dec_object_sync_last_stream (object)) {
+    GST_ERROR_OBJECT (object, "Couldn't sync stream before reconfigure");
+    gst_cuda_context_pop (nullptr);
     return FALSE;
   }
 
@@ -384,6 +413,14 @@ gst_nv_dec_object_map_surface (GstNvDecObject * object,
     if (object->num_mapped < (guint) object->create_info.ulNumOutputSurfaces) {
       CUVIDPROCPARAMS params = { 0 };
 
+      /* NVDEC writes the output on the supplied stream. Wait for previous
+       * reads before reusing an output surface on another stream */
+      if (priv->last_stream != stream &&
+          !gst_nv_dec_object_sync_last_stream (object)) {
+        GST_ERROR_OBJECT (object, "Couldn't sync on stream change");
+        return GST_FLOW_ERROR;
+      }
+
       params.progressive_frame = 1;
       params.output_stream = gst_cuda_stream_get_handle (stream);
 
@@ -392,6 +429,9 @@ gst_nv_dec_object_map_surface (GstNvDecObject * object,
         GST_ERROR_OBJECT (object, "Couldn't map picture");
         return GST_FLOW_ERROR;
       }
+
+      if (!priv->last_stream)
+        priv->last_stream = gst_cuda_stream_ref (stream);
 
       object->num_mapped++;
       GST_LOG_OBJECT (object, "Surface %d is mapped, num-mapped %d",
@@ -429,12 +469,6 @@ gst_nv_dec_output_release (GstCudaMemory * mem)
   gst_memory_ref (GST_MEMORY_CAST (mem));
   GST_MINI_OBJECT_CAST (mem)->dispose = nullptr;
 
-  /* Synchronize before unmapping so any pending GPU work on @mem's stream
-   * completes before NVDEC unmaps or reuses @output->devptr. Called outside
-   * @priv->lock to avoid stalling decoder operations or inverting lock
-   * ordering with @mem's lock. */
-  gst_cuda_memory_sync (mem);
-
   output->self = nullptr;
 
   {
@@ -442,6 +476,14 @@ gst_nv_dec_output_release (GstCudaMemory * mem)
 
     self->num_mapped--;
     gst_cuda_context_push (self->context);
+
+    /* Downstream may have queued more reads after a stream change */
+    auto stream = gst_cuda_memory_get_stream (mem);
+    if (stream != priv->last_stream) {
+      auto handle = gst_cuda_stream_get_handle (stream);
+      gst_cuda_result (CuStreamSynchronize (handle));
+    }
+
     if (!gst_cuda_result (CuvidUnmapVideoFrame (self->handle, output->devptr))) {
       GST_ERROR_OBJECT (self, "Couldn't unmap frame");
     } else {
