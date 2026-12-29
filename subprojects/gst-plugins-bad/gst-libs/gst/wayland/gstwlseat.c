@@ -385,9 +385,10 @@ kb_leave (void *data, struct wl_keyboard *kb, uint32_t serial,
             key_name);
       }
     }
-
-    g_object_unref (navigation);
   }
+
+  if (navigation)
+    g_object_unref (navigation);
 
   /* remove all held keys */
   g_array_set_size (self->held_keys, 0);
@@ -438,8 +439,10 @@ kb_key (void *data, struct wl_keyboard *kb, uint32_t serial, uint32_t time,
             key_name);
       }
     }
-    g_object_unref (navigation);
   }
+
+  if (navigation)
+    g_object_unref (navigation);
 }
 
 static GstNavigationModifierType
