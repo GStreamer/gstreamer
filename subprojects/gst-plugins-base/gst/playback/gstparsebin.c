@@ -1840,7 +1840,7 @@ connect_pad (GstParseBin * parsebin, GstElement * src, GstParsePad * parsepad,
     GParamSpec *pspec;
     gboolean subtitle;
     GList *to_connect = NULL;
-    gboolean is_parser_converter = FALSE, is_simple_demuxer = FALSE;
+    gboolean is_parser = FALSE, is_simple_demuxer = FALSE;
 
     /* Set parsepad target to pad again, it might've been unset
      * below but we came back here because something failed
@@ -1909,11 +1909,11 @@ connect_pad (GstParseBin * parsebin, GstElement * src, GstParsePad * parsepad,
     {
       const gchar *klass = gst_element_factory_get_metadata (factory,
           GST_ELEMENT_METADATA_KLASS);
-      is_parser_converter = (klass && strstr (klass, "Parser") != NULL);
+      is_parser = (klass && strstr (klass, "Parser") != NULL);
     }
     is_simple_demuxer = is_simple_demuxer_factory (factory);
 
-    if (is_parser_converter) {
+    if (is_parser) {
       gboolean skip = FALSE;
       GList *l;
 
@@ -2102,7 +2102,7 @@ connect_pad (GstParseBin * parsebin, GstElement * src, GstParsePad * parsepad,
     chain->demuxer = is_demuxer_element (element);
 
     /* If we plugging a parser, mark the chain as parsed */
-    chain->parsed |= is_parser_converter;
+    chain->parsed |= is_parser;
 
     CHAIN_MUTEX_UNLOCK (chain);
 
@@ -2176,7 +2176,7 @@ connect_pad (GstParseBin * parsebin, GstElement * src, GstParsePad * parsepad,
     /* link this element further */
     to_connect = connect_element (parsebin, pelem, chain);
 
-    if ((is_simple_demuxer || is_parser_converter) && to_connect) {
+    if ((is_simple_demuxer || is_parser) && to_connect) {
       GList *l;
       for (l = to_connect; l; l = g_list_next (l)) {
         GstPad *opad = GST_PAD_CAST (l->data);
