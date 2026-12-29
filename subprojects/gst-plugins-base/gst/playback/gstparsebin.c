@@ -1708,9 +1708,10 @@ send_sticky_events (GstParseBin * parsebin, GstPad * pad)
   data.ret = TRUE;
   data.peer = gst_pad_get_peer (pad);
 
-  gst_pad_sticky_events_foreach (pad, send_sticky_event, &data);
-
-  gst_object_unref (data.peer);
+  if (data.peer) {
+    gst_pad_sticky_events_foreach (pad, send_sticky_event, &data);
+    gst_object_unref (data.peer);
+  }
 
   return data.ret;
 }
@@ -4024,8 +4025,12 @@ source_pad_blocked_cb (GstPad * pad, GstPadProbeInfo * info, gpointer user_data)
        * want to block the pad on it if we didn't get any buffers before
        * EOS and expose the pad then. */
       peer = gst_pad_get_peer (pad);
-      gst_pad_send_event (peer, event);
-      gst_object_unref (peer);
+      if (peer) {
+        gst_pad_send_event (peer, event);
+        gst_object_unref (peer);
+      } else {
+        gst_event_unref (event);
+      }
       GST_LOG_OBJECT (pad, "Manually pushed sticky event through");
       ret = GST_PAD_PROBE_HANDLED;
       goto done;
