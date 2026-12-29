@@ -45,6 +45,7 @@ base_tests = [
   [ 'elements/compositor.c', get_option('compositor').disabled()],
   [ 'elements/decodebin.c', get_option('playback').disabled()],
   [ 'elements/decodebin3.c', get_option('playback').disabled()],
+  [ 'elements/parsebin-scenarios.c', get_option('playback').disabled()],
   [ 'elements/oggdemux.c', not ogg_dep.found() ],
   [ 'elements/opus.c', not opus_dep.found() ],
   [ 'elements/overlaycomposition.c', get_option('overlaycomposition').disabled()],
