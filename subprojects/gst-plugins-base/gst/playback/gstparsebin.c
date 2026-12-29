@@ -3244,7 +3244,8 @@ gst_parse_chain_accept_caps (GstParseChain * chain, GstCaps * caps)
       return FALSE;
     }
     GstPad *pad =
-        GST_PAD_CAST (gst_object_ref (initial_element->element->sinkpads));
+        GST_PAD_CAST (gst_object_ref (initial_element->element->
+            sinkpads->data));
     GST_OBJECT_UNLOCK (initial_element->element);
     GST_DEBUG_OBJECT (chain->parsebin,
         "element %" GST_PTR_FORMAT
