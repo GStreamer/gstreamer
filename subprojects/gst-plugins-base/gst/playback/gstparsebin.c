@@ -4454,8 +4454,10 @@ unblock_pads (GstParseBin * parsebin)
     GstPad *opad;
 
     opad = gst_ghost_pad_get_target (GST_GHOST_PAD_CAST (parsepad));
-    if (!opad)
+    if (!opad) {
+      gst_object_unref (parsepad);
       continue;
+    }
 
     GST_DEBUG_OBJECT (parsepad, "unblocking");
     if (parsepad->block_id != 0) {
@@ -4465,9 +4467,9 @@ unblock_pads (GstParseBin * parsebin)
     parsepad->blocked = FALSE;
     /* make flushing, prevent NOT_LINKED */
     gst_pad_set_active (GST_PAD_CAST (parsepad), FALSE);
+    GST_DEBUG_OBJECT (parsepad, "unblocked");
     gst_object_unref (parsepad);
     gst_object_unref (opad);
-    GST_DEBUG_OBJECT (parsepad, "unblocked");
   }
 
   /* clear, no more blocked pads */
