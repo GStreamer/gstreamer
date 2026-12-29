@@ -4178,8 +4178,10 @@ gst_parse_pad_stream_start_event (GstParsePad * parsepad, GstEvent * event)
     if (caps == NULL) {
       /* Try and get caps from the parsepad peer */
       GstPad *peer = gst_ghost_pad_get_target (GST_GHOST_PAD (parsepad));
-      caps = gst_pad_get_current_caps (peer);
-      gst_object_unref (peer);
+      if (peer) {
+        caps = gst_pad_get_current_caps (peer);
+        gst_object_unref (peer);
+      }
     }
 
     GST_DEBUG_OBJECT (parsepad,
