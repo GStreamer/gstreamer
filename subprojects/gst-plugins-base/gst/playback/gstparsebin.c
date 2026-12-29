@@ -3212,7 +3212,7 @@ chain_remove_old_groups (GstParseChain * chain)
   }
 
   if (chain->old_groups) {
-    gst_parse_group_hide (chain->old_groups->data);
+    g_list_foreach (chain->old_groups, (GFunc) gst_parse_group_hide, NULL);
     gst_parse_chain_start_free_hidden_groups_thread (chain);
   }
 }
