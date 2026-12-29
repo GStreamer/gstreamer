@@ -290,12 +290,14 @@ kb_keymap (void *data, struct wl_keyboard *kb, uint32_t format, int32_t fd,
 
   if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1) {
     GST_ERROR_OBJECT (self, "received keymap in unsupported format");
+    close (fd);
     return;
   }
 
   shm = mmap (NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
   if (shm == MAP_FAILED) {
     GST_ERROR_OBJECT (self, "failed to create mapping for xkb keymap");
+    close (fd);
     return;
   }
 
