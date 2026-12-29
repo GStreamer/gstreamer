@@ -3528,14 +3528,14 @@ sort_end_pads (GstParsePad * da, GstParsePad * db)
   if (gst_caps_get_size (capsa) == 0 || gst_caps_get_size (capsb) == 0) {
     if (gst_caps_is_any (capsa))
       va = 6;
-    if (gst_caps_is_empty (capsa))
+    else if (gst_caps_is_empty (capsa))
       va = 7;
     else
       va = 0;
 
     if (gst_caps_is_any (capsb))
       vb = 6;
-    if (gst_caps_is_empty (capsb))
+    else if (gst_caps_is_empty (capsb))
       vb = 7;
     else
       vb = 0;
@@ -3575,8 +3575,8 @@ sort_end_pads (GstParsePad * da, GstParsePad * db)
       vb = 5;
   }
 
-  gst_caps_unref (capsa);
-  gst_caps_unref (capsb);
+  gst_clear_caps (&capsa);
+  gst_clear_caps (&capsb);
 
   if (va != vb)
     return va - vb;
@@ -3584,7 +3584,14 @@ sort_end_pads (GstParsePad * da, GstParsePad * db)
   /* if otherwise the same, sort by stream-id */
   ida = gst_pad_get_stream_id (GST_PAD_CAST (da));
   idb = gst_pad_get_stream_id (GST_PAD_CAST (db));
-  ret = (ida) ? ((idb) ? strcmp (ida, idb) : -1) : 1;
+  if (ida == NULL && idb == NULL)
+    ret = 0;
+  else if (ida == NULL)
+    ret = 1;
+  else if (idb == NULL)
+    ret = -1;
+  else
+    ret = strcmp (ida, idb);
   g_free (ida);
   g_free (idb);
 
