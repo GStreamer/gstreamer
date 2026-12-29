@@ -1384,7 +1384,7 @@ analyze_new_pad (GstParseBin * parsebin, GstElement * src, GstPad * pad,
   factory = gst_element_get_factory (src);
   classification =
       gst_element_factory_get_metadata (factory, GST_ELEMENT_METADATA_KLASS);
-  is_parser_converter = (strstr (classification, "Parser")
+  is_parser_converter = (classification && strstr (classification, "Parser")
       && strstr (classification, "Converter"));
 
   /* FIXME: We just need to be sure that the next element is not a parser */
@@ -1743,8 +1743,9 @@ error_message_to_string (GstMessage * msg)
 static gboolean
 is_simple_demuxer_factory (GstElementFactory * factory)
 {
-  if (strstr (gst_element_factory_get_metadata (factory,
-              GST_ELEMENT_METADATA_KLASS), "Demuxer")) {
+  const gchar *klass =
+      gst_element_factory_get_metadata (factory, GST_ELEMENT_METADATA_KLASS);
+  if (klass && strstr (klass, "Demuxer")) {
     const GList *tmp;
     gint num_alway_srcpads = 0;
 
@@ -1904,8 +1905,11 @@ connect_pad (GstParseBin * parsebin, GstElement * src, GstParsePad * parsepad,
      * parser is the only one that does not change the data. A
      * valid example for this would be multiple id3demux in a row.
      */
-    is_parser_converter = strstr (gst_element_factory_get_metadata (factory,
-            GST_ELEMENT_METADATA_KLASS), "Parser") != NULL;
+    {
+      const gchar *klass = gst_element_factory_get_metadata (factory,
+          GST_ELEMENT_METADATA_KLASS);
+      is_parser_converter = (klass && strstr (klass, "Parser") != NULL);
+    }
     is_simple_demuxer = is_simple_demuxer_factory (factory);
 
     if (is_parser_converter) {
@@ -2681,7 +2685,7 @@ is_demuxer_element (GstElement * srcelement)
       gst_element_factory_get_metadata (srcfactory, GST_ELEMENT_METADATA_KLASS);
 
   /* Can't be a demuxer unless it has Demux in the klass name */
-  if (!strstr (klass, "Demux"))
+  if (!klass || !strstr (klass, "Demux"))
     return FALSE;
 
   /* Walk the src pad templates and count how many the element
