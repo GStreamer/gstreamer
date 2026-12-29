@@ -4213,6 +4213,9 @@ gst_parse_pad_stream_start_event (GstParsePad * parsepad, GstEvent * event)
       stream =
           gst_stream_new (stream_id, NULL, GST_STREAM_TYPE_UNKNOWN,
           streamflags);
+      /* gst_stream_new returns a new owned reference which this
+       * function keeps, and gst_object_replace() adds active_stream's
+       * own reference; the unref at the end drops ours. */
       gst_object_replace ((GstObject **) & parsepad->active_stream,
           (GstObject *) stream);
     }
@@ -4223,10 +4226,14 @@ gst_parse_pad_stream_start_event (GstParsePad * parsepad, GstEvent * event)
 
     event = gst_event_make_writable (event);
     gst_event_set_stream (event, stream);
+  } else {
+    /* parse_stream borrows: hold a reference of our own while logging */
+    gst_object_ref (stream);
   }
-  gst_object_unref (stream);
+
   GST_LOG_OBJECT (parsepad, "Saw stream %s (GstStream %p)",
       stream->stream_id, stream);
+  gst_object_unref (stream);
 
   return event;
 }
