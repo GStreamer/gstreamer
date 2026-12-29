@@ -60240,13 +60240,6 @@ Either @newdata and the value pointed to by @olddata may be %NULL.</doc>
         </parameter>
       </parameters>
     </function>
-    <function-macro name="pad_get_caps_reffed" c:identifier="gst_pad_get_caps_reffed" introspectable="0">
-      <source-position filename="../subprojects/gstreamer/gst/gstcompat.h"/>
-      <parameters>
-        <parameter name="p">
-        </parameter>
-      </parameters>
-    </function-macro>
     <function-macro name="pad_get_name" c:identifier="gst_pad_get_name" introspectable="0">
       <doc xml:space="preserve" filename="../subprojects/gstreamer/gst/gstpad.h">Get a copy of the name of the pad. g_free() after usage.
 
@@ -60285,13 +60278,6 @@ MT safe.</doc>
         </parameter>
       </parameters>
     </function>
-    <function-macro name="pad_peer_get_caps_reffed" c:identifier="gst_pad_peer_get_caps_reffed" introspectable="0">
-      <source-position filename="../subprojects/gstreamer/gst/gstcompat.h"/>
-      <parameters>
-        <parameter name="p">
-        </parameter>
-      </parameters>
-    </function-macro>
     <function-macro name="pad_set_activate_function" c:identifier="gst_pad_set_activate_function" introspectable="0">
       <doc xml:space="preserve" filename="../subprojects/gstreamer/gst/gstpad.c">Calls gst_pad_set_activate_function_full() with %NULL for the user_data and
 notify.</doc>
