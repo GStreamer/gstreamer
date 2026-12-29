@@ -2796,6 +2796,10 @@ gst_parse_chain_free_internal (GstParseChain * chain, gboolean hide)
     }
     g_list_free (chain->old_groups);
     chain->old_groups = NULL;
+  } else {
+    /* An uncleaned old group would keep its endpads exposed while this
+     * chain is hidden; the final free removes them for good. */
+    g_list_foreach (chain->old_groups, (GFunc) gst_parse_group_hide, NULL);
   }
 
   gst_object_replace ((GstObject **) & chain->current_pad, NULL);
