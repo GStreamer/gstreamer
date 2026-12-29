@@ -3071,7 +3071,9 @@ gst_base_ts_mux_set_property (GObject * object, guint prop_id,
       for (l = GST_ELEMENT_CAST (mux)->sinkpads; l; l = l->next) {
         GstBaseTsMuxPad *ts_pad = GST_BASE_TS_MUX_PAD (l->data);
 
-        tsmux_set_pmt_interval (ts_pad->prog, mux->pmt_interval);
+        if (ts_pad->prog != NULL) {
+          tsmux_set_pmt_interval (ts_pad->prog, mux->pmt_interval);
+        }
       }
       GST_OBJECT_UNLOCK (mux);
       g_mutex_unlock (&mux->lock);
