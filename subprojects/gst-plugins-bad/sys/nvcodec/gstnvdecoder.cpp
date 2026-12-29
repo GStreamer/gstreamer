@@ -901,15 +901,16 @@ gst_nv_decoder_output_picture (GstNvDecoder * decoder,
 {
   GstFlowReturn ret = GST_FLOW_OK;
   GstNvDecSurface *surface;
-  GstCudaStream *stream;
+  GstCudaStream *stream = nullptr;
   gboolean can_export = FALSE;
+  gboolean do_output = FALSE;
 
   if (picture->discont_state) {
     GST_DEBUG_OBJECT (videodec, "Negotiate again on input state change");
     if (!gst_nv_decoder_negotiate (decoder, videodec, picture->discont_state)) {
       GST_ERROR_OBJECT (videodec, "Couldn't re-negotiate with updated state");
       ret = GST_FLOW_NOT_NEGOTIATED;
-      goto error;
+      goto done;
     }
   } else if (gst_pad_check_reconfigure (videodec->srcpad)) {
     GST_DEBUG_OBJECT (videodec, "Negotiate again on reconfigure");
@@ -917,27 +918,30 @@ gst_nv_decoder_output_picture (GstNvDecoder * decoder,
       GST_ERROR_OBJECT (videodec,
           "Couldn't re-negotiate on downstram reconfigure");
       ret = GST_FLOW_NOT_NEGOTIATED;
-      goto error;
+      goto done;
     }
   }
 
   surface = (GstNvDecSurface *) gst_codec_picture_get_user_data (picture);
   if (!surface) {
     GST_ERROR_OBJECT (decoder, "No decoder frame in picture %p", picture);
-    goto error;
+    goto done;
   }
 
   if (!gst_cuda_context_push (decoder->context)) {
     GST_ERROR_OBJECT (decoder, "Couldn't push context");
     ret = GST_FLOW_ERROR;
-    goto error;
+    goto done;
   }
 
-  stream = decoder->stream;
+  /* Allocating the output buffer may renegotiate and replace the stream. */
+  if (decoder->stream)
+    stream = gst_cuda_stream_ref (decoder->stream);
+
   ret = gst_nv_dec_object_map_surface (decoder->object, surface, stream);
   if (ret != GST_FLOW_OK) {
     gst_cuda_context_pop (nullptr);
-    goto error;
+    goto done;
   }
 
   if (decoder->num_output_surfaces != 1 && videodec->input_segment.rate > 0 &&
@@ -973,7 +977,7 @@ gst_nv_decoder_output_picture (GstNvDecoder * decoder,
       gst_nv_dec_object_unmap_surface (decoder->object, surface);
       gst_cuda_context_pop (nullptr);
 
-      goto error;
+      goto done;
     }
 
     gst_cuda_context_pop (nullptr);
@@ -1001,7 +1005,7 @@ gst_nv_decoder_output_picture (GstNvDecoder * decoder,
       gst_nv_dec_object_unmap_surface (decoder->object, surface);
       gst_cuda_context_pop (nullptr);
       ret = GST_FLOW_ERROR;
-      goto error;
+      goto done;
     }
 
     switch (decoder->output_type) {
@@ -1042,7 +1046,7 @@ gst_nv_decoder_output_picture (GstNvDecoder * decoder,
         gst_nv_dec_object_unmap_surface (decoder->object, surface);
         gst_cuda_context_pop (nullptr);
         ret = GST_FLOW_ERROR;
-        goto error;
+        goto done;
     }
 
     /* FIXME: This is the case where OpenGL context of downstream glbufferpool
@@ -1065,19 +1069,21 @@ gst_nv_decoder_output_picture (GstNvDecoder * decoder,
 
     if (ret != GST_FLOW_OK) {
       GST_WARNING_OBJECT (videodec, "Failed to copy frame");
-      goto error;
+      goto done;
     }
   }
 
   GST_BUFFER_FLAG_SET (frame->output_buffer, buffer_flags);
+  do_output = TRUE;
+
+done:
+  gst_clear_cuda_stream (&stream);
   gst_codec_picture_unref (picture);
 
-  return gst_video_decoder_finish_frame (videodec, frame);
+  if (do_output)
+    return gst_video_decoder_finish_frame (videodec, frame);
 
-error:
-  gst_codec_picture_unref (picture);
   gst_video_decoder_release_frame (videodec, frame);
-
   return ret;
 }
 
