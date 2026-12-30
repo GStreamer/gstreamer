@@ -2500,7 +2500,7 @@
                         "writable": false
                     },
                     "force-caps": {
-                        "blurb": "force caps without doing a typefind",
+                        "blurb": "force fixed caps without doing a typefind (NULL unsets)",
                         "conditionally-available": false,
                         "construct": false,
                         "construct-only": false,

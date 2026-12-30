@@ -324,6 +324,62 @@ GST_START_TEST (test_typefind_force_sink_caps)
 
 GST_END_TEST;
 
+/* Non-fixed force-caps carry no type a consumer could use and cannot become
+ * a caps event, so the setter refuses them and keeps the previous value.
+ * NULL still unsets. */
+GST_START_TEST (test_typefind_force_sink_caps_invalid)
+{
+  GstElement *typefind;
+  GstCaps *ranged, *keep, *stored = NULL;
+
+  typefind = gst_element_factory_make ("typefind", NULL);
+  fail_if (typefind == NULL);
+
+  /* Refused from the unset state: nothing gets stored */
+  ranged = gst_caps_new_simple ("foo/x-bar", "range", GST_TYPE_INT_RANGE,
+      1, 4, NULL);
+  keep = gst_caps_new_full (gst_structure_new_empty ("foo/x-keep"), NULL);
+
+  {
+    GstCaps *bad[3];
+    gint i;
+
+    bad[0] = gst_caps_new_empty ();
+    bad[1] = gst_caps_new_any ();
+    bad[2] = gst_caps_ref (ranged);
+    for (i = 0; i < 3; i++) {
+      g_object_set (typefind, "force-caps", bad[i], NULL);
+      g_object_get (typefind, "force-caps", &stored, NULL);
+      fail_unless (stored == NULL);
+      gst_caps_unref (bad[i]);
+    }
+  }
+
+  /* Refused while a value is stored: the previous value is kept */
+  g_object_set (typefind, "force-caps", keep, NULL);
+  g_object_set (typefind, "force-caps", ranged, NULL);
+  g_object_get (typefind, "force-caps", &stored, NULL);
+  fail_unless (stored != NULL && gst_caps_is_equal (stored, keep));
+  gst_caps_unref (stored);
+
+  /* NULL unsets the stored value */
+  g_object_set (typefind, "force-caps", NULL, NULL);
+  g_object_get (typefind, "force-caps", &stored, NULL);
+  fail_unless (stored == NULL);
+
+  /* Fixed caps are accepted */
+  g_object_set (typefind, "force-caps", keep, NULL);
+  g_object_get (typefind, "force-caps", &stored, NULL);
+  fail_unless (stored != NULL && gst_caps_is_equal (stored, keep));
+  gst_caps_unref (stored);
+
+  gst_caps_unref (ranged);
+  gst_caps_unref (keep);
+  gst_object_unref (typefind);
+}
+
+GST_END_TEST;
+
 static Suite *
 simple_launch_lines_suite (void)
 {
@@ -339,6 +395,7 @@ simple_launch_lines_suite (void)
   /* tcase_add_test (tc_chain, test_tee); FIXME */
   tcase_add_test (tc_chain, test_stop_from_app);
   tcase_add_test (tc_chain, test_typefind_force_sink_caps);
+  tcase_add_test (tc_chain, test_typefind_force_sink_caps_invalid);
 
   return s;
 }

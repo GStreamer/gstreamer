@@ -261,8 +261,8 @@ gst_type_find_element_class_init (GstTypeFindElementClass * typefind_class)
           G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
   g_object_class_install_property (gobject_class, PROP_FORCE_CAPS,
       g_param_spec_boxed ("force-caps", _("force caps"),
-          _("force caps without doing a typefind"), GST_TYPE_CAPS,
-          G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+          _("force fixed caps without doing a typefind (NULL unsets)"),
+          GST_TYPE_CAPS, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
   /**
    * GstTypeFindElement::have-type:
    * @typefind: the typefind instance
@@ -270,7 +270,7 @@ gst_type_find_element_class_init (GstTypeFindElementClass * typefind_class)
    * @caps: the caps of the type found
    *
    * This signal gets emitted when the type and its probability has
-   * been found.
+   * been found. @caps are fixed caps.
    */
   gst_type_find_element_signals[HAVE_TYPE] = g_signal_new ("have-type",
       G_TYPE_FROM_CLASS (typefind_class), G_SIGNAL_RUN_LAST,
@@ -362,10 +362,23 @@ gst_type_find_element_set_property (GObject * object, guint prop_id,
       typefind->min_probability = g_value_get_uint (value);
       break;
     case PROP_FORCE_CAPS:
+    {
+      GstCaps *caps = g_value_get_boxed (value);
+
+      /* have-type commits its caps to a caps event on the source pad, which
+       * must be fixed. Empty, ANY or unfixed caps carry no usable type and
+       * would reach consumers as a broken stream, so refuse them and keep
+       * typefinding. NULL is the documented way to unset. */
+      if (caps && !gst_caps_is_fixed (caps)) {
+        GST_ERROR_OBJECT (typefind,
+            "force-caps must be fixed caps, not %" GST_PTR_FORMAT, caps);
+        break;
+      }
       GST_OBJECT_LOCK (typefind);
-      gst_caps_take (&typefind->force_caps, g_value_dup_boxed (value));
+      gst_caps_replace (&typefind->force_caps, caps);
       GST_OBJECT_UNLOCK (typefind);
       break;
+    }
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
