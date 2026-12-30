@@ -886,8 +886,8 @@ GST_START_TEST (test_single_byte_stuffing)
 
   h = gst_harness_new_with_padnames ("mpegtsmux", "sink_%d", "src");
   /* Rare PCR, so that only the first packet has an adaptation field with a
-   * PCR in it */
-  g_object_set (h->element, "pcr-interval", 10 * GST_SECOND, NULL);
+   * PCR in it. 10 seconds on the 90kHz clock */
+  g_object_set (h->element, "pcr-interval", 10 * 90000, NULL);
 
   caps = gst_caps_from_string (AUDIO_CAPS_STRING);
   gst_harness_set_src_caps (h, caps);
